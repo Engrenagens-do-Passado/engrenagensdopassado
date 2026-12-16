@@ -6,12 +6,18 @@
 #include "platform/n64/Nintendo64SoundBank.hpp"
 #include "platform/n64/Nintendo64FrameStats.hpp"
 #include "platform/n64/Nintendo64Hvid.hpp"
+#include "platform/n64/Nintendo64Controllers.hpp"
 #include <cmath>
 #include <cstring>
 #include "CampaignOpening.cpp"
 #include "CampaignPanel.cpp"
+#include "CampaignMenu.cpp"
+#include "CampaignFlow.cpp"
+
+#include "campaign_replay.inc"
 
 using namespace helengine::n64;
+namespace r=campaignReplay;
 namespace {
 Nintendo64Video video;
 Nintendo64Renderer renderer;
@@ -20,10 +26,15 @@ Nintendo64Hvid hvid;
 alignas(16) uint8_t numbers[48*48];
 Nintendo64FrameLights lights{};
 T3DMat4 identity;
-alignas(16) uint8_t labels[6][320*16],slot[16+2048],stage[1280*1024];
-alignas(16) T3DVertPacked vertices[8192];
-uint16_t indices[3072];
-int used,triangles,cursor;
+alignas(16) uint8_t labels[6][320*16],slot[16+2048];
+// Never keep the menu textures and the prison mesh in RDRAM together.
+static union {
+    alignas(16) uint8_t stage[896*1024];
+    alignas(16) uint8_t playData[r::capacity];
+    alignas(16) uint8_t menuData[512+2*(2*320*240+2*256*256+128*240)];
+};
+
+int triangles,cursor;
 int clamp(int x,int a,int b){return x<a?a:x>b?b:x;}
 #include "intro_layout.inc"
 const Pose* cameras;
@@ -48,7 +59,8 @@ static_assert(sizeof(Model)==544 && sizeof(Triangle)==16);
 const Model* scene[11];
 uint8_t* font;
 int poses;
-alignas(16) Pose samples[256];
+alignas(16) uint32_t offsets[CampaignOpening::Ticks+1];
+alignas(16) uint8_t packet[64*1024];
 
 bool load(){
     const auto* h=reinterpret_cast<const uint32_t*>(stage);
@@ -59,7 +71,8 @@ bool load(){
     font=stage+((afterCaptions+7)&~7);
     auto* data=font+128*128;
     poses=dfs_open("poses.bin");
-    if(poses<0)return false;
+    if(poses<0 || dfs_read(offsets,1,sizeof(offsets),poses)!=int(sizeof(offsets)) ||
+       offsets[0]!=sizeof(offsets) || offsets[playbackTicks()]>unsigned(dfs_size(poses)))return false;
     for(auto& m:scene){
         if(data+sizeof(Model)>stage+sizeof(stage))return false;
         m=reinterpret_cast<const Model*>(data);
@@ -113,6 +126,8 @@ void movieOverlay(int frame,int missed){
     panel();
 }
 
+#include "n64_menu.inc"
+
 bool playStudios(){
     constexpr const char* films[]={"EPIC.HVD","MGS.HVD"};
     static_assert(sizeof(films)/sizeof(films[0])==CampaignOpening::StudioCount);
@@ -150,91 +165,62 @@ void rect(int x,int y,int w,int h,int rgb,int,int u=0,int v=0,int=0,int=0){
 }
 #include "intro_overlay.inc"
 
-void vertex(int index,const Point& p,int u,int v){
-    // Camera-space positions change from Q4, down +Z to Q2, up -Z.
-    auto* xyz=t3d_vertbuffer_get_pos(vertices,index);
-    xyz[0]=p.x>>2; xyz[1]=-p.y>>2; xyz[2]=-p.z>>2;
-    auto* uv=t3d_vertbuffer_get_uv(vertices,index);
-    uv[0]=u*32+16; uv[1]=v*32+16;
-    unsigned light=clamp(p.light*4/3,0,255);
-    *t3d_vertbuffer_get_color(vertices,index)=(light*15/16<<24)|(light<<16)|(light<<8)|255;
-}
-
-bool drawActor(unsigned index){
-    const Model& m=*scene[index];
-    const Actor& a=m.actor;
-    if(!CampaignOpening::Active(cursor,a.first,a.end))return true;
-    int sample=CampaignOpening::Sample(cursor,a.first,a.step);
-    int length=a.joints*sizeof(Pose);
-    if(dfs_seek(poses,m.track+sample*length,SEEK_SET)<0)return false;
-    if(CampaignOpening::Interpolate(cursor,a.first,a.step,a.frames))length*=2;
-    if(dfs_read(samples,1,length,poses)!=length)return false;
-    auto* skin=reinterpret_cast<const Skin*>(&m+1);
-    transform(index,a,skin,samples,sample);
-    for(unsigned i=0;i<a.vertices;++i){
-        auto& p=scratch->screen[i];
-        p=scratch->view[i];
-        if(p.z>=nearZ)project(p);
-    }
-    auto* bytes=reinterpret_cast<const uint8_t*>(skin+a.vertices)+(a.vertices%2)*4;
-    auto* end=reinterpret_cast<const uint8_t*>(&m)+a.size;
-    bool bound=false;
-    for(unsigned i=0;i<m.tiles;i++){
-        if(bytes+sizeof(Tile)>end)return false;
-        const auto& tile=*reinterpret_cast<const Tile*>(bytes);
-        bytes+=sizeof(Tile);
-        const int size=tile.width*tile.height;
-        if(!size || size>2048 || tile.count>1024 || bytes+size+tile.count*sizeof(Triangle)>end)return false;
-        auto image=surface_make_linear(const_cast<uint8_t*>(bytes),FMT_CI8,tile.width,tile.height);
-        auto* faces=reinterpret_cast<const Triangle*>(bytes+size);
-        bytes=reinterpret_cast<const uint8_t*>(faces+tile.count);
-        int n=0,first=used;
-        for(int j=0;j<tile.count;j++){
-            if(!CampaignOpening::DrawFacet(cursor,a.kind,a.end,faces[j].source))continue;
-            const auto& f=faces[j].f;
-            const Point& x=scratch->view[f.a];
-            const Point& y=scratch->view[f.b];
-            const Point& z=scratch->view[f.c];
-            if(x.z<nearZ && y.z<nearZ && z.z<nearZ)continue;
-            if(x.z>=nearZ && y.z>=nearZ && z.z>=nearZ){
-                const auto& p=scratch->screen[f.a];
-                const auto& q=scratch->screen[f.b];
-                const auto& r=scratch->screen[f.c];
-                if(!CampaignOpening::Visible(a.kind,p.x,p.y,q.x,q.y,r.x,r.y))continue;
-            }
-            // Preserve the 64-vertex cache boundaries required by DrawAuthoredMesh.
-            if((used-first)%64==63)++used;
-            if(used+3>16384)return false;
-            vertex(used++,x,f.u,f.v);
-            vertex(used++,y,f.s,f.t);
-            vertex(used++,z,f.h,f.k);
-            n+=3;
-        }
-        if(!n)continue;
-        if(!bound){
+// The track contains only indexed 3D geometry. The camera, palette, texture
+// windows, depth, subtitles, effects and performance overlay stay on device.
+bool drawPose(Nintendo64SoundBank<8>& sound){
+    unsigned begin=offsets[cursor],size=offsets[cursor+1]-begin;
+    if(size>sizeof(packet) || (size&7) || dfs_seek(poses,begin,SEEK_SET)<0 ||
+       dfs_read(packet,1,size,poses)!=int(size))return false;
+    static Nintendo64Renderer::MeshPart parts[128];
+    static surface_t images[128];
+    unsigned last=11,partsUsed=0;
+    auto flush=[&](){
+        if(!partsUsed)return;
+        renderer.DrawAuthoredParts(parts,partsUsed,identity,true,false,lights);
+        partsUsed=0;
+        sound.Update();
+    };
+    const auto* src=packet;
+    const auto* end=packet+size;
+    while(src<end){
+        auto* info=reinterpret_cast<const uint16_t*>(src);
+        unsigned id=src[0],offset=(unsigned(src[1])<<16)|info[1],count=info[2],n=info[3];
+        src+=8;
+        unsigned bytes=(count*16+n*2+7)&~7u;
+        if(id>=11 || offset>sizeof(stage)-sizeof(Tile) || offset%8 ||
+           !count || count>4096 || (count&1) || !n || n>3072 || n%3 ||
+           bytes>unsigned(end-src))return false;
+        const auto& tile=*reinterpret_cast<const Tile*>(stage+offset);
+        unsigned area=unsigned(tile.width)*tile.height;
+        if(!area || area>2048 || offset+sizeof(Tile)+area>sizeof(stage))return false;
+        if(last!=id || partsUsed==128)flush();
+        if(last!=id){
             rdpq_mode_tlut(TLUT_RGBA16);
-            rdpq_tex_upload_tlut(const_cast<uint16_t*>(m.palette),0,256);
-            bound=true;
+            rdpq_tex_upload_tlut(const_cast<uint16_t*>(scene[id]->palette),0,256);
+            last=id;
         }
-        used=(used+1)&~1;
-        auto* batch=vertices+first/2;
-        data_cache_hit_writeback(batch,(used-first)*16);
-        // The campaign has already tested winding in screen space. Tiny3D clips near-plane crossings.
-        renderer.DrawAuthoredMesh(batch,used-first,indices,n,identity,true,false,lights,&image);
+        auto* batch=reinterpret_cast<const T3DVertPacked*>(src);
+        const auto* indices=reinterpret_cast<const uint16_t*>(src+count*16);
+        images[partsUsed]=surface_make_linear(stage+offset+sizeof(Tile),FMT_CI8,tile.width,tile.height);
+        parts[partsUsed]={batch,count,indices,n,&images[partsUsed]};
+        ++partsUsed;
         triangles+=n/3;
+        src+=bytes;
     }
-    return bytes==end;
+    flush();
+    return true;
 }
 
-bool render(int shown){
+bool render(int shown,Nintendo64SoundBank<8>& sound){
     if(!video.BeginFrame())return false;
     const auto drawStart=get_ticks_us();
     video.Clear();
-    used=triangles=0;
+    triangles=0;
     frameCamera();
     renderer.SetAuthoredCamera(identity,2*atanf(120.f/lens),4.f/3,40,8192);
     renderer.BeginScene();
-    for(unsigned i=0;i<11;i++)if(!drawActor(i))return false;
+    if(!drawPose(sound))return false;
+    sound.Update();
     Nintendo64Ui::Begin();
     letterbox();
     subtitles(cursor);
@@ -244,7 +230,7 @@ bool render(int shown){
         blit(labels[4],320,16,0,172,light*7/8);
     }
     blit(labels[0],320,16,0,0);
-    panel();
+    if(front::settings.fps)panel();
     if(!video.EndFrame())return false;
     if(stats.Presented(drawStart,triangles)){
         panelValues(cursor-shown);
@@ -254,6 +240,7 @@ bool render(int shown){
     }
     return true;
 }
+#include "n64_play.inc"
 }
 
 int main(){
@@ -273,37 +260,55 @@ int main(){
         }
         return 2;
     }
-    Nintendo64SoundBank<1> sound;
+    Nintendo64SoundBank<8> sound;
     if(!playStudios())return 5;
+    if(!Nintendo64RomData::Load("menu.bin",menuData)){debugf("ENG_FAIL menu data\n");return 6;}
+    if(!std::memcmp(menuData,"HVID",4))while(true)sound.Update();
+    Nintendo64Controllers pads;
+    if(!front::run(sound,pads)){debugf("ENG_FAIL menu\n");return 6;}
     if(!Nintendo64RomData::Load("stage.bin",stage)){debugf("ENG_FAIL stage\n");return 3;}
-    if(!std::memcmp(stage,"HVID",4))while(true)sound.Update();
-    if(!load() || !sound.Load(0,"rom:/opening.wav64") || !renderer.InitializeAuthored()){
+    if(!load() || !sound.Load(0,"rom:/opening.wav64") || !renderer.InitializeAuthored() ||
+       !front::flow.OpeningReady()){
+        front::flow.Fail();
         debugf("ENG_FAIL load\n");
         return 3;
     }
     t3d_mat4_identity(&identity);
-    for(int i=0;i<3072;i++)indices[i]=i+i/63;
     int shown=0,next=0;
+    sound.BeginTimeline();
+    if(!sound.Play(0,1.f)){debugf("ENG_FAIL soundtrack\n");return 4;}
+    do {sound.Update();} while(!sound.PlaybackUs());
     debugf("ENG_SEGMENT start=opening ram=%u\n",get_memory_size());
-    sound.Play(0,1.f);
     stats.Begin();
     panelValues(0);
-    uint64_t start=get_ticks();
-    int last=-1;
+    uint64_t start=get_ticks_us();
+    int last=-1,late=0;
     for(;;){
         sound.Update();
-        cursor=int((get_ticks()-start)*CampaignOpening::Rate/TICKS_PER_SECOND);
+        const auto position=sound.PlaybackUs()*CampaignOpening::Rate;
+        cursor=int(position/1000000);
+        // A buffer boundary can push a frame past its deadline. Keep one
+        // late frame, then catch up against the same DAC epoch. A longer
+        // stall must skip to the live tick, never accumulate a backlog.
+        if(cursor==last+2){--cursor;++late;}
         if(cursor>=playbackTicks())break;
-        if(cursor==last)continue;
-        if(!render(shown)){debugf("ENG_FAIL render tick=%d\n",cursor);return 4;}
+        if(cursor<=last)continue;
+        if(!render(shown,sound)){debugf("ENG_FAIL render tick=%d\n",cursor);return 4;}
         if(cursor>=next){
             debugf("ENG_SHOT tick=%d faces=%d shown=%d\n",cursor,triangles,shown+1);
-            next+=90;
+            next+=30;
         }
         last=cursor;
         ++shown;
     }
+    debugf("ENG_PACING late=%d\n",late);
+    debugf("ENG_AV elapsed_us=%u played_us=%u\n",unsigned(get_ticks_us()-start),unsigned(sound.PlaybackUs()));
     debugf("ENG_SEGMENT end=opening ticks=%d presented=%d dropped=%d captions=%u\n",
            playbackTicks(),shown,playbackTicks()-shown,seenCaptions);
-    while(true)sound.Update();
+    if(!play(sound,pads)){
+        front::flow.Fail();
+        debugf("ENG_FAIL gameplay\n");
+        return 7;
+    }
+    return 0;
 }

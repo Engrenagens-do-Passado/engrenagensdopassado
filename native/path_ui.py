@@ -43,6 +43,19 @@ def dialogue(translation=LOCAL):
     return [s.strip() for s in question]+[local.get(key,text[key]) for key in LINES[1:]]
 
 
+def labels_for(translation=LOCAL, triggers=('L2','R2'), buttons=('R3','SELECT','QUADRADO')):
+    # Layout ID and anchor are shared with path.inc. Keep the modal below the HUD.
+    labels=[('Saia da área das celas.',160,56),('ESCOLHA O CAMINHO',160,60),
+            ('COMBATE',111,77),('TREINAMENTO',209,77),(triggers[0],111,92),(triggers[1],209,92)]
+    labels.extend((s,160,210) for s in dialogue(translation))
+    labels.extend([(f'Segure {buttons[0]} para ver a ação.',160,56),
+                   ('Abra a porta emperrada.',160,56),
+                   (f'Segure {buttons[1]} para ver o objetivo.',160,72),
+                   (f'{buttons[2]}   Abrir a porta',160,190),
+                   ('Porta aberta.',160,56)])
+    return labels
+
+
 def pack(track, translation=LOCAL):
     if len(track)!=OBS_BYTES or any(track[STEPS_TICKS*8:]):
         raise ValueError('No space for route captions')

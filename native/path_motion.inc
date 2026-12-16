@@ -1,11 +1,11 @@
 // Shared route timing and camera. The platform provides pathLog.
-enum Route {None,Combat,Training};
-Route route=None;
-constexpr int prompt=294;
+using Timeline=Engrenagens::CampaignTimeline;
+constexpr int None=Timeline::Pending,Combat=Timeline::Combat,Training=Timeline::Training;
+Timeline timeline{};
 int dialogueStart=202;
-int elapsed=0,age=-1,response=-1,lastButtons=0;
+int &elapsed=timeline.elapsed,&age=timeline.age,&response=timeline.response,&route=timeline.route;
+bool &waiting=timeline.waiting,&done=timeline.done;
 unsigned seen=0;
-bool waiting=false,done=false;
 
 // The launcher converts S02's absolute Matinee track and its attached POI to
 // the platform's native byte order. No replay timestamps in camera evaluation.
@@ -48,48 +48,20 @@ void updateInterest(){
     motion.TrackEvent(p[0],p[1],p[2]);
 }
 
-bool tick(int buttons,bool replay){
+bool tick(int actions,bool replay){
     updateInterest();
-    int now=elapsed++;
-    int triggers=buttons&(Siege::L2|Siege::R2);
-    int edge=triggers&~lastButtons;
-    lastButtons=triggers;
-    if(done)return false;
-    if(age<0){
-        bool near=motion.X>=532*64 && ab(motion.Z-112*64)<68*64;
-        if(replay?now!=dialogueStart:!near)return false;
-        pathLog("ENG_PATH begin=%d x=%d z=%d\n",now,motion.X,motion.Z);
-    }
-    ++age;
-    if(route!=None){
-        ++response;
-        if(response>=203){
-            done=true;
-            pathLog("ENG_PATH return=%d route=%d lines=%u\n",now,int(route),seen);
-            return false;
-        }
-    }else if(age>=prompt){
-        if(!waiting){
-            waiting=true;
-            pathLog("ENG_PATH prompt=%d\n",now);
-        }
-        if(edge && triggers!=(Siege::L2|Siege::R2)){
-            route=(edge&Siege::L2)?Combat:Training;
-            response=0;
-            waiting=false;
-            pathLog("ENG_PATH selected=%d route=%d\n",now,int(route));
-        }
-    }
-    // Let the last stride finish under the first line, as in the PC take.
-    return age>=8;
+    const int now=elapsed;
+    const bool arrived=replay?now==dialogueStart:(motion.X>=532*64 && ab(motion.Z-112*64)<68*64);
+    const bool wasDone=done;
+    const bool hold=timeline.Tick(actions,replay,arrived);
+    if(age==0)pathLog("ENG_PATH begin=%d x=%d z=%d\n",now,motion.X,motion.Z);
+    if(age==Timeline::Prompt)pathLog("ENG_PATH prompt=%d\n",now);
+    if(response==0)pathLog("ENG_PATH selected=%d route=%d\n",now,route);
+    if(!wasDone && done)pathLog("ENG_PATH return=%d route=%d lines=%u\n",now,route,seen);
+    return hold;
 }
 
-int weight(){
-    if(age<7 || done)return 0;
-    int t=clamp((age-7)*256/59,0,256);
-    if(response>20)t=clamp((72-response)*256/52,0,256);
-    return t*t*(768-2*t)>>16;
-}
+int weight(){return timeline.CameraWeight();}
 
 int cameraYaw(){
     // Temporarily aim the view at Dom without feeding the pan back into the

@@ -1,5 +1,4 @@
 """Run Gopher64 on a private X server. Only the explicit video mode records it."""
-import fcntl
 import os
 from pathlib import Path
 import re
@@ -11,8 +10,22 @@ import time
 EMULATOR = Path.home() / 'dev/helworks/emus/gopher64/gopher64-linux-x86_64'
 
 
+def capture_rate(samples, nominal):
+    """Fit the SDL write clock to X11 while the game is actually running."""
+    # The disk driver publishes complete buffers. Include all the snapshots
+    # rather than the trailing partial buffer flushed by emulator shutdown.
+    elapsed2 = sum(t*t for t, _ in samples)
+    if not nominal or elapsed2 <= 0:
+        raise RuntimeError('Missing SDL clock')
+    rate = round(sum(t*frames for t, frames in samples)/elapsed2)
+    if abs(rate-nominal)>nominal*.15:
+        raise RuntimeError(f'Unexpected SDL sample rate {rate}')
+    return rate
+
+
 class Take:
     def __init__(self, env, segment):
+        import fcntl
         self.env = env
         self.segment = segment
         self.folder = Path.home()/'dev/helworks/builds/helengine-n64/engrenagens'
@@ -26,6 +39,7 @@ class Take:
                    SDL_AUDIO_FORMAT='S16LE', SDL_AUDIO_FREQUENCY='48000', SDL_AUDIO_CHANNELS='2')
         self.encoder = None
         self.rate = None
+        self.samples = []
 
     def start(self):
         info = subprocess.check_output(['xwininfo','-root','-tree'], env=self.env).decode()
@@ -45,6 +59,12 @@ class Take:
             str(self.raw)],stdin=subprocess.PIPE, env=self.env)
         print('ENG_WINDOW', w, h, self.offset, flush=True)
 
+    def sample(self):
+        stamp = time.monotonic()-self.begin
+        frames = (os.fstat(self.audio).st_size-self.offset)//4
+        self.samples.append((stamp,frames))
+        return stamp,frames
+
     def close(self):
         if not self.encoder:
             return
@@ -56,27 +76,50 @@ class Take:
         print('ENG_TAKE', self.raw.name, duration, amount, flush=True)
         if amount <= 0:
             raise RuntimeError('No isolated audio captured')
-        rate = round(amount/4/duration)
-        if not self.rate or abs(rate-self.rate)>self.rate*.15:
-            raise RuntimeError(f'Unexpected SDL sample rate {rate}')
+        rate = capture_rate(self.samples, self.rate)
+        # SDL's disk driver writes at its own paced rate, which can drift
+        # from X11 by several hundred milliseconds over a full opening.
+        print('ENG_CAPTURE_RATE', self.rate, rate, flush=True)
         video = self.folder/f'{self.segment}-{self.stamp}.mp4'
         subprocess.run(['ffmpeg','-v','error','-nostdin','-n','-i',str(self.raw),
-            '-f','s16le','-ar',str(self.rate),'-ac','2','-skip_initial_bytes',str(self.offset),'-i',self.pcm,
+            '-f','s16le','-ar',str(rate),'-ac','2','-skip_initial_bytes',str(self.offset),'-i',self.pcm,
             '-map','0:v','-map','1:a','-c:v','copy','-c:a','aac','-b:a','160k',
-            '-af','apad','-shortest','-movflags','+faststart',str(video)],check=True)
+            '-af',f'aresample={self.rate},apad','-shortest','-movflags','+faststart',str(video)],check=True)
         print('ENG_VIDEO',video.name,flush=True)
         os.close(self.audio)
         os.close(self.lock)
 
 
-def read_probe(proc, mode, take=None):
+def pad_input(display_name, pressed):
+    """Exercise the emulator mapping only on this runner's private X server."""
+    import ctypes as c
+    x11 = c.CDLL('libX11.so.6')
+    test = c.CDLL('libXtst.so.6')
+    x11.XOpenDisplay.restype = c.c_void_p
+    display = c.c_void_p(x11.XOpenDisplay(display_name.encode()))
+    if not display.value:
+        raise RuntimeError('Missing private controller display')
+    try:
+        for key in (b'Up', b'w', b'x'):
+            code = x11.XKeysymToKeycode(display, x11.XStringToKeysym(key))
+            if not code or not test.XTestFakeKeyEvent(display,code,int(pressed),0):
+                raise RuntimeError('Cannot inject an N64 test input')
+        x11.XSync(display,0)
+    finally:
+        x11.XCloseDisplay(display)
+
+
+def read_probe(proc, mode, take=None, movie=None, display_name=None):
     target = b'ENG_N64 blocked' if mode == 'locked' else b'ENG_PROBE end '
     if mode=='opening':
-        target=b'ENG_SEGMENT end='
+        target=b'ENG_SEGMENT end=' if take else b'ENG_PLAY_STATS '
     if mode=='studios':
         target=b'ENG_STUDIOS end'
-    trigger=b'ENG_STUDIOS start' if mode=='studios' else b'ENG_SEGMENT start='
-    deadline = time.monotonic() + (180 if mode=='opening' else 45)
+    if mode=='pad':
+        target=b'ENG_PLAY_STATS '
+        intervals=0
+    trigger=b'ENG_STUDIOS start' if mode=='studios' else b'ENG_MENU ready=1'
+    deadline = time.monotonic() + (300 if mode=='replay' else 180 if mode in ('opening','pad') else 45)
     with selectors.DefaultSelector() as events:
         events.register(proc.stdout, selectors.EVENT_READ)
         pending = b''
@@ -94,14 +137,34 @@ def read_probe(proc, mode, take=None):
                     if audio:
                         take.rate=int(audio[1])
                 if b'ENG_' in line:
+                    if movie and b'ENG_CLIP frame=' in line:movie.read(line.decode(errors='replace'))
                     print(line.decode(errors='replace'), flush=True)
                     if take and trigger in line:
                         take.start()
+                    if take and take.encoder and (b'ENG_FMV ' in line or b'ENG_MENU_STATS ' in line):
+                        take.sample()
                     if take and mode=='studios' and b'ENG_MOVIE start=1 ' in line:
                         print('ENG_SECOND',time.monotonic()-take.begin,flush=True)
+                    if take and mode=='opening' and (b'ENG_MENU page=' in line or b'ENG_SEGMENT start=' in line):
+                        marker = re.search(rb'ENG_MENU page=(\d+)',line)
+                        print('ENG_MENU_TIME', int(marker[1]) if marker else 'opening',
+                              time.monotonic()-take.begin, flush=True)
+                    if take and mode=='opening' and b'ENG_MENU_CMD ' in line:
+                        print('ENG_BUTTON_TIME',time.monotonic()-take.begin,flush=True)
+                    if take and mode=='opening' and b'ENG_SHOT tick=' in line:
+                        tick=int(re.search(rb'tick=(\d+)',line)[1])
+                        print('ENG_SHOT_TIME',tick,*take.sample(),flush=True)
                 elif not line.startswith((b'[INFO]', b'[WARN]')):
                     print(line.decode(errors='replace'), file=sys.stderr)
+                if mode=='pad' and b'ENG_GAMEPLAY ready' in line:
+                    pad_input(display_name,True)
                 if target in line:
+                    if mode=='pad':
+                        intervals+=1
+                        if intervals==1:
+                            pad_input(display_name,False)
+                        if intervals<3:
+                            continue
                     return
                 if b'ENG_FAIL' in line or b'ASSERTION FAILED' in line:
                     raise RuntimeError(line.decode(errors='replace'))
@@ -129,12 +192,16 @@ def run():
                        SDL_AUDIODRIVER='dummy', SDL_AUDIO_DRIVER='dummy')
             mode={'video':'opening','studios-video':'studios'}.get(sys.argv[1],sys.argv[1])
             take=Take(env,mode) if sys.argv[1] in ('video','studios-video') else None
+            movie=CampaignMovie('n64',env,sys.argv[2]) if mode=='replay' and len(sys.argv)>2 else None
             with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   pass_fds=(take.audio,) if take else ()) as proc:
                 try:
-                    read_probe(proc, mode, take)
+                    read_probe(proc, mode, take, movie, env["DISPLAY"])
                 finally:
-                    proc.terminate()
+                    if movie:
+                        try:movie.close()
+                        finally:proc.terminate()
+                    else:proc.terminate()
                     if take:
                         take.close()
         finally:

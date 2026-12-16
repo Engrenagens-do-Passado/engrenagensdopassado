@@ -709,7 +709,7 @@ function controllerMode(obs){
 }
 const n64Stick=$('n64Pad').querySelector('.stick')
 const n64Keys=$('n64Pad').querySelectorAll('[data-key]')
-let lastAxes,lastGameplay,lastPhase
+let lastAxes,lastGameplay,lastPhase,lastMenuButton
 function n64View(on){
   const campaign=on && row.feature==='campaign'
   $('stage').classList.toggle('n64Campaign',campaign)
@@ -751,12 +751,17 @@ function displayPads(elapsed){
     $('replayLook').textContent=axes[3]+' / '+axes[4]
   }
   const n64=!$('n64Pad').hasAttribute('hidden')
+  const menu=n64 && row.feature==='campaign' && !row.logos && row.menuButtons &&
+    elapsed+row.start>=studios.menu/60-1e-6 && elapsed+row.start<excerpts.campaign.opening/60
+  const menuTime=menu?campaignTime(row.clock,elapsed+row.start).time:null
+  const menuButton=menu && row.menuButtons.find(([t])=>menuTime>=t && menuTime<t+1/30)?.[1]
   const phase=n64 && row.feature==='campaign'?
-    (active?'Prévia do PC · 30 Hz':row.logos && elapsed+row.start>=row.clock[0][0]-1e-6 &&
+    (active?'Prévia do PC · 30 Hz':menu?'Menu · replay do N64':row.logos && elapsed+row.start>=row.clock[0][0]-1e-6 &&
       elapsed+row.start<row.clock.at(-1)[0]?'Vinhetas · sem comandos':
       row.logos || elapsed+row.start<row.clock[0][0]-1e-6?'Antes da abertura':
       row.campaignRange && elapsed+row.start<row.clock.at(-1)[0]?'Abertura · sem comandos':'Sem comandos'):''
-  if(lastAxes===axes && active===lastGameplay && phase===lastPhase)return
+  if(lastAxes===axes && active===lastGameplay && phase===lastPhase && lastMenuButton===menuButton)return
+  lastMenuButton=menuButton
   lastAxes=axes
   lastGameplay=active
   lastPhase=phase
@@ -777,7 +782,8 @@ function displayPads(elapsed){
     const choosing=(row.feature==='steps'||door) && tick>=gameplay[0]+(door?514:496) && tick<gameplay[0]+550
     const aim=active && !!(buttons&(choosing?16:32))
     const fire=active && !!(buttons&(choosing?32:16))
-    if(n64)drawN64(axes,active,phase,{A:cross,B:use,L:buttons&8,Z:aim,R:fire,'↑':objectives,'↓':look})
+    if(menu)drawN64([0,0,0,0,0],!!menuButton,phase,{A:menuButton==='A','↓':menuButton==='DOWN'})
+    else if(n64)drawN64(axes,active,phase,{A:cross,B:use,L:buttons&8,Z:aim,R:fire,'↑':objectives,'↓':look})
     // The OBS keyboard track uses full stick travel. Show the requested gait
     // even while the animation blends or the character touches a wall.
     let gait='Eixos convertidos a 30 Hz'
@@ -1091,6 +1097,7 @@ function showCampaign(){
   const films=row.logos && filmClock
   const clip=films?(recording?.key||psFilms.key):item?.key
   row.clock=films?filmClock:synced?item.metrics.clock:null
+  row.menuButtons=synced && item.metrics.menu?.buttons
   row.campaignRange=null
   if(synced){
     const clock=item.metrics.clock

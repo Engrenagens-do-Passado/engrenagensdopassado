@@ -13,16 +13,15 @@ void bounds(){
         else motion.Z=-84*64;
     }
 }
-void advance(const Input& input,bool active){
+void advance(const Input& input,bool active,bool recorded=true){
     const auto a=input.sticks;
 #if defined(ENG_STEPS)
-    // The left PC choice is LT on Xbox and L2 on DualShock.
-    int choice=((input.keys&16)?Siege::L2:0)|((input.keys&32)?Siege::R2:0);
-    if(path::tick(choice,true))motion.Tick(0,0,0,0);
-    else
+    int keys=active?input.keys:0;
+    if(path::tick(keys,recorded))motion.Tick(0,0,0,0);
+    else Engrenagens::applyActions(motion,a.lx,a.ly,a.rx,a.ry,keys&~path::timeline.blocked);
+#else
+    (void)recorded;
+    Engrenagens::applyActions(motion,a.lx,a.ly,a.rx,a.ry,active?input.keys:0);
 #endif
-    motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8),
-                active && (input.keys&32),active && (input.keys&16),
-                active && (input.keys&64),active && (input.keys&128),active && (input.keys&2));
     bounds();
 }

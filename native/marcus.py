@@ -107,7 +107,7 @@ def mesh(data):
     return pos, faces, uv, bones, weights
 
 
-def simplify(pos, faces, target=FACES):
+def simplify(pos, faces, target=FACES, *, vertex_limit=600):
     import open3d as o3
     # Merge UV seam duplicates before collapse, otherwise long cracks open at joints.
     points, inverse = np.unique(np.round(pos,3), axis=0, return_inverse=True)
@@ -117,7 +117,7 @@ def simplify(pos, faces, target=FACES):
     reduced = base.simplify_quadric_decimation(target)
     reduced.remove_degenerate_triangles().remove_unreferenced_vertices()
     points, tri = np.asarray(reduced.vertices), np.asarray(reduced.triangles)
-    if not (0 < len(points) <= 600 and 0 < len(tri) <= target):
+    if not (0 < len(points) <= vertex_limit and 0 < len(tri) <= target):
         raise ValueError(f'Unexpected simplification: {len(points)} vertices, {len(tri)} faces')
     return points.copy(), tri.copy()
 
@@ -302,17 +302,8 @@ def bind_character(body,rig,points,tri,accessory_budget):
     return points,tri,palette,vert,scene,prop
 
 
-def viewer_data(lancer=False, walk=False):
-    data = package()
-    from character_content import character, animation_set
-    pixels = np.asarray(decode_texture(data,24389387,2048,2048,True,'Marcus diffuse'))[:,:,:3]
-    body,rig,pixels = character('marcus',mesh(data),skeleton(data),pixels)
-    pos,faces,uv,_,_ = body
-    points,tri = simplify(pos,faces,624 if lancer else FACES)
-    points,tri,palette,vert,scene,prop = bind_character(
-        body,rig,points,tri,FACES-len(tri) if lancer else 0)
-    pages,slots = bake_islands(pixels,scene,faces,uv,points,tri,prop)
-    polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
+def player_motion(data,rig,palette,walk):
+    from character_content import animation_set
     motion = bytearray()
     lengths = []
     # In this rig the contiguous Spine_02 subtree includes both arms and
@@ -347,6 +338,21 @@ def viewer_data(lancer=False, walk=False):
         if lengths[6:]!=[20]*4+[10]+[8]*4:
             raise ValueError('Unexpected run or aim cycle lengths')
         lengths[6:]=[sum(lengths[6:])]
+    return lengths,upper_begin,upper_end,motion
+
+
+def viewer_data(lancer=False, walk=False):
+    data = package()
+    from character_content import character
+    pixels = np.asarray(decode_texture(data,24389387,2048,2048,True,'Marcus diffuse'))[:,:,:3]
+    body,rig,pixels = character('marcus',mesh(data),skeleton(data),pixels)
+    pos,faces,uv,_,_ = body
+    points,tri = simplify(pos,faces,624 if lancer else FACES)
+    points,tri,palette,vert,scene,prop = bind_character(
+        body,rig,points,tri,FACES-len(tri) if lancer else 0)
+    pages,slots = bake_islands(pixels,scene,faces,uv,points,tri,prop)
+    polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
+    lengths,upper_begin,upper_end,motion = player_motion(data,rig,palette,walk)
     header = struct.pack('<4s5H7HHBB',b'MRC1',len(points),len(tri),len(palette),len(lengths),sum(lengths),
                          *lengths,lancer,upper_begin,upper_end)
     result = header + pages + vert + polygons + motion

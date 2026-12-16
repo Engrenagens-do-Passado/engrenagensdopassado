@@ -3,6 +3,7 @@ param(
     [Alias('Steps')][switch]$Test,
     [switch]$Opening,
     [switch]$Studios,
+    [switch]$CheckPad,
     [switch]$Video,
     [string]$Server,
     [string]$HvidRoot,
@@ -11,6 +12,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($Studios){$Opening=$true}
+if($CheckPad){$Opening=$true;$Test=$true}
 if($Video){$Opening=$true;$Test=$true}
 $g=$PSScriptRoot
 $platform="$Helworks\helengine-n64"
@@ -22,6 +24,7 @@ if($Opening){
     $profile=@('--opening')
     if($HvidRoot){$profile+=@('--hvid-root',$HvidRoot)}
     if($Studios){$profile+='--studios'}
+    if($CheckPad){$profile+='--check-pad'}
     if($Video){$profile+='--video'}
     $makeProfile='CAMPAIGN=1'
 }
@@ -55,6 +58,10 @@ if($Test){
 $work="$BuildRoot\probe"
 if($Opening){
     $work="$BuildRoot\opening-hvid"
+    New-Item -ItemType Directory -Force -Path "$g\output\n64" | Out-Null
+    g++ -O3 -std=c++20 "-I$platform/src" "-I$platform/tests/stubs" "$g/native/n64_frames.cpp" `
+        "$platform/src/platform/n64/Nintendo64VertexPacking.cpp" -o "$g/output/n64/n64_frames.exe"
+    if($LASTEXITCODE){throw 'N64 geometry compiler'}
     & "$g\campaign-codegen.ps1" -BuildRoot $work -Platform n64 -Endian big -Provider 'platform/n64/Nintendo64RuntimeProvider.hpp' -Helworks $Helworks
 }
 python -B "$g\native\n64.py" pack $work @profile

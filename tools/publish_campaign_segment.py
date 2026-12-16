@@ -7,6 +7,29 @@ import subprocess
 import sys
 
 
+def opening_points(menu, duration, ticks, rate):
+    # In the PC capture f4b3c5228738 the soundtrack begins at 26.25 s
+    # (matched against the original PC music and voices). The image fades
+    # to black around frame 4861. Control starts later, at frame 4985.
+    # Do not stretch the whole movie to cover the black transition.
+    shots = menu.get('shots')
+    if shots is None:
+        return [[4985/60,duration]]  # earlier takes have no per-shot telemetry
+    if (ticks, rate) != (1643, 30) or len(shots) != (ticks+rate-1)//rate:
+        raise ValueError('Missing N64 opening timing samples')
+    origin = 1575/60
+    points = []
+    previous = menu['times'][-1]
+    for i,(tick, seconds) in enumerate(shots):
+        if not i*rate <= tick < i*rate+3 or not previous < seconds < duration:
+            raise ValueError('Invalid N64 opening clock')
+        points.append([origin+tick/rate,seconds])
+        previous = seconds
+    if abs((duration-previous)-(ticks-shots[-1][0])/rate) > .35:
+        raise ValueError('Unexpected end of N64 opening')
+    return points + [[origin+ticks/rate,duration]]
+
+
 def publish(group, report):
     if not re.fullmatch('[a-z0-9]+', group):
         raise ValueError('Invalid archive group')
@@ -35,6 +58,23 @@ def publish(group, report):
         raise ValueError('Unexpected campaign reference')
     first, end = report['referenceFrames']
     clock = [[first/60,0],[end/60,duration]]
+    if 'menu' in report:
+        times = report['menu']['times']
+        if (group!='n64' or segment!='opening' or (first,end)!=(1567,4985)
+                or len(times)!=6 or times[0]<=0 or times[-1]>=duration
+                or any(a>=b for a,b in zip(times,times[1:]))):
+            raise ValueError('Incomplete N64 menu recording')
+        # Original PC title, campaign, single player, difficulty, loading, prison.
+        clock = [[463/60,0]] + [[frame/60,seconds] for frame,seconds in
+                 zip((630,710,830,1158,1567),times[1:])]
+        points = opening_points(report['menu'], duration, report['ticks'], report['hz'])
+        if 'shots' in report['menu']:
+            # The first measured pose follows loading. Keep the eight PC
+            # frames between the loading edge and the first sound at 1x.
+            clock[-1][1] = points[0][1] - 8/60
+            if clock[-1][1] <= clock[-2][1]:
+                raise ValueError('N64 loading transition out of order')
+        clock += points
     if segment == 'studios':
         if (not report['video'].startswith('studios-') or (first,end)!=(612,1500)
                 or not 0 < report['second'] < duration or run['ticks']!=355):
@@ -59,6 +99,8 @@ def publish(group, report):
                 presented=run['presented'], dropped=run['dropped'], sha256=digest)
     if 'memory' in run:
         item['streaming'] = dict(memory=run['memory'])
+    if 'menu' in report:
+        item['menu'] = report['menu']
     path = data/('metrics-'+digest[:12]+'.json')
     if path.exists():
         if json.loads(path.read_text()) != item:
@@ -75,7 +117,7 @@ if __name__=='__main__':
         _, _, host, group, manifest = sys.argv
         report = json.loads(Path(manifest).read_text(encoding='utf8'))
         # Only send publishing metadata. The archive keeps the complete log locally.
-        report = {k:report[k] for k in ('segment','run','ticks','hz','video','referenceFrames',
+        report = {k:report[k] for k in ('segment','run','ticks','hz','video','referenceFrames','menu',
                   'emulator','cpu','second') if k in report}
         command = shlex.join(['python3','-B','-',group,json.dumps(report)])
         subprocess.run(['ssh','-T','-o','BatchMode=yes','--',host,command],

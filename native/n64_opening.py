@@ -1,16 +1,21 @@
 """Big-endian N64 adapter. All converted game content lives only in the launch stream."""
 import struct
+import subprocess
 import sys
 from pathlib import Path
 import numpy as np
 
 from campaign_harness import OPENING, CAPTIONS, opening, soundtrack
+import n64_menu
+import campaign_replay
 
 # The launcher puts its selected backend first. Direct tests use the sibling checkout.
 sys.path.append(str(Path(__file__).resolve().parents[3]/'helworks/helengine-n64/tools/harness'))
 
-SIZES = {'stage.bin': 1280*1024, 'poses.bin': 2560*1024, 'opening.wav64': 2432*1024}
+SIZES = {'stage.bin': 896*1024, 'poses.bin': 43*1024*1024, 'opening.wav64': 2432*1024}
 SIZES.update({'EPIC.HVD': 896*1024, 'MGS.HVD': 896*1024})
+SIZES.update(n64_menu.SLOTS)
+SIZES.update({'play.bin': campaign_replay.LIMIT, 'font.bin': 7*128})
 
 
 def blank(name):
@@ -87,21 +92,55 @@ def wave64(rate, samples):
     return pcm16(rate, (np.clip(samples, -1, 1)*32767).astype('>i2').tobytes())
 
 
-def session(rom, movie_folder=None, helworks=None, *, studios_only=False):
+def frames(source, stage, compiler):
+    """Run the shared skinning and visibility code once, entirely through pipes."""
+    material = bytearray(source.cameras)
+    offset = (16 + len(source.cameras) + len(source.captions) + 16384 + 7) & ~7
+    for actor in source.actors:
+        size, groups = struct.unpack_from('>I20xI', stage, offset)
+        material += struct.pack('<I6H4B', *actor.header) + actor.vertices + actor.poses
+        material += struct.pack('<I', groups)
+        pos = offset + 544 + ((len(actor.vertices)+7)&~7)
+        for _ in range(groups):
+            w, h, count = struct.unpack_from('>3H', stage, pos)
+            material += struct.pack('<2I', pos, count)
+            pos += 8+w*h
+            for _ in range(count):
+                material += struct.pack('<3H6BH', *struct.unpack_from('>3H6BH', stage, pos))
+                pos += 16
+        offset += size
+        if pos != offset:
+            raise ValueError('Inconsistent N64 material layout')
+    result = subprocess.run([str(compiler)], input=material, stdout=subprocess.PIPE, check=True).stdout
+    offsets = np.frombuffer(result, '>u4', OPENING.ticks+1)
+    sizes = np.diff(offsets.astype(np.int64))
+    if (offsets[0] != offsets.nbytes or offsets[-1] != len(result) or
+            np.any(offsets % 8) or sizes.min() < 0 or sizes.max() > 64*1024):
+        raise ValueError('Invalid N64 opening frame boundaries')
+    print(f'ENG_FRAMES bytes={len(result)} peak={sizes.max()} ticks={len(sizes)}', flush=True)
+    return result
+
+
+def session(rom, movie_folder=None, helworks=None, *, studios_only=False, replay_menu=False):
     from campaign_video import prepare
     movies = prepare('n64', movie_folder, helworks)
     if studios_only:
         report = {}
-        payload = {'stage.bin': b'HVID'}
+        payload = {'menu.bin': b'HVID'}
     else:
         scene = opening()
-        stage, motion = convert(scene)
+        stage, _ = convert(scene)
+        compiler = Path(__file__).resolve().parents[1]/'output/n64/n64_frames.exe'
+        motion = frames(scene, stage, compiler)
         report = scene.manifest()
         payload = {'stage.bin': stage, 'poses.bin': motion, 'opening.wav64': wave64(*soundtrack())}
+        payload.update(n64_menu.payload(wave64, replay_menu))
+        payload['play.bin'] = campaign_replay.payload('n64', play=True)
+        payload['font.bin'] = campaign_replay.hud_font_bytes()
     report['bytes'] = {}
     report['movies'] = [movie.receipt() for movie in movies]
     payload.update((movie.name, movie.data) for movie in movies)
-    unused = {'poses.bin', 'opening.wav64'} if studios_only else set()
+    unused = set(SIZES)-{'menu.bin','EPIC.HVD','MGS.HVD'} if studios_only else set()
     if payload.keys() != SIZES.keys()-unused:
         raise ValueError('Incomplete cartridge payload')
     for name, data in payload.items():

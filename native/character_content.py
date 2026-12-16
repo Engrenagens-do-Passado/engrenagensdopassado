@@ -3,7 +3,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from dom_lods import AXES, _skeleton
-from game_content import geometry, load
+import game_content
+from game_content import geometry
 from helengine_assets import Model, Submesh
 
 
@@ -69,7 +70,7 @@ def animation_set(name,rig,clips,hz=30,loop=True,scale=1.):
             track = _skeleton(rig,(xyz,basis/scale))
             yield origin+key+'.hanimclip',track.clip(loop=loop,hz=hz)
 
-    loaded = load(assets())
+    loaded = game_content.load(assets())
     result = {}
     for key,(xyz,_) in clips.items():
         names,values,duration = loaded[origin+key+'.hanimclip']

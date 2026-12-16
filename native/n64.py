@@ -13,6 +13,30 @@ ROM_MAGIC = bytes.fromhex('80371240')
 TRACK_SLOT = b'ENG:N64:PROBE2'.ljust(4 + 8 * gears.STEPS_TICKS, b'\0')
 
 
+def check_pad(log):
+    if 'ENG_GAMEPLAY ready tick=1643 stage=3 live=1' not in log:
+        raise ValueError('Missing N64 handoff')
+    rows = [tuple(map(int, row)) for row in re.findall(
+        r'^ENG_PAD keys=(\d+) tick=(\d+) lx=(-?\d+) ly=(-?\d+) x=(-?\d+) z=(-?\d+)$',log,re.M)]
+    if (len(rows)<3 or any(rows[0][i] or rows[-1][i] for i in (0,2,3))
+            or not any(x or y for _,_,x,y,_,_ in rows[1:-1])
+            or rows[0][4:] == rows[-1][4:]):
+        raise ValueError(f'Gopher64 did not move and release the stick: {rows}')
+    return dict(start=rows[0][4:], end=rows[-1][4:], releaseTick=rows[-1][1])
+
+
+def opening_clock(log, ticks, rate):
+    """Keep hardware playback time separate from the capture host's clock."""
+    clocks = re.findall(r'^ENG_AV elapsed_us=(\d+) played_us=(\d+)$', log, re.M)
+    if len(clocks) != 1:
+        raise ValueError('Missing N64 audio clock')
+    elapsed, audio = map(int, clocks[0])
+    period = 1_000_000 / rate
+    if not ticks*period <= audio < (ticks+2)*period or abs(elapsed-audio) > 2*period:
+        raise ValueError(f'N64 A/V clock mismatch: elapsed={elapsed} audio={audio}')
+    return dict(elapsedUs=elapsed, playedUs=audio)
+
+
 def campaign_memory(log, studios_only, capacity):
     """The N64 panel already counts shared RDRAM, including the framebuffer."""
     from campaign_memory import MemoryProfile
@@ -20,6 +44,10 @@ def campaign_memory(log, studios_only, capacity):
     for line in log.splitlines():
         if line.startswith('ENG_FMV '):
             phase = 'studios'
+        elif line.startswith('ENG_MENU_STATS ') and not studios_only:
+            phase = 'menu'
+        elif line.startswith('ENG_PLAY_STATS ') and not studios_only:
+            phase = 'gameplay'
         elif line.startswith('ENG_STATS ') and not studios_only:
             phase = 'opening'
         else:
@@ -29,6 +57,10 @@ def campaign_memory(log, studios_only, capacity):
             raise ValueError('Missing shared RAM in N64 panel sample')
         samples.append((phase, dict(ram=int(size[1])*1024)))
     phases = ('studios',) if studios_only else ('studios','opening')
+    if not studios_only and 'ENG_MENU ready=' in log:
+        phases = ('studios','menu','opening')
+    if not studios_only and 'ENG_PLAY_STATS ' in log:
+        phases += ('gameplay',)
     return MemoryProfile(capacity, capacity).summarize(samples, phases)
 
 
@@ -140,6 +172,7 @@ def main():
     parser.add_argument('--opening', action='store_true')
     parser.add_argument('--studios', action='store_true')
     parser.add_argument('--video', action='store_true')
+    parser.add_argument('--check-pad', action='store_true')
     args = parser.parse_args()
     gears.require_game()
     if args.command == 'pack':
@@ -154,15 +187,23 @@ def main():
                 from n64_opening import session
                 import json
                 image, report = session(gears.session_image(rom, cover_tile(), False),
-                                        args.hvid_root, args.helworks, studios_only=args.studios)
+                                        args.hvid_root, args.helworks, studios_only=args.studios,
+                                        replay_menu=not args.studios)
                 if 'ENG_N64 blocked' not in run_remote(args.host, rom, 'locked'):
                     raise ValueError('Unlocked template')
                 mode = ('studios-video' if args.video else 'studios') if args.studios else ('video' if args.video else 'opening')
+                if args.check_pad:
+                    if args.video or args.studios:
+                        raise ValueError('Run the N64 controller check separately from capture')
+                    mode = 'pad'
                 log = run_remote(args.host, image, mode)
                 print(log, end='')
                 movies = check_studios(log, report['movies'], 4*1024*1024)
                 segment = STUDIOS if args.studios else OPENING
                 manifest = args.path.with_suffix('.json')
+                if args.check_pad:
+                    report['controller'] = check_pad(log)
+                    manifest = args.path.with_name('Engrenagens-Controle.json')
                 if args.studios:
                     report = dict(segment=segment.name, ticks=segment.ticks, hz=segment.rate, run=movies,
                                   movies=report['movies'], bytes=report['bytes'])
@@ -170,8 +211,11 @@ def main():
                     if args.video:
                         report['second'], = (float(s.split()[1]) for s in log.splitlines() if s.startswith('ENG_SECOND '))
                 else:
+                    from n64_menu import check_menu
+                    report['menu'] = check_menu(log, args.video)
                     report['studios'] = movies
                     report['run'] = OPENING.check(log, 4*1024*1024, CAPTIONS)
+                    report['run']['audioClock'] = opening_clock(log, OPENING.ticks, OPENING.rate)
                 report['run']['memory'] = campaign_memory(log, args.studios, report['run']['ramBytes'])
                 report['log'] = log.splitlines()
                 hw = review_profile.profile('gopher64')

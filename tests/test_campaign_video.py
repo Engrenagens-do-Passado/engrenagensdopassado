@@ -66,8 +66,8 @@ class Movies(unittest.TestCase):
             rom = b''.join(n64_opening.blank(name) for name in n64_opening.SIZES)
             image, report = n64_opening.session(rom, studios_only=True)
             self.assertEqual(len(rom), len(image))
-            self.assertEqual(set(report['bytes']), {'stage.bin','EPIC.HVD','MGS.HVD'})
-            for name in ('poses.bin','opening.wav64'):
+            self.assertEqual(set(report['bytes']), {'menu.bin','EPIC.HVD','MGS.HVD'})
+            for name in ('stage.bin','poses.bin','opening.wav64','score.wav64'):
                 self.assertIn(n64_opening.blank(name), image)
             for item in movies:
                 self.assertIn(item.data, image)

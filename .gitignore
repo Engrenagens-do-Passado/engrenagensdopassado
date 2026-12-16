@@ -29,6 +29,8 @@
 !/tests/*.py
 !/tests/steps_duckstation.txt
 !/tests/dc_controls.cpp
+!/tests/n64_pad.cpp
+!/tests/campaign_replay.cpp
 !/tests/ps1_memory/
 !/tests/ps1_memory/*.cpp
 !/tests/ps1_memory/*.hpp

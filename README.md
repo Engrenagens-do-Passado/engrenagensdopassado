@@ -46,7 +46,7 @@ The build expects Helengine and the backend for your target under `C:\dev\helwor
 | Target | Required tools and checkouts |
 | --- | --- |
 | PlayStation | `helengine-ps1` with the SDK submodules and Docker image specified in its `toolchain.lock.json` |
-| Nintendo 64 | .NET 9 SDK, `helengine` with the C# code generator, `helengine-n64` and its `helengine-n64-build` Docker image |
+| Nintendo 64 | MinGW-w64 g++ with C++20 support, .NET 9 SDK, `helengine` with the C# code generator, `helengine-n64` and its `helengine-n64-build` Docker image |
 
 Run the command for your target. You can build both images on the same machine. Once the tools are installed, building works without a review server.
 
@@ -60,7 +60,7 @@ Run the command for your target. You can build both images on the same machine. 
 | Target | Files under `output\` | Current campaign coverage |
 | --- | --- | --- |
 | PlayStation | `ps1\Engrenagens-Campanha.cue`, `.bin` and `.ps-exe` | 8 MiB development profile. Studio videos, menu, prison opening and the first playable section. Keep the CUE and BIN together. |
-| Nintendo 64 | `n64\Engrenagens-Campanha.z64` | 4 MiB profile. Studio videos with audio and the prison opening up to the first player input. The menu and playable section are still in development. |
+| Nintendo 64 | `n64\Engrenagens-Campanha.z64` | 4 MiB profile. Studio videos, title screen, campaign menu, difficulty selection, prison opening and handoff to live controls with the campaign HUD. The 2,064-input replay remains a separate test. |
 
 After building both targets, run `python -B tests/test_gerar_rom.py` to verify path handling, disc hashes, the PlayStation executable and the empty cartridge slots.
 
@@ -73,7 +73,7 @@ $env:GEARS_HOME = $game
 ```
 
 - **PlayStation** uses DuckStation. Follow the [campaign launch guide](CAMPANHA.md) to prepare the session directory and run `.\campanha.ps1 -WorkRoot $work -Play`.
-- **Nintendo 64** uses Gopher64. Run `.\n64.ps1 -Opening -Test` to verify the cartridge you built. The launch sequence plays Epic Games and Microsoft Game Studios in order, then loads the prison.
+- **Nintendo 64** uses Gopher64. Run `.\n64.ps1 -Opening -Test` to verify the cartridge you built. The test plays Epic Games and Microsoft Game Studios in order, navigates the shared menu, selects Hardcore and opens the prison. The frontend reads the PC textures, Chrom24 glyphs, six navigation cues and the full menu score. Menu pages reuse the memory reserved for the prison scene. On a connected controller, A or Start confirms and B returns. The D-pad and analog stick navigate. Controller input takes over from the automated menu test.
 
 ### Campaign video conversion
 
@@ -115,15 +115,19 @@ The [shared harness](tools/steps_harness.md) checks camera data, mesh geometry, 
 | `.\harness.ps1 -Opening` | Validates the shared scene and writes signatures to `output\harness\opening.json`. |
 | `.\harness.ps1 -Studios` | Builds the N64 cartridge and checks the two studio videos, audio timing and frame counts. |
 | `.\harness.ps1 -Opening -N64` | Runs the full opening in Gopher64 through tick 1,643 at 30 Hz. |
+| `.\n64.ps1 -CheckPad` | Runs the campaign through the handoff and checks movement and release through Gopher64 on an isolated X server. Requires the built cartridge and libXtst on the emulator host. |
+| `python -B tools/check_n64_opening.py output/n64/Engrenagens-Campanha.json` | After capture, checks the archived loading icon, frame count and soundtrack against the original game. |
 | `.\harness.ps1 -Opening -N64 -Video` | Records the isolated emulator window and audio, archives the take and indexes the prison segment in the viewer. |
 | `.\harness.ps1` | Checks the 840-tick input replay against the two PlayStation reference runs. |
 | `.\harness.ps1 -Frame 3482 -Lod 'heater=texture','door=lod2'` | Compares two levels of detail from the same camera position. |
 
-In the viewer, open **Campanha** and select a platform. Yellow ranges mark recorded console footage. The PC reference continues through gaps, including the N64 menu. The upper-left panel reports measured performance. The upper-right label shows the configured CPU percentage and available memory. Nintendo 64 uses shared video and system memory.
+On Nintendo 64, move with the analog stick and look with the C buttons. A runs, B interacts, L walks, Z aims and R fires. Use D-pad up for objectives and down to inspect. At the route prompt, Z selects Combat and R selects Training. Start toggles pause.
+
+In the viewer, open **Campanha** and select a platform. Yellow ranges mark recorded console footage. The PC reference continues through gaps, including the black transition after the N64 opening. The upper-left panel reports measured performance. The upper-right label shows the configured CPU percentage and available memory. Nintendo 64 uses shared video and system memory.
 
 ## Add another platform
 
-Keep game rules in [CampaignOpening.cs](codebase/CampaignOpening.cs) and panel formatting in [CampaignPanel.cs](codebase/CampaignPanel.cs). The [campaign harness](native/campaign_harness.py) supplies the same scene and timing data to each backend. [campaign-codegen.ps1](campaign-codegen.ps1) runs Helengine's C# converter for the N64 target.
+Keep game rules in [CampaignOpening.cs](codebase/CampaignOpening.cs) and panel formatting in [CampaignPanel.cs](codebase/CampaignPanel.cs). The [campaign harness](native/campaign_harness.py) supplies the same scene and timing data to each backend. The N64 build also creates `output/n64/n64_frames.exe`. At launch this host tool uses the shared poses, camera and visibility rules to prepare indexed 3D meshes for each fixed-camera tick. The N64 streams one pose at a time, renders it with Helengine and follows the audio clock. The generated geometry stays in memory. [campaign-codegen.ps1](campaign-codegen.ps1) runs Helengine's C# converter for the N64 target.
 
 To add a campaign target, connect its Helengine backend and launcher to `gerar-rom.ps1`. Reuse the installation check, keep game content in memory and test that the on-disk image stays locked.
 

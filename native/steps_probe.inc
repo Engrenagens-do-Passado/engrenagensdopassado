@@ -1,6 +1,7 @@
 // Include once in a harness target after Siege.cs and Walk.cs.
 // The game owns the simulation. Every runner reads exactly the same bytes,
 // and hashes integer fields rather than the host's endian-dependent memory.
+#include "campaign_actions.inc"
 namespace stepsProbe {
 using Engrenagens::Siege;
 Engrenagens::Walk motion{};
@@ -36,33 +37,17 @@ void begin(const path::InterestTrack* flyby=nullptr){
     motion.Begin();
     motion.Passage=motion.RecordedPassage=true;
     motion.Z=motion.CameraZ=-352*64;
-    path::route=path::None;
-    path::age=path::response=-1;
-    path::elapsed=path::lastButtons=0;
-    path::waiting=path::done=false;
+    path::timeline.Reset();
     path::seen=0;
     controls=states=2166136261u;
 }
 
-void advance(const obs::Input& input){
+#include "steps_hash.inc"
+void advance(const obs::Input& input,bool recorded=true){
     const auto* bytes=reinterpret_cast<const uint8_t*>(&input);
     for(unsigned i=0;i<sizeof(input);i++) controls=(controls^bytes[i])*16777619u;
-    obs::advance(input,true);
+    obs::advance(input,true,recorded);
     if(path::done && path::route==path::Combat)motion.Block=true;
-    int yaw=motion.Yaw, s=motion.ViewSin, c=motion.ViewCos;
-    cameraYaw=path::viewYaw();
-    motion.Yaw=cameraYaw;
-    motion.ViewSin=motion.Wave(cameraYaw);
-    motion.ViewCos=motion.Wave(cameraYaw+16384);
-    yard::setup(true);
-    motion.Yaw=yaw;
-    motion.ViewSin=s;
-    motion.ViewCos=c;
-    const int fields[]={motion.X,motion.Z,yaw,motion.Pitch,motion.Facing,motion.Phase,
-        motion.Weight,motion.AimWeight,motion.RoadieWeight,path::age,int(path::route),
-        path::response,int(path::waiting),int(motion.Block),cameraYaw,
-        yard::focusX,yard::focusZ,yard::pivot,yard::distance,yard::shoulder,
-        yard::tiltSin,yard::tiltCos,yard::centre};
-    for(int v:fields)states=(states^static_cast<uint32_t>(v))*16777619u;
+    hashStep(states,cameraYaw);
 }
 } // namespace stepsProbe

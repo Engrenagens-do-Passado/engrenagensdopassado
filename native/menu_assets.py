@@ -1,4 +1,4 @@
-"""Prepare the PC menu art and score for a single PS1 session."""
+"""Read PC menu art, cues and music before encoding them for the target."""
 from math import atan2, cos, hypot
 import struct
 from PIL import Image
@@ -185,20 +185,21 @@ def encode(image, transparent, blend=False):
     return out
 
 
+def layers():
+    return backdrop(True), backdrop(False), sprites(), difficulty(), effects()
+
+
 def runtime_layers():
     # Same order as menu::load. STP takes effect on semi-transparent primitives only.
-    return b''.join(encode(image,blend,blend) for image,blend in (
-        (backdrop(True),False), (backdrop(False),False), (sprites(),True),
-        (difficulty(),True), (effects(),True)))
+    return b''.join(encode(image, i >= 2, i >= 2) for i, image in enumerate(layers()))
 
 
-def runtime_effects():
+def cue_samples():
     """Resolve each UI SoundCue to its actual wave in the installed package."""
     from gears import MENU_CUES
-    from steps_audio import INTERFACE, Level, adpcm, wave
+    from steps_audio import INTERFACE, Level, wave
     package = Level(package=INTERFACE[0], checksum=INTERFACE[1])
     cues = {name:i for i,(kind,name,*_) in package.objects.items() if kind=='SoundCue'}
-    planes = []
     for cue, size in MENU_CUES:
         # MenuChoose01Cue points to MenuChoose02. Following FirstNode also
         # distinguishes the two directions of navigation and slider changes.
@@ -209,6 +210,13 @@ def runtime_effects():
             raise ValueError('Unsupported menu cue: '+cue)
         stereo = wave(package, name, 44100, export=index, stereo=True)
         gain = .9 * props.get('VolumeMultiplier', .75)
+        yield cue, size, stereo, gain
+
+
+def runtime_effects():
+    from steps_audio import adpcm
+    planes = []
+    for cue, size, stereo, gain in cue_samples():
         for samples in stereo.T:
             plane = adpcm(samples*gain)
             if len(plane) != size:
@@ -217,14 +225,17 @@ def runtime_effects():
     return b''.join(planes)
 
 
-def runtime_music():
-    # Reuse the opening's package reader and independent HVID packet encoder.
-    # This profile needs the full music loop without the prison sound effects.
-    from gears import MENU_MUSIC_BYTES
-    from steps_audio import Level, adpcm, wave
+def music_samples():
+    from steps_audio import Level, wave
     from wretch import SCENE, SCENE_HASH
     scene = Level(package=SCENE, checksum=SCENE_HASH)
-    music = adpcm(wave(scene, 'Music_Menu'), stream=True)
+    return wave(scene, 'Music_Menu')
+
+
+def runtime_music():
+    from gears import MENU_MUSIC_BYTES
+    from steps_audio import adpcm
+    music = adpcm(music_samples(), stream=True)
     if len(music) != MENU_MUSIC_BYTES:
         raise ValueError('Unexpected Music_Menu duration')
     return music
