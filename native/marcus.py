@@ -205,15 +205,6 @@ def influences(points, scene, faces, bones, weights):
     return ids, np.rint(256*w[:,1]/w.sum(1)).astype('B')
 
 
-def atlas(data, scene, faces, uv, points, tri, prop=None):
-    """Reproject the original diffuse map onto padded triangle islands.
-    Each island is texture-page local. Spend four cells on large faces and
-    facial features. Four surface samples per texel limit high-frequency noise.
-    """
-    tex = decode_texture(data,24389387,2048,2048,True,'Marcus diffuse')
-    pixels = np.asarray(tex)[:,:,:3]
-    return bake_islands(pixels,scene,faces,uv,points,tri,prop)
-
 
 def bake_islands(pixels,scene,faces,uv,points,tri,prop,small=False):
     surface = points[tri]
@@ -281,7 +272,8 @@ def bind_character(body,rig,points,tri,accessory_budget):
     prop = None
     body_count = len(points)
     if accessory_budget:
-        src,original,texcoords,image = prop_mesh()
+        from character_content import accessory
+        src,original,texcoords,image = accessory(prop_mesh())
         extra,polys = simplify(src,original,accessory_budget)
         prop = (len(tri),surface_scene(src,original),original,texcoords,image)
         print(f'Body {len(tri)}, Lancer {len(polys)} triangles')
@@ -312,13 +304,14 @@ def bind_character(body,rig,points,tri,accessory_budget):
 
 def viewer_data(lancer=False, walk=False):
     data = package()
-    body = mesh(data)
+    from character_content import character, animation_set
+    pixels = np.asarray(decode_texture(data,24389387,2048,2048,True,'Marcus diffuse'))[:,:,:3]
+    body,rig,pixels = character('marcus',mesh(data),skeleton(data),pixels)
     pos,faces,uv,_,_ = body
-    rig = skeleton(data)
     points,tri = simplify(pos,faces,624 if lancer else FACES)
     points,tri,palette,vert,scene,prop = bind_character(
         body,rig,points,tri,FACES-len(tri) if lancer else 0)
-    pages,slots = atlas(data,scene,faces,uv,points,tri,prop)
+    pages,slots = bake_islands(pixels,scene,faces,uv,points,tri,prop)
     polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
     motion = bytearray()
     lengths = []
@@ -327,8 +320,11 @@ def viewer_data(lancer=False, walk=False):
     torso = slice(4,91)
     upper_begin,upper_end = np.searchsorted(palette,[torso.start,torso.stop]) if walk else (0,0)
     clips = WALK_CLIPS if walk else CLIPS
-    for clip in clips:
-        t,r = animate(data,rig,clip)
+    names = [clip[0].lower().replace(' ','_') for clip in clips]
+    loaded = animation_set('marcus',rig,{key:animate(data,rig,clip)
+                                         for key,clip in zip(names,clips,strict=True)})
+    for key,clip in zip(names,clips,strict=True):
+        t,r = loaded[key]
         # Sample the aim cycles every five ticks after decoding the full tracks.
         # The PS1 interpolates between keys at the same phase as the base walk.
         if clip[0].startswith('AIM '):

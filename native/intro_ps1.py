@@ -121,9 +121,13 @@ def jack_lights(scene,rig,vertices,faces,atlas):
 
 
 def cast(scene):
+    from character_content import animation_set, character
+    names = ('','dom','marcus','bag','marcus_cell','jack','wretch','wretch')
     cue = {k:int(np.ceil(t*intro.FPS)) for k,t in intro.events(scene).items()}
     parts = []
     def actor(kind,page,first,last,body,rig,pixels,budget,motion,focus=(0,8,149)):
+        name = names[kind]
+        body,rig,pixels = character(name,body,rig,pixels)
         p,f = simplify_body(*body[:2],budget,focus,closeup=kind in (1,2))
         p,f,pal,v,s,prop = marcus.bind_character(body,rig,p,f,100 if kind in (1,2) else 0)
         atlas,uv = material(p,f,s,body,pixels,prop)
@@ -131,7 +135,10 @@ def cast(scene):
         if kind==5:
             v,faces,atlas = jack_lights(scene,rig,v,faces,atlas)
         ticks = np.arange(first,last,2)
-        t,r = motion(ticks/intro.FPS)
+        motion_id = 'opening_'+str(kind)
+        keys = motion(rig,ticks/intro.FPS)
+        t,r = animation_set(name,rig,{motion_id:keys},hz=intro.FPS/2,loop=False,
+                            scale=.71 if kind==5 else 1.)[motion_id]
         if kind==2:
             # Align the armored take with the preceding shadow in the cell.
             t += [-79,-12,0]
@@ -146,33 +153,50 @@ def cast(scene):
         poses = pose_bytes(t[:,pal],r[:,pal])
         parts.append(block(kind,page,first,last,v,faces,poses,len(pal),texture(atlas) if kind!=7 else b''))
 
-    def motion(rig,actor,track,clip,clock,yaw=-90):
-        def animate(times):
+    def motion(actor,track,clip,clock,yaw=-90):
+        def animate(rig,times):
             keys = intro.evaluate(scene,rig,clip,intro.clip_clock(scene,clock,times))
             return intro.world(intro.transform(scene,actor,track,times),keys,yaw)
         return animate
 
     *body,rig,pixels = dom.source()
     rig = remap(rig)
-    actor(1,0,470,END,body,rig,pixels,736,motion(rig,2662,1679,24,1654))
+    actor(1,0,470,END,body,rig,pixels,736,motion(2662,1679,24,1654))
     data = marcus.package()
     rig = remap(marcus.skeleton(data))
     pixels = np.asarray(gears.decode_texture(data,24389387,2048,2048,True,'Marcus'))[:,:,:3]
-    actor(2,1,cue['TurnOnMarcus'],END,marcus.mesh(data),rig,pixels,768,motion(rig,2663,1678,23,1653))
+    actor(2,1,cue['TurnOnMarcus'],END,marcus.mesh(data),rig,pixels,768,motion(2663,1678,23,1653))
     body,rig,pixels = intro.cinematic_mesh(scene,2661)
-    actor(3,8,cue['Unhide_Bag'],END,body,rig,pixels,154,motion(rig,2666,1689,25,1658,0))
+    actor(3,8,cue['Unhide_Bag'],END,body,rig,pixels,154,motion(2666,1689,25,1658,0))
     body,rig,pixels = intro.cinematic_mesh(scene,2659)
-    actor(4,1,390,cue['TurnoffShadowMarcus'],body,rig,pixels,512,motion(rig,2665,1687,23,1657))
+    actor(4,1,390,cue['TurnoffShadowMarcus'],body,rig,pixels,512,motion(2665,1687,23,1657))
     body,rig,pixels = intro.cinematic_mesh(scene,2658)
     # Jack_FadeOUT begins a delay before the hide/destroy action.
     delay = scene.properties(2606)[0]['FloatValue']
     actor(5,2,465,cue['Jack_FadeOUT']+round(delay*intro.FPS),body,rig,pixels,490,
-          lambda t:jack_motion(scene,rig,t))
+          lambda rig,t:jack_motion(scene,rig,t))
     body,rig,pixels,clips,keys,_ = wretch.source()
     for kind,group,key in ((6,(2664,1686),'Wretch02'),(7,(2668,1684),'Wretch04')):
         actor(kind,3,30,cue['TurnOffWretches'],body,rig,pixels,448,
-              lambda t:intro.wretch_motion(scene,t,group,clips,keys[key]),wretch.head(rig))
+              lambda rig,t:intro.wretch_motion(scene,t,group,clips,keys[key]),wretch.head(rig))
     return parts
+
+
+def scenery_model(name,vertices,faces,atlas):
+    """Import the indexed set before quantizing it for the PS1."""
+    from character_content import AXES, surface
+    from game_content import geometry
+    xyz,uv,joints,shade = zip(*vertices)
+    size = np.array(atlas.shape[1::-1])
+    mesh = surface(np.asarray(xyz),np.asarray(faces),np.asarray(uv)/size,'surface')
+    model,image,meta = geometry('rooms/sp_prison_opening/'+name,mesh,atlas,
+                               dict(joints=joints,shade=shade))
+    points = marcus.quantize(model.positions @ AXES,16)
+    coords = np.rint(model.texcoords*size).astype(int)
+    verts = b''.join(struct.pack('<3h6xBB6x',*p,joint,light)
+                     for p,joint,light in zip(points,meta['joints'],meta['shade'],strict=True))
+    polygons = b''.join(FACE.pack(*tri,*coords[tri].ravel()) for tri in model.indices.reshape(-1,3))
+    return verts,polygons,texture(image)
 
 
 def scenery(scene):
@@ -182,7 +206,7 @@ def scenery(scene):
     for page,names in enumerate((('side','back','rubble','metal'),
                                  ('floor','windows','pillar','roof'),('arch','front','exit','end')),5):
         atlas = np.zeros((240,256,3),np.uint8)
-        v,f = bytearray(),bytearray()
+        v,f = [],[]
         for i,key in enumerate(names):
             x,y = (i%2)*128,(i//2)*120
             image = Image.fromarray(room.tiles[key][:,:,:3])
@@ -192,7 +216,7 @@ def scenery(scene):
                 image = image.crop((10,0,38,128))
             atlas[y:y+120,x:x+128] = np.asarray(image.resize((128,120)))
         def grid(key,origin,across,down,cols,rows,shade,uv=(0,0,1,1),bone=0):
-            pos = len(v)//20
+            pos = len(v)
             x,y = (names.index(key)%2)*128,(names.index(key)//2)*120
             def tex(i,j):
                 a,b,c,d = uv
@@ -200,12 +224,12 @@ def scenery(scene):
             for j in range(rows+1):
                 for i in range(cols+1):
                     p = np.array(origin)+np.array(across)*(i/cols)+np.array(down)*(j/rows)
-                    v.extend(struct.pack('<3h6xBB6x',*marcus.quantize(p,16),bone,shade))
+                    v.append((p,tex(i,j),bone,shade))
                     if i==cols or j==rows:continue
                     a = pos+(cols+1)*j+i
                     b = a+cols+1
-                    f.extend(FACE.pack(a,a+1,b,*tex(i,j),*tex(i+1,j),*tex(i,j+1)))
-                    f.extend(FACE.pack(b,a+1,b+1,*tex(i,j+1),*tex(i+1,j),*tex(i+1,j+1)))
+                    f.append((a,a+1,b))
+                    f.append((b,a+1,b+1))
         if page==5:
             for x in (0,256):
                 grid('side',(x,432,400),(0,336,0),(0,0,-288),6,5,134)
@@ -230,7 +254,8 @@ def scenery(scene):
                 grid('front',(x,768,640),(w,0,0),(0,0,-512),4,5,155)
             for key,x in (('exit',-352),('end',640)):
                 grid(key,(x,768,640),(0,640,0),(0,0,-512),5,5,126)
-        parts.append(block(0,page,0,END,v,f,bytes(24),1,texture(atlas),0))
+        verts,faces,image = scenery_model(names[0],v,f,atlas)
+        parts.append(block(0,page,0,END,verts,faces,bytes(24),1,image,0))
 
     # Bake the moving door separately from the fixed arch. Leave its hatch open.
     p,uv,faces,mats = scene.mesh(3240)
@@ -240,7 +265,7 @@ def scenery(scene):
     image = room.project('gate',(128,120),(-179,25,202),(179,0,0),(0,0,-202),
                          (0,-50,0),actors=(9000,),gain=1.34)
     names = ['gate']
-    v,f = bytearray(),bytearray()
+    v,f = [],[]
     for x,w,z,h in ((-178,178,201,51),(-178,178,131,131),(-178,66,150,19),
                     (-68,68,150,19),(-112,44,150,19)):
         hatch = x==-112
@@ -252,7 +277,8 @@ def scenery(scene):
     shift = intro.curve(scene,1681,0,times)
     hatch = xyz-np.einsum('fij,fj->fi',r,shift)
     poses = pose_bytes(np.stack([xyz,hatch],axis=1),np.stack([r,r],axis=1))
-    parts.append(block(8,4,0,END,v,f,poses,2,texture(image[:,:,:3])))
+    verts,faces,tex = scenery_model('gate',v,f,image[:,:,:3])
+    parts.append(block(8,4,0,END,verts,faces,poses,2,tex))
     return parts
 
 

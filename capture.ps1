@@ -16,9 +16,10 @@ function Invoke-EngrenagensFootageSync {
         $mutex.Dispose()
     }
 }
+$server=python -B "$PSScriptRoot\native\review_host.py"
+if($LASTEXITCODE){throw "Configure ENGRENAGENS_SSH."}
 if($Dev32){
     if($Play -or $Retail -or $Menu -or $Obs -or $Intro -or $CleanOnly){throw 'Use -Dev32 sozinho para o passeio no bloco de celas.'}
-    $server='helena@192.168.15.12'
     $remote='dev/helworks/builds/helengine-ps1/engrenagens/oxide32'
     # The hall tour and replay have distinct executables and scanout logs.
     if($Steps){
@@ -111,7 +112,6 @@ if($LASTEXITCODE){throw 'Gears of War PC required'}
 if($Marcus -and ($Menu -or $Retail -or $Preview)){throw 'Use -Marcus sozinho.'}
 if($Menu -and ($Retail -or $Preview)){throw 'Use -Menu sem -Preview ou -Retail.'}
 $b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
-$server='helena@192.168.15.12'
 $remote='dev/helworks/builds/helengine-ps1/engrenagens'
 $game='bastiao'
 $native="$b\native"

@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'native'))
+from review_host import ssh_host
 from stream_pages import PAGE, SECTOR, checksum, disc_image, encode
 
 
@@ -141,7 +142,7 @@ def send(disc, folder):
     if not re.fullmatch(r'dev/helworks/builds/helengine-ps1/engrenagens/memory-[a-zA-Z0-9]{8}', folder):
         raise ValueError('Expected a private memory measurement directory')
     command = f'cd {folder}/probe && ulimit -c 0 && nice -n 10 python3 -B run_probe.py'
-    subprocess.run(['ssh', '-T', '-o', 'BatchMode=yes', 'helena@192.168.15.12', command],
+    subprocess.run(['ssh', '-T', '-o', 'BatchMode=yes', ssh_host(), command],
                    input=disc, check=True)
 
 

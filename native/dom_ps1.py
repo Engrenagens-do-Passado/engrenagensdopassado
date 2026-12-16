@@ -24,7 +24,10 @@ def textures(pages):
 
 
 def dom_data():
-    pos,faces,uv,bones,weights,rig,pixels = dom.source()
+    from character_content import character, animation_set
+    *raw,rig,pixels = dom.source()
+    body,rig,pixels = character('dom',raw,rig,pixels)
+    pos,faces,uv,bones,weights = body
     points,tri = simplify_body(pos,faces,384)
     points,tri,palette,vertices,scene,prop = marcus.bind_character(
         (pos,faces,uv,bones,weights),rig,points,tri,96)
@@ -32,7 +35,7 @@ def dom_data():
         raise ValueError('Dom exceeds the PS1 character buffer')
     pages,slots = marcus.bake_islands(pixels,scene,faces,uv,points,tri,prop,small=True)
     polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
-    t,r = dom.idle(rig)
+    t,r = animation_set('dom',rig,{'idle':dom.idle(rig)})['idle']
     # Ten samples of the 50-tick cycle. Runtime interpolates and skins both
     # the body and the hand attachment, using a clock independent of Marcus.
     poses = np.concatenate((marcus.quantize(r[::5,palette],4096).reshape(10,len(palette),9),

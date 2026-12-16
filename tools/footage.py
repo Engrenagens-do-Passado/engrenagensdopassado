@@ -2,16 +2,34 @@
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 
-HOST = 'helena@192.168.15.12'
 REMOTE = 'dev/helprojs/engrenagens/footage'
 DRIVE = Path('G:/My Drive/Engrenagens/footage')
 BUILD = 'dev/helworks/builds/helengine-ps1/engrenagens'
+# The comparator's working copy lives on a different disk from the media shares.
+MEDIA = (('S', Path('/mnt/media_8tb_1')), ('T', Path('/mnt/media_8tb_3')))
+
+
+def historical_copy(root, entries):
+    for label, volume in MEDIA:
+        if not os.path.ismount(volume) or not (volume/'videos').is_dir():
+            continue
+        folder = volume/'videos'/'Engrenagens'/'footage'
+        try:
+            for sha, name in entries.items():
+                preserve(root/name, folder/name, sha)
+            return label
+        except (ValueError, OSError) as exc:
+            print(f'Incomplete {label}: {exc}', file=sys.stderr)
+            # Never mask a mismatch on the main archive by switching disks.
+            return None
+    return None
 
 
 def digest(path):
@@ -35,16 +53,21 @@ def inventory():
     root = Path.home()/REMOTE
     build = Path.home()/BUILD
     # Scan only the dedicated game outputs, never the longplay or unpacked resources.
-    sources = [('retail',build),('dev8',build/'dev8'),('menu',build/'menu'),
+    sources = [('gamecube',Path.home()/'dev/helworks/builds/helengine-gc/engrenagens'),
+               ('n64',Path.home()/'dev/helworks/builds/helengine-n64/engrenagens'),
+               ('dc',Path.home()/'dev/helworks/builds/helengine-dc/engrenagens'),
+               ('retail',build),('dev8',build/'dev8'),('menu',build/'menu'),
                ('marcus',build/'marcus'),('lancer',build/'lancer'),('preview',build/'preview'),
                ('intro',build/'intro'),
                ('wretch',build/'wretch'),
                ('walk',build/'walk'),('walk',build/'room'),('walk',build/'dom'),('walk',build/'s02'),
                ('walk',build/'oxide32'),('walk',build/'oxide32-steps'),('walk',build/'oxide32-steps1x'),
                ('walk',build/'oxide32-stream'),
+               ('walk',build/'oxide32-compact'),('walk',build/'oxide32-compact1x'),
                ('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
                ('obs',build/'cross'),('obs',build/'cross1x'),
                ('obs',build/'steps'),('obs',build/'steps1x'),
+               ('obs',build/'door'),('obs',build/'door1x'),
                ('obs',build/'stepsaudio'),('obs',build/'stepsaudio1x'),
                ('cuts',build/'comparador/media')]
     entries = {}
@@ -58,7 +81,6 @@ def inventory():
         # ffmpeg closes all outputs. Its own postflight picks up the new take.
         if sys.platform=='linux':
             import fcntl
-            import os
             lock=os.open(folder,os.O_RDONLY)
             try:
                 fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
@@ -82,31 +104,41 @@ def inventory():
             if sha in entries:
                 continue
             when = datetime.fromtimestamp(p.stat().st_mtime,timezone.utc).strftime('%Y%m%d-%H%M%SZ')
-            group = 'stills' if p.suffix=='.png' else 'raw' if p.name=='test.mp4' else profile
+            raw = p.name=='test.mp4' or (profile=='gamecube' and p.stem.startswith('capture-'))
+            group = 'stills' if p.suffix=='.png' else 'raw' if raw else profile
             desc = profile if p.stem==profile or (profile=='lancer' and p.stem=='marcus') else profile+'-'+p.stem
             name = f'{group}/{when}-{desc}-{sha[:12]}{p.suffix}'
             preserve(p,root/name,sha)
             entries[sha] = name
         if sys.platform=='linux':
             os.close(lock)
-    # Durable, small poster frames for the LAN library. The three archives keep the originals.
+    # Keep all attempts even if a broken MP4 cannot provide a poster.
+    media = historical_copy(root, entries)
     posters = root/'thumbs'
     posters.mkdir(parents=True,exist_ok=True)
     for name in entries.values():
         if name.endswith('.mp4'):
+            # Preserve failed Dolphin attempts even when no video track reached the muxer.
+            if name.startswith('raw/') and 'Z-gamecube-capture-' in name:
+                continue
             still = posters/(Path(name).stem+'.jpg')
             if not still.exists():
                 subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-ss','0.3','-i',str(root/name),
-                                '-frames:v','1','-vf','scale=160:-2','-q:v','4',str(still)],check=True)
-    print(json.dumps(entries))
+                                '-frames:v','1','-vf','scale=160:-2','-q:v','4',str(still)],check=False)
+    print(json.dumps(dict(entries=entries, media=media)))
 
 
 def sync():
     root = Path(__file__).resolve().parents[1]/'footage'
-    ssh = ['ssh','-T','-o','BatchMode=yes',HOST]
+    # Inventory runs via stdin on Linux. Only the local sync needs the SSH target.
+    sys.path.insert(0, str(root.parent/'native'))
+    from review_host import ssh_host
+    host = ssh_host()
+    ssh = ['ssh','-T','-o','BatchMode=yes',host]
     result = subprocess.run(ssh+['python3 -B - --inventory'],input=Path(__file__).read_bytes(),
                             stdout=subprocess.PIPE,check=True)
-    entries = json.loads(result.stdout)
+    report = json.loads(result.stdout)
+    entries, media = report['entries'], report['media']
     uploaded = 0
     drive_ok = DRIVE.parent.parent.is_dir()
     for sha,name in entries.items():
@@ -115,7 +147,7 @@ def sync():
         local = root/name
         local.parent.mkdir(parents=True,exist_ok=True)
         if not local.exists():
-            subprocess.run(['scp','-q','-o','BatchMode=yes',f'{HOST}:{REMOTE}/{name}',str(local)],check=True)
+            subprocess.run(['scp','-q','-o','BatchMode=yes',f'{host}:{REMOTE}/{name}',str(local)],check=True)
         if local.is_symlink() or digest(local)!=sha:
             raise ValueError(f'Local recording mismatch: {local}')
         if drive_ok:
@@ -127,7 +159,10 @@ def sync():
                 drive_ok = False
     videos = sum(x.endswith('.mp4') for x in entries.values())
     print(f'Footage: {videos} MP4, {len(entries)-videos} PNG. SHA-256 OK: '
-          f'Linux {len(entries)}, PC {len(entries)}, Drive {uploaded}.')
+          f'Linux {len(entries)}, PC {len(entries)}, Drive {uploaded}, '
+          f'{media or "S/T"}: {len(entries) if media else "pending"}.')
+    if not media:
+        raise SystemExit('Historical media copy incomplete. Keep all sources and retry tools/footage.py.')
     if not drive_ok:
         raise SystemExit(f'Google Drive unavailable or incomplete. Retry tools/footage.py with {DRIVE} mounted.')
 

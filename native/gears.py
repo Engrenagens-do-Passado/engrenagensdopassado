@@ -24,6 +24,7 @@ DOM_BYTES = 64*1024
 OBS_TICKS = 3602
 HANDOFF_TICK = 1643
 STEPS_TICKS = 840
+DOOR_TICKS = 2064
 STEPS_AUDIO_BYTES = 1600*1024
 # Direct tour uses the same room header, GPU pages and up to 128 patch records.
 HALL_ROOM_BYTES = 32 + 64*8*2 + 192*384*2 + 128*28

@@ -7,7 +7,8 @@ $g=$PSScriptRoot
 $p='C:\dev\helworks\helengine-ps1'
 $b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
 $a="$b\campanha"
-$server='helena@192.168.15.12'
+$server=python -B "$g\native\review_host.py"
+if($LASTEXITCODE){throw "Configure ENGRENAGENS_SSH."}
 $work=(Resolve-Path -LiteralPath $WorkRoot).ProviderPath
 if(!$work.StartsWith('C:\sweet-temp\agent-',[StringComparison]::OrdinalIgnoreCase)){throw 'Use a pasta reservada pelo Sweet Storage.'}
 if($Play -and $Probe){throw 'Escolha -Play ou -Probe.'}

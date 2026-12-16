@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Helworks Condition="'$(Helworks)' == ''">C:\dev\helworks</Helworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GameContent.cs" />
+    <ProjectReference Include="$(Helworks)/helengine/engine/helengine.files/helengine.files.csproj" />
+    <ProjectReference Include="$(Helworks)/helengine/engine/helengine.animation/helengine.animation.csproj" />
+  </ItemGroup>
+</Project>

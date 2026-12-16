@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
 
+from detail import detail_index
 from helengine_assets import Model, Submesh, hierarchy_clip, material_asset, text_asset, texture_asset
 from marcus import HAND_ATTACHMENT, PROP_BASIS
 
@@ -32,9 +33,7 @@ LODS = (Detail('lod0', None, 2048), Detail('lod1', 1536, 1024), Detail('lod2', 3
 
 def detail_for_distance(distance, medium=400, far=800):
     """Choose a variant using configurable camera distances in UE3 units."""
-    if not np.isfinite([distance, medium, far]).all() or distance < 0 or not 0 < medium < far:
-        raise ValueError('Invalid distance or LOD thresholds')
-    return LODS[int(distance >= medium) + int(distance >= far)]
+    return LODS[detail_index(distance, (medium, far))]
 
 
 def simplify_body(pos, faces, target=384, focus=(0., 8., 149.), *, closeup=False):
@@ -95,7 +94,7 @@ class Skeleton:
     translations: np.ndarray
     rotations: np.ndarray
 
-    def clip(self, loop=True):
+    def clip(self, loop=True, hz=30):
         """The runtime hierarchy player expects parent-local keys in XYZW order."""
         t, r = self.translations.copy(), self.rotations.copy()
         for joint, parent in enumerate(self.parents[1:], 1):
@@ -103,7 +102,7 @@ class Skeleton:
             t[:, joint] = np.einsum('fij,fj->fi', inv, t[:, joint]-self.translations[:, parent])
             r[:, joint] = inv @ r[:, joint]
         q = Rotation.from_matrix(r.reshape(-1, 3, 3)).as_quat().reshape(*t.shape[:2], 4)
-        return hierarchy_clip(self.paths, t, q, 30, loop=loop)
+        return hierarchy_clip(self.paths, t, q, hz, loop=loop)
 
     def idle_clip(self):
         return self.clip()

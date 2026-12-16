@@ -2,7 +2,7 @@ namespace Engrenagens {
     // Centimetres, 256 units per turn, 30 simulation ticks per second. +Z is forward.
     public sealed class Siege {
         public const int X=1, Circle=2, Square=4, Triangle=8, L1=16, R1=32, L2=256, R2=512;
-        public const int L3=64, R3=128, Start=16384;
+        public const int L3=64, R3=128, Start=16384, Select=32768;
         public const int Title=0, Battle=1, Pause=2, Lost=3, Won=4;
         public const int Limit=9000, Period=150, Count=16;
         public int Mode, Time, Attempts, Previous, Px, Pz, Yaw, Vx, Vz, Step, Side, Shoulder;

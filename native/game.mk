@@ -60,6 +60,11 @@ ifeq ($(INTRO),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_INTRO=1
 $(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc
 endif
+ifneq ($(filter 1,$(INTRO) $(STEPS)),)
+ifneq ($(HALL),1)
+$(call ps1_objects,game/native/bastiao.cpp): game/codebase/CampaignOpening.cs game/native/intro_layout.inc game/native/intro_motion.inc game/native/intro_overlay.inc
+endif
+endif
 # The platform's frame overlay formats 64-bit HSync totals on the R3000A.
 LIBRARIES += $(shell $(CC) -print-libgcc-file-name)
 ifeq ($(OBS),1)

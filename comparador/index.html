@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
-<title>Engrenagens</title>
+<title>Engrenagens do Passado</title>
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
 </head>
 <body>
 <header>
-  <div class="brand"><svg width="31" height="26" viewBox="0 0 32 26" aria-hidden="true"><path fill="currentColor" d="M0 0h15v5H5v16h10v5H0zM18 0h14v26H18v-5h9V5h-9zM9 9h14v8H9z"/></svg>Engrenagens</div>
+  <div class="brand"><svg width="31" height="26" viewBox="0 0 32 26" aria-hidden="true"><path fill="currentColor" d="M0 0h15v5H5v16h10v5H0zM18 0h14v26H18v-5h9V5h-9zM9 9h14v8H9z"/></svg>Engrenagens do Passado</div>
   <span class="project">Gears of War <span>2006</span></span>
   <div class="tabs" role="navigation" aria-label="Seções">
     <a href="#intro" id="compareTab" aria-current="page">Comparar</a>
-    <a href="#features" id="featuresTab">Features</a>
+    <a href="#features/steps" id="featuresTab">Campanha</a>
     <a href="#footage" id="footageTab">Footage</a>
   </div>
   <span id="connection" role="status">Conectando…</span>
@@ -33,6 +33,7 @@
     <div class="cluster"><button id="prev" data-icon="prev" title="Alvo anterior"></button><button id="next" data-icon="next" title="Próximo alvo"></button><h1 id="title">Carregando…</h1><button id="edit" data-icon="edit" title="Editar título e limites"></button></div>
     <div class="switch"><button id="pair" data-icon="pair" aria-pressed="true">Lado a lado</button><button id="overlay" data-icon="layers" aria-pressed="false">Sobrepor</button></div>
   </div>
+  <div id="platformTabs" role="tablist" aria-label="Console e emulador" hidden></div>
   <section id="stage" aria-label="Comparador">
     <div class="caption original"><b>A</b> <strong id="sourceName">Referência</strong> <span id="sourceDetail">Xbox 360 · 29,97 fps</span>
       <select id="referenceChoice" aria-label="Trecho do longplay" hidden>
@@ -42,6 +43,7 @@
     </div>
     <div class="screen a"><video id="ref" playsinline muted preload="metadata"></video></div>
     <div class="caption ps"><b>B</b> <strong id="psProfile">PS1</strong> <span id="details"></span>
+      <select id="campaignChoice" aria-label="Histórico de gravações da campanha" hidden></select>
       <select id="takeChoice" aria-label="Versão da captura de PS1" hidden>
         <option value="walk">Com painel</option>
         <option value="walk-clean">Sem painel</option>
@@ -53,24 +55,81 @@
       <div id="empty"><span data-icon="film"></span><strong>Sem captura de PS1</strong><button id="link" data-icon="plus">Vincular captura</button></div>
       <span id="outside" hidden>Fora da captura</span>
     </div>
-    <div class="caption stock" id="stockCaption" hidden><b>C</b> <strong>PS1 · 100% · 8 MiB</strong>
+    <div class="caption stock" id="stockCaption" hidden><b>C</b> <strong id="stockProfile">PS1 · 100% · 8 MiB</strong>
       <a id="stockTake" title="Ver a gravação de 100% em Footage">Footage ↗</a>
     </div>
     <div class="screen c" id="stockScreen" hidden>
       <video id="stock" playsinline muted preload="metadata" aria-label="DuckStation a 100%, 8 MiB"></video>
+      <span id="stockOutside" hidden></span>
     </div>
     <div class="metrics" id="metrics400" hidden></div>
     <div class="metrics" id="metrics100" hidden></div>
     <div class="padRow" id="xboxPad" hidden></div>
+    <div class="padRow" id="replayPad" hidden>
+      <svg id="n64Pad" class="padArt" viewBox="0 0 184 118" role="img" aria-label="Controle do Nintendo 64" hidden>
+        <defs>
+          <linearGradient id="n64Shell" x2="0" y2="1">
+            <stop stop-color="#e2e3e6"/><stop offset=".55" stop-color="#b4b6c0"/><stop offset="1" stop-color="#898c98"/>
+          </linearGradient>
+          <g id="n64C"><circle r="6"/><path d="M-3 1L0-2.5 3 1Z" fill="#493715" stroke="none"/></g>
+        </defs>
+        <g fill="#545963" stroke="#9196a1" stroke-width="1.2">
+          <path data-key="L" d="M18 24Q19 1 53 2L60 20Z"/>
+          <path data-key="R" d="M166 24Q165 1 131 2L124 20Z"/>
+          <rect data-key="Z" x="80" y="1" width="24" height="16" rx="5"/>
+        </g>
+        <path fill="url(#n64Shell)" stroke="#e4e4e9" d="M8 42Q17 7 48 13Q92 19 136 13Q167 7 176 42C183 65 184 105 172 105C161 106 157 70 145 67C132 63 117 64 113 74C109 85 107 116 92 116C77 116 75 85 71 74C67 64 52 63 39 67C27 70 23 106 12 105C0 105 1 65 8 42Z"/>
+        <g text-anchor="middle" font-size="9" font-weight="700" fill="white">
+          <text x="39" y="11">L</text><text x="145" y="11">R</text><text x="92" y="12">Z</text>
+        </g>
+        <circle cx="39" cy="42" r="20" fill="#a1a4af" stroke="#ececf1"/>
+        <path d="M33 26H45V36H55V48H45V58H33V48H23V36H33Z" fill="#343740" stroke="#171a22"/>
+        <path data-key="↑" d="M34 27H44V37H34Z" fill="#343740"/>
+        <path data-key="↓" d="M34 47H44V57H34Z" fill="#343740"/>
+        <circle cx="39" cy="42" r="4" fill="#24272e"/>
+        <g stroke="#60646c" stroke-width="1.4" fill="#ffd448">
+          <circle cx="92" cy="36" r="6" fill="#ec4e43"/>
+          <circle data-key="B" cx="118" cy="40" r="8" fill="#20a961"/>
+          <circle data-key="A" cx="131" cy="54" r="8" fill="#3168d7"/>
+          <use href="#n64C" data-key="C↑" transform="translate(150 24)"/>
+          <use href="#n64C" data-key="C←" transform="translate(140 34) rotate(-90)"/>
+          <use href="#n64C" data-key="C→" transform="translate(160 34) rotate(90)"/>
+          <use href="#n64C" data-key="C↓" transform="translate(150 44) rotate(180)"/>
+        </g>
+        <g text-anchor="middle" font-weight="700" fill="white" font-size="10">
+          <text x="118" y="43.5">B</text><text x="131" y="57.5">A</text>
+          <text x="92" y="26" fill="#484c55" font-size="6.5">START</text>
+        </g>
+        <g transform="translate(92 68)">
+          <circle r="21" fill="#9396a0" stroke="#e0e1e4"/>
+          <path fill="#3f434b" d="M-7-17H7L17-7V7L7 17H-7L-17 7V-7Z"/>
+          <g class="stick" stroke-width="1.6">
+            <circle r="10"/><circle r="7" fill="none"/><circle r="4" fill="none"/>
+          </g>
+        </g>
+      </svg>
+      <div class="padInfo">
+        <strong>Replay</strong><span id="replayPhase"></span>
+        <div id="replayCount">Passo a 30 Hz <b id="replayTick"></b></div>
+        <div>Movimento <b id="replayMove"></b></div>
+        <div>Câmera <b id="replayLook"></b></div>
+        <div id="n64Buttons" hidden>Botões <b></b></div>
+      </div>
+    </div>
     <div class="padRow" id="dualPad" hidden></div>
     <div class="padRow" id="stockPad" hidden></div>
   </section>
   <div id="blend" hidden><label for="mix">Opacidade do PS1</label><input aria-label="Opacidade do PS1" id="mix" type="range" value="50" max="100"><output for="mix">50%</output></div>
   <section class="transport" aria-label="Reprodução">
     <div class="row times"><time id="start"></time><time id="now"></time><time id="end"></time></div>
-    <input id="timeline" type="range" aria-label="Posição no longplay" step="0.001" min="0" value="0">
+    <div id="coverage" hidden></div>
+    <input id="timeline" type="range" aria-label="Posição na referência" step="0.001" min="0" value="0">
     <div class="row tools">
       <div class="cluster"><button id="audio" data-icon="muted" title="Ativar áudio da referência"></button>
+        <select id="mixAudio" aria-label="Ouvir áudio de" hidden>
+          <option value="ref">PC</option>
+          <option value="ps" selected>Console</option>
+        </select>
         <select id="speed" aria-label="Velocidade"><option value=".25">0,25×</option><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></div>
       <div class="cluster playback">
         <button id="loop" data-icon="repeat" aria-pressed="true" title="Repetir alvo"></button>
@@ -84,7 +143,7 @@
     </div>
   </section>
   <section id="marks" aria-label="Pontos de revisão" hidden></section>
-  <p id="featureHint" hidden>O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.</p>
+  <p id="featureHint" hidden><span id="featureNote"></span></p>
   <div class="row adjust">
     <label for="offset" data-icon="link">Ajuste do PS1</label>
     <div class="cluster"><button id="minus" title="Recuar captura em um quadro da referência" data-icon="minus"></button>
@@ -107,6 +166,9 @@
         <option value="wretch">Wretch</option>
         <option value="walk">Locomoção</option><option value="lancer">Marcus + Lancer</option><option value="marcus">Marcus</option><option value="menu">Menu</option>
         <option value="dev8">Movimento e cobertura</option><option value="retail">Bastião</option>
+        <option value="n64">Nintendo 64 · Gopher64</option>
+        <option value="dc">Dreamcast · Flycast</option>
+        <option value="gamecube">GameCube · Dolphin</option>
         <option value="cuts">Recortes</option><option value="raw">Brutos</option>
         <option value="diagnostics">Testes de diagnóstico</option>
       </select>

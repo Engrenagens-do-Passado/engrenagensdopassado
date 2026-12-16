@@ -194,7 +194,7 @@ class Grid(Submesh):
     corners: tuple[int, int, int]
 
 
-def projected_lod(patches):
+def projected_lod(patches, *, facing=None):
     """Convert planar bakes into a regular, indexed model with UVs per tile."""
     positions, normals, texcoords, indices, parts = [], [], [], [], []
     first = start = 0
@@ -213,8 +213,9 @@ def projected_lod(patches):
         if length == 0:
             raise ValueError('Degenerate projected patch ' + name)
         normal /= length
-        # Orient the surface towards the room centre, preserving UV direction.
-        if normal @ (points[0] - [0, 128, 0]) > 0:
+        # Face the room centre or a supplied billboard direction, preserving UVs.
+        towards = [0, 128, 0] - points[0] if facing is None else facing
+        if normal @ towards < 0:
             normal = -normal
             faces = faces[:, ::-1]
         positions.append(points)
@@ -277,6 +278,15 @@ def _size_limit(rgba, limit):
     image = Image.fromarray(rgba)
     image.thumbnail((limit, limit), Image.Resampling.BOX)
     return np.asarray(image)
+
+
+def actor_lods(level, actor, details, sector):
+    """Share the source surfaces across mesh variants of one placed prop."""
+    surfaces = list(_static_surfaces(level, MESH_DIFFUSE, {actor}))
+    if not surfaces:
+        raise ValueError(f'No supported S01 surfaces for actor {actor}')
+    for detail in details:
+        yield _mesh_lod(level, detail, surfaces, sector=sector)
 
 
 def room_lods(root=None, details=LODS, connected=False):

@@ -148,7 +148,10 @@ def head(rig):
 
 def viewer_data():
     """Pack half-rate joint transforms for the existing PS1 skinning viewer."""
+    from character_content import character, animation_set
     body,rig,pixels,clips,_,_ = source()
+    body,rig,pixels = character('wretch',body,rig,pixels)
+    clips = animation_set('wretch',rig,clips,loop=False)
     pos,faces,uv,_,_ = body
     points,tri = simplify_body(pos,faces,LODS[-1].triangles,head(rig))
     points,tri,palette,vertices,scene,_ = marcus.bind_character(body,rig,points,tri,0)

@@ -11,7 +11,7 @@ import subprocess
 from tempfile import NamedTemporaryFile
 
 MEDIA = Path(__file__).resolve().parent.parent / 'media'
-HOST = '192.168.15.12:8794'
+HOST = os.environ.get('ENGRENAGENS_BIND', '127.0.0.1') + ':8794'
 
 
 def api(change=None):

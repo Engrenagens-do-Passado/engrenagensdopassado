@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
 FOOTAGE = Path.home()/'dev/helprojs/engrenagens/footage'
-TAKE = re.compile(r'(?:dev8|retail|marcus|intro|wretch|lancer|walk|menu|raw|cuts|preview|obs)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
+TAKE = re.compile(r'(?:dev8|retail|marcus|intro|wretch|lancer|walk|menu|raw|cuts|preview|obs|dc|gamecube|n64)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
 STATE = ROOT / 'data/targets.json'
 LOCK = threading.Lock()
 
@@ -26,8 +26,11 @@ def library():
         key = path.relative_to(FOOTAGE).as_posix()
         if TAKE.fullmatch(key) and not path.parent.is_symlink() and path.is_file() and not path.is_symlink():
             thumb = FOOTAGE/'thumbs'/(path.stem+'.jpg')
-            item=dict(key=key, size=path.stat().st_size, thumb=thumb.is_file(), diagnostic=key in diagnostics)
-            if key.startswith('obs/'):
+            # The initial N64 motion experiments never rendered the reference scene.
+            experiment=key.startswith('n64/') and re.search(r'Z-n64-steps-(?:raw|v1|render)-',key)
+            item=dict(key=key, size=path.stat().st_size, thumb=thumb.is_file(),
+                      diagnostic=key in diagnostics or bool(experiment))
+            if key.startswith(('obs/','menu/','n64/','dc/','gamecube/')):
                 metrics=ROOT/'data'/('metrics-'+path.stem[-12:]+'.json')
                 if metrics.is_file() and not metrics.is_symlink():
                     try:
@@ -165,7 +168,7 @@ class Review(BaseHTTPRequestHandler):
             return self.json_response(library())
         if url == '/api/motion':
             routes=json.loads((APP/'motion.json').read_text(encoding='utf-8'))
-            for track in ('obs','passage','steps'):
+            for track in ('obs','passage','steps','door'):
                 session=ROOT/'data'/(track+'.json')
                 if not session.is_file() or session.is_symlink():
                     continue
@@ -180,6 +183,8 @@ class Review(BaseHTTPRequestHandler):
             path, mime = FOOTAGE/'thumbs'/(Path(url).stem+'.jpg'), 'image/jpeg'
         elif url in ('/favicon.ico', '/icon.svg'):
             path, mime = APP/'icon.svg', 'image/svg+xml'
+        elif url in ('/logos/ps1.svg','/logos/n64.svg','/logos/dc.svg','/logos/gc.svg'):
+            path, mime = ROOT/'media'/url[1:], 'image/svg+xml'
         elif url in ('/', '/app.js', '/style.css'):
             path = APP / (url[1:] or 'index.html')
             mime = {'/':'text/html','/app.js':'text/javascript','/style.css':'text/css'}[url]

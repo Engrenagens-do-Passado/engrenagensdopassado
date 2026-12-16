@@ -1,6 +1,15 @@
 using Engrenagens;
 using static Engrenagens.Siege;
 void Check(bool pass,string name){if(!pass) throw new Exception(name);}
+string PanelLine(int row,int value) => new string(Enumerable.Range(0,CampaignPanel.Columns)
+    .Select(column=>(char)CampaignPanel.Glyph(row,column,value)).ToArray()).Trim();
+Check(CampaignOpening.MovieRate==24 && CampaignOpening.StudioCount==2 &&
+      CampaignOpening.StudioFrames(0)==143 && CampaignOpening.StudioFrames(1)==212 &&
+      CampaignOpening.StudioFrames(2)==0,"studio films before the prison opening");
+Check(PanelLine(0,-1)=="--" && PanelLine(0,193)=="19.3","measured FPS");
+Check(PanelLine(1,3280)=="3280 KIB","resident memory");
+Check(PanelLine(2,1082)=="1082" && PanelLine(3,0)=="0","frame counts");
+Check(PanelLine(4,3)=="0.3 MS" && PanelLine(4,514)=="51.4 MS","draw time");
 Siege s=new();
 s.Tick(Start);
 s.Tick(0);
@@ -318,3 +327,67 @@ Check(w.X<428*64,"volta pela porta");
 w.Begin();
 Check(!w.Passage && !w.RecordedPassage,"perfis antigos preservados");
 Console.WriteLine("OK passagem nos dois sentidos e limites da segunda sala");
+w.Passage=w.Block=true;
+w.X=w.CameraX=778*64; w.Z=w.CameraZ=112*64;
+for(int i=0;i<180;i++)w.Tick(127,0);
+Check(w.X==1676*64,"bloqueio no concreto central");
+for(int i=0;i<90;i++)w.Tick(0,-127);
+for(int i=0;i<130;i++)w.Tick(127,0);
+Check(w.X>2110*64 && w.Z<0,"contorno da barricada");
+for(int i=0;i<150;i++)w.Tick(127,0);
+Check(w.X==2648*64,"escombros da galeria");
+w.Z=540*64;
+for(int i=0;i<400;i++)w.Tick(127,0);
+Check(w.X==4660*64,"travessia ate o fundo do salao");
+w.Begin();
+Check(!w.Block && !w.Passage,"limpar estado do bloco");
+Console.WriteLine("OK entrada, barreiras e travessia do bloco de celas");
+
+w.Begin();
+w.Tick(0,0,0,0,inspect:true,objectives:true,interact:true);
+Check(w.LookTicks==0 && !w.Objectives && w.DoorTicks==0,"sem objetivo fora do bloco");
+w.Passage=w.Block=true;
+w.X=w.CameraX=1250*64; w.Z=w.CameraZ=112*64;
+w.Yaw=65210; w.Pitch=423;
+w.Tick(0,0,0,0,inspect:true);
+Check(w.LookTicks==0,"R3 sem evento mantem a camera livre");
+w.TrackEvent(4500,2000,1200);
+int lastTilt=537;
+for(int i=1;i<=12;i++){
+    w.Tick(0,0,100,-90,inspect:true);
+    int tilt=w.InterestTilt(537);
+    Check(w.LookTicks==i && tilt<lastTilt && w.Yaw==65210 && w.Pitch==423,"R3 aproxima sem alterar a orbita");
+    lastTilt=tilt;
+}
+int firstYaw=w.InterestYaw(w.Yaw);
+w.TrackEvent(2550,2000,1400);
+w.Tick(0,0,0,0,inspect:true);
+Check(w.InterestTilt(537)<lastTilt && w.InterestYaw(w.Yaw)<firstYaw && firstYaw<16384,
+      "R3 acompanha o evento pelo arco curto");
+w.EventActive=false;
+for(int i=0;i<12;i++)w.Tick(0,0,0,0);
+Check(w.LookTicks==0 && w.InterestTilt(537)==537 && w.InterestYaw(w.Yaw)==65210,"soltar R3 restaura camera");
+for(int i=0;i<910;i++)w.Tick(0,0,0,0);
+w.Tick(0,0,0,0,objectives:true,interact:true);
+Check(w.Objectives && w.DoorTask && w.DoorTicks==0,"Select consulta a porta, interacao longe nao abre");
+w.Yaw=0;
+for(int i=0;i<211;i++)w.Tick(0,127,0,0);
+Check(w.Z==1245*64 && !w.Objectives && w.DoorTicks==0,"corredor sul acessivel ate a parede");
+w.X=Walk.DoorX*64;
+w.Tick(0,0,0,0,inspect:true);
+Check(w.NearDoor && w.LookDoor,"R3 aponta a porta depois da atualizacao");
+w.Tick(0,0,0,0,interact:true);
+Check(w.DoorTicks==1 && w.DoorAngle()==0,"Quadrado inicia a interacao");
+for(int i=0;i<11;i++)w.Tick(0,0,0,0,interact:true);
+Check(w.DoorAngle()==0,"trava da porta");
+for(int i=0;i<12;i++){
+    int angle=w.DoorAngle();
+    w.Tick(0,0,0,0,interact:true);
+    Check(w.DoorAngle()>angle && w.DoorAngle()<=16384,"dobradica da porta");
+}
+Check(w.DoorAngle()==16384,"porta aberta");
+for(int i=0;i<110;i++)w.Tick(0,0,0,0,interact:true);
+Check(w.DoorTicks==90,"segurar nao repete a acao");
+w.Begin();
+Check(!w.DoorTask && !w.NearDoor && !w.LookDoor && w.HallTicks==0 && w.DoorTicks==0,"reiniciar objetivos");
+Console.WriteLine("OK R3, Select, corredor sul e interacao contextual");

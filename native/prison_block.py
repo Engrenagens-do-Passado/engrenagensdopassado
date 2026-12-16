@@ -7,6 +7,7 @@ from PIL import Image
 from gears import require_game
 from prison_lods import LODS, RoomLod, _mesh_lod, _static_surfaces, _size_limit, projected_lod
 from prison_room import Room
+from prison_ue3 import Level
 from prison_s02 import Passage, DIFFUSE, WALLS
 
 # Some of the layered UE3 materials use the same base map with different masks.
@@ -18,6 +19,19 @@ MATERIAL = {**DIFFUSE, 401:5950,406:5907,407:5914,415:5924,421:5936,426:5966,
     486:6120,487:6123,489:6127,492:6131,494:6136,500:6148,501:5932,502:6152,
     503:6160,504:5955,508:6017,510:5894,521:5927,1437:4190,1441:4222,1445:4231,
     1446:4233,1447:4235,1455:4260,1464:4196,1465:4186,1469:4218,1471:4282,1479:4288}
+
+
+class SouthDoor(Level):
+    """Only the moving door in the supplied S02 script layer."""
+    def __init__(self, root):
+        super().__init__(root, 'Maps/SP_Prison/SP_Prison_S02_Scripting.war',
+                         'b2d47eec273e1cdf44f2877363aba7ef490d658aa45456e80bd2ae55ccd332eb')
+
+    def actors(self):
+        yield self.mesh_actor(3381)
+
+    def bsp(self):
+        return ()
 
 
 class Block(Passage):
@@ -135,6 +149,21 @@ class BlockBake(Room):
         # Count the actual unique input faces, including trim hidden by the bake.
         self.source_count=sum(len(v) for _,_,v,_,_ in self.level.pieces)+len(self.bsp)
 
+    def south_door(self,root):
+        # Project the hinges, handle and metal onto a separate moving grid.
+        # Place both layers just in front of the static south wall.
+        door=Room(SouthDoor(root))
+        door.diffuse={3533:9000,3534:9002}
+        across,down=(-216,0,0),(0,0,-252)
+        tile=door.project('cellDoor',(64,64),(-1104,2340,380),across,down,
+                          (0,92,0),actors=(3381,),gain=2.3)
+        tile[tile[:,:,3]<108]=[33,31,27,255]
+        self.tiles['cellDoor']=tile
+        self.tiles['doorShade']=np.full((8,8,4),[16,17,17,255],dtype=np.uint8)
+        self.source_count+=sum(door.source.values())
+        self.patch('doorShade',(-1104,2360,380),across,down,2,3,128,246)
+        self.patch('cellDoor',(-1104,2352,380),across,down,4,4,128,222)
+
     def model(self):
         add=self.patch
         # Source space: -X runs away from the threshold. Keep the long floor
@@ -176,7 +205,7 @@ class BlockBake(Room):
         add('lintel',(-384,1024,448),(0,256,0),(0,0,-320),3,3,70,242)
 
 
-def block_lods(root=None,details=LODS):
+def block_lods(root=None,details=LODS,door=False):
     require_game()
     level=Block(root)
     for detail in details:
@@ -186,6 +215,8 @@ def block_lods(root=None,details=LODS):
             room=BlockBake(level)
             room.bake()
             room.model()
+            if door:
+                room.south_door(root)
             tiles={k:_size_limit(v,detail.texture_limit) for k,v in room.tiles.items()}
             yield RoomLod(detail,projected_lod(room.patches),tiles,room.source_count,
                           tuple(room.draw_settings),frozenset(tiles),'s02_block')

@@ -1,4 +1,5 @@
-param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream,[switch]$Campaign)
+param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream,[switch]$Campaign,
+      [string]$Helworks='C:\dev\helworks',[string]$CampaignRoot)
 if($Menu -and $Steps){$Campaign=$true;$Menu=$false;$Steps=$false}
 if($Campaign -and ($Menu -or $Steps -or $Marcus -or $Lancer -or $Walk -or $Obs -or $Intro -or $Preview -or $Retail -or $Dev32 -or $Stream)){throw 'Use -Campaign ou -Menu -Steps para a campanha de 8 MiB.'}
 if($Stream -and (!$Dev32 -or $Steps)){throw 'Use -Dev32 -Stream para o passeio pelo CD.'}
@@ -21,8 +22,8 @@ if($Preview){
     if($Retail){throw 'Preview requer o perfil de desenvolvimento.'}
     $Preview=(Resolve-Path -LiteralPath $Preview).ProviderPath
 }
-$p='C:\dev\helworks\helengine-ps1'
-$b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
+$p="$Helworks\helengine-ps1"
+$b="$Helworks\builds\helengine-ps1\engrenagens"
 $n=if($Retail){"$b\native"}elseif($Menu){"$b\menu"}elseif($Marcus){"$b\marcus"}elseif($Preview){"$b\preview"}else{"$b\dev8"}
 Set-Location -LiteralPath $p
 if($Intro){$n="$b\intro"}
@@ -31,7 +32,7 @@ if($Steps){$n="$b\steps"}
 if($Dev32){$n="$b\block32"}
 if($hall){$n="$b\block32-tour"}
 if($Stream){$n="$b\block32-stream"}
-if($Campaign){$n="$b\campanha"}
+if($Campaign){$n=if($CampaignRoot){$CampaignRoot}else{"$b\campanha"}}
 New-Item -ItemType Directory -Force -Path $n,"$n\out" | Out-Null
 if($Retail -and !$Fast) {
     & "$g\build.ps1" -Prepare:$Prepare -SceneOnly

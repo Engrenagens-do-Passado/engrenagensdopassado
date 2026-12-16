@@ -4,6 +4,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/DEVELOPMENT.pt-BR.md
 !/CAMPANHA.md
 !/AGENTS.md
 !/project.heproj
@@ -26,6 +27,8 @@
 !/tests/*.cs
 !/tests/*.csproj
 !/tests/*.py
+!/tests/steps_duckstation.txt
+!/tests/dc_controls.cpp
 !/tests/ps1_memory/
 !/tests/ps1_memory/*.cpp
 !/tests/ps1_memory/*.hpp
@@ -38,6 +41,8 @@
 !/tools/*.csproj
 !/tools/*.py
 !/tools/engrenagens32.rs
+!/tools/StepsMotion.cpp
+!/tools/steps_harness.md
 !/comparador/*.py
 !/comparador/*.js
 !/comparador/motion.json
@@ -47,6 +52,7 @@
 !/comparador/*.sh
 !/settings/build_config.json
 !/settings/project.json
+/settings/review.local.json
 /assets/
 /footage/
 /references/

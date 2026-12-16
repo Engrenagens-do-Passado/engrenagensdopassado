@@ -65,19 +65,61 @@ let excerpts
 const featureRoute=hash=>/^#features(?:\/|@|$)/.test(hash)
 const showingFeatures=()=>featureRoute(location.hash)
 const clockTime=t=>row?.feature?Math.max(0,t-row.start):t
+// The previous OBS take supplies the studio films. The campaign clock keeps
+// the original menu, opening, keyboard and gameplay frame numbers.
+function referenceTime(){
+  return row?.logos?row.start+ref.currentTime-studios.epic/60:ref.currentTime
+}
 let visibleMarks=[]
+// Keep both clocks in source frames. Half-open ranges prevent a pause or
+// a loading screen from shifting every subsequent input, cue and sample.
+function sourceSegments(source){
+  let clip=0
+  return source.ranges.map(([first,stop])=>{
+    const segment={first,stop,clip}
+    clip+=stop-first
+    return segment
+  })
+}
+function referenceFrame(clip){
+  const segment=row.segments?.findLast(s=>s.clip<=clip)
+  return segment?segment.first+clip-segment.clip:clip
+}
+function replayTime(t,segments=row.segments){
+  if(!segments)return t-row.start
+  const n=t*60
+  const segment=segments.find(s=>n>=s.first && n<s.stop)
+  return segment?(segment.clip+n-segment.first)/60:null
+}
+function coverage(){
+  const track=$('coverage')
+  track.replaceChildren()
+  const segments=row.campaignRange||row.replaySegments||row.segments
+  track.hidden=!segments || row.clip===''
+  for(const {first,stop} of segments||[]){
+    const button=document.createElement('button')
+    button.title=(row.replaySegments||row.campaignRange?row.consoleName:'PS1')+' · '+stamp(clockTime(first/60))+' – '+stamp(clockTime(stop/60))
+    button.setAttribute('aria-label',button.title)
+    const origin=row.campaignRange?row.start:0
+    button.style.left=100*(first/60-origin)/(end-origin)+'%'
+    button.style.width=100*(stop-first)/60/(end-origin)+'%'
+    button.onclick=()=>goToFrame(first)
+    track.append(button)
+  }
+}
 function showMarks() {
   const marks=$('marks')
   const cues=row.feature && excerpts[row.feature].cues
-  visibleMarks=row.feature?cues.map(([tick,label])=>[Math.round((row.start+tick/30)/frame),label]):
+  coverage()
+  visibleMarks=row.feature?cues.map(([tick,label])=>[referenceFrame(Math.round((row.start+tick/30)/frame)),label]):
     checkpoints.filter(([n])=>frameTime(n)>=row.start && frameTime(n)<end)
   marks.hidden=!visibleMarks.length
   marks.replaceChildren()
-  for(const [index,[n,label]] of visibleMarks.entries()) {
+  for(const [n,label] of visibleMarks) {
     const button=document.createElement('button')
     const time=document.createElement('time')
-    time.textContent=stamp(row.feature?cues[index][0]/30:n*frame)
-    button.title='Quadro '+n+' · '+label
+    time.textContent=stamp(clockTime(n*frame))
+    button.title=n<0?label:'Quadro '+n+' · '+label
     button.dataset.frame=n
     button.append(time,label)
     button.onclick=()=>goToFrame(n)
@@ -94,11 +136,13 @@ function showMarks() {
 function goToFrame(n) {
   pause()
   seek(frameTime(n))
-  history.replaceState(null,'','#'+row.id+'@'+n)
+  const anchor=row.feature==='campaign' && n===studios.first?'epic':
+    row.feature==='campaign' && n===studios.second?'microsoft':n
+  history.replaceState(null,'','#'+row.id+'@'+anchor)
 }
 function jump(direction) {
   const list=direction>0?visibleMarks:visibleMarks.slice().reverse()
-  const next=list.find(([n])=>(frameTime(n)-ref.currentTime)*direction>.002)
+  const next=list.find(([n])=>(frameTime(n)-referenceTime())*direction>.002)
   if(next) goToFrame(next[0])
 }
 function openLink() {
@@ -220,7 +264,15 @@ function mode(over) {
   ps.style.opacity=over?$('mix').value/100:1
 }
 const technical=name=>/^dev8(?:-[a-f0-9]{16})?\.mp4$/.test(name)
+function clearSession(){
+  const preview=ps.parentElement.querySelector('.sessionPreview')
+  if(preview){
+    preview.querySelector('video').pause()
+    preview.remove()
+  }
+}
 function capture(src,name) {
+  clearSession()
   if (localURL && localURL!==src) URL.revokeObjectURL(localURL)
   localURL=src.startsWith('blob:')?src:''
   linked=!!src
@@ -240,28 +292,92 @@ function capture(src,name) {
   if (!linked) mode(false)
   for (const id of ['offset','plus','minus']) $(id).disabled=!linked
   $('offset').value=(row?.offset??0).toFixed(3)
+  syncAudio()
 }
+let holding=false, pendingTakes=false
 function sync(force=false) {
-  if (!linked || !row) return
-  const t=ref.currentTime-row.start+(localURL?+$('offset').value:row.offset)
+  if(!row)return
+  // The reference, marks and controls retain their original OBS clock.
+  const segments=row.campaignRange||row.replaySegments||row.segments
+  const now=referenceTime()
+  const clock=row.clock && campaignTime(row.clock,now)
+  const elapsed=clock?clock.time:replayTime(now,segments)
+  const gap=linked && elapsed===null
+  const next=gap && segments?.find(s=>s.first>now*60)
+  if(gap!==sourceGap){
+    sourceGap=gap
+    $('stage').classList.toggle('gap',gap)
+    for(const id of ['outside','stockOutside'])$(id).hidden=!gap
+    $('outside').textContent='Fora da captura'
+    syncAudio()
+  }
+  if(gap){
+    const platform=row.consoleName||'PS1'
+    const message=next?platform+' a partir de '+stamp(clockTime(next.first/60)):'Fim da captura do '+platform
+    for(const id of ['outside','stockOutside']){
+      $(id).hidden=false
+      if($(id).textContent!==message)$(id).textContent=message
+    }
+  }
+  // Wake the muted PS1 decoders under the last part of the OBS gap. This
+  // absorbs audio device startup time before the first visible scanout.
+  const preroll=next && next.clip>0 && running && next.first/60-now<=1
+  const t=preroll?next.clip/60-(next.first/60-now):
+    elapsed+(localURL?+$('offset').value:row.offset)
+  const followers=[]
+  let hold=false
   for(const video of [ps,stock]){
-    if(!video.readyState || (video===stock && !stock.getAttribute('src')))continue
+    if(!linked || !video.getAttribute('src'))continue
+    if(gap && !preroll){
+      video.pause()
+      const parked=next && Math.max(0,next.clip/60-1)
+      if(next && video.readyState && !video.seeking && Math.abs(video.currentTime-parked)>.001)
+        video.currentTime=parked
+      continue
+    }
+    if(!video.readyState)continue
     const outside=t<-.001 || t>=video.duration+(row.feature ? .05 : 0)
-    if(video===ps)$('outside').hidden=!outside
-    const play=running && !buffering && !outside && !ref.seeking && !ref.paused
-    if(!play)video.pause()
+    if(video===ps && !gap)$('outside').hidden=!outside
     const target=clamp(t,0,Math.max(0,video.duration-.001))
-    if(force || (!video.seeking && Math.abs(video.currentTime-target)>.075))video.currentTime=target
-    if(play && video.paused)video.play().catch(e=>{if(e.name!=='AbortError')pause()})
+    const error=target-video.currentTime
+    const drift=Math.abs(error)
+    const limit=running && row.recorded ? .25 : .09
+    if((force && drift>.0005) || (!video.seeking && drift>limit))video.currentTime=target
+    if(outside){video.pause();continue}
+    // A slow seek must not send the other two videos racing ahead.
+    if(!gap && row.recorded && (video.seeking || video.readyState<3 && !video.paused))hold=true
+    const correction=running && !video.seeking && row.recorded && drift>.012 ?
+      clamp(error*4,preroll ? -.25 : -.09,preroll ? .25 : .09) : 0
+    const rate=ref.playbackRate*(clock?.rate??1)*(1+Math.round(correction*100)/100)
+    if(Math.abs(video.playbackRate-rate)>.001)video.playbackRate=rate
+    followers.push(video)
+  }
+  if(running && hold && !ref.seeking){
+    holding=true
+    ref.pause()
+  }else if(running && holding && !hold){
+    holding=false
+    playReference()
+  }
+  for(const video of followers){
+    if(!running || buffering || ref.seeking || ref.paused || hold)video.pause()
+    else if(video.paused)video.play().catch(e=>{if(e.name!=='AbortError')pause()})
   }
 }
 function display(t) {
-  if(row.feature)displayPads(t-row.start)
-  if(row.recorded)displayMetrics(t-row.start)
+  const elapsed=replayTime(t)
+  if(row.feature && elapsed!==null)displayPads(elapsed)
+  if(row.feature && excerpts[row.feature]?.keyboard){
+    const frame=Math.floor(t*60+1e-5)
+    const mask=row.logos?0:excerpts[row.feature].keyboard.findLast(([at])=>at<=frame)?.[1]??0
+    pcSwitches.forEach((key,i)=>key.classList.toggle('down',!!(mask&(1<<i))))
+    if(elapsed===null)pcKeys.querySelector('b').style.transform=''
+  }
+  if(row.recorded)displayMetrics(elapsed??-1)
   const current=Math.floor(t/frame)
   // Show the frame timestamp while parked at a checkpoint.
   const shown=Math.abs(t-frameTime(current))<.00001 ? current*frame : t
-  const selected=row.feature?(visibleMarks.findLast(([n])=>n<=current)??visibleMarks[0])[0]:current
+  const selected=row.feature?(elapsed===null?null:visibleMarks.findLast(([n])=>n<=current)?.[0]):current
   for (const button of $('marks').children) {
     const active=Number(button.dataset.frame)===selected
     if (active!==button.hasAttribute('aria-current')) {
@@ -278,22 +394,35 @@ function display(t) {
 function seek(t) {
   if(location.hash.includes('@')) history.replaceState(null,'','#'+row.id)
   t=clamp(t,row.start,end)
-  ref.currentTime=t
+  if(row.feature==='campaign'){
+    const logos=t<studios.menu/60
+    const changed=logos!==row.logos
+    row.logos=logos
+    const at=logos?studios.epic/60+t-row.start:t
+    if(changed)reference('/footage/'+(logos?studios.pc:excerpts.campaign.video),at)
+    ref.currentTime=at
+    if(changed)showCampaign()
+  }else ref.currentTime=t
   display(t)
   sync(true)
 }
 function pause() {
   running=false
   buffering=false
+  holding=false
   cancelAnimationFrame(anim)
   ref.pause()
   ps.pause()
   stock.pause()
   symbol('play','play','Reproduzir')
+  if(pendingTakes && showingFeatures() && row?.feature)featureTake()
 }
 function tick() {
   if (!running) return
-  if (ref.currentTime>=end || ref.ended) {
+  if(row.logos && referenceTime()>=studios.menu/60){
+    seek(studios.menu/60)
+    playReference()
+  }else if (referenceTime()>=end || ref.ended) {
     if (!loop) {
       pause()
       seek(end)
@@ -302,7 +431,7 @@ function tick() {
     seek(row.start)
     if (ref.paused) playReference()
   }
-  display(clamp(ref.currentTime,row.start,end))
+  display(clamp(referenceTime(),row.start,end))
   sync()
   anim=requestAnimationFrame(tick)
 }
@@ -317,15 +446,19 @@ function playReference() {
 function toggle() {
   if (running) { pause(); sync(true); return }
   if(location.hash.includes('@')) history.replaceState(null,'','#'+row.id)
-  if (ref.currentTime>=end-.001) seek(row.start)
+  if (referenceTime()>=end-.001) seek(row.start)
   running=true
   symbol('play','pause','Pausar')
   playReference()
   tick()
 }
-function step(n) { pause(); seek(ref.currentTime+n*frame) }
+function step(n) {
+  pause()
+  const next=Math.floor(referenceTime()/frame+1e-6)+n
+  seek(row.recorded?frameTime(next):referenceTime()+n*frame)
+}
 ref.onwaiting=()=>{buffering=true;ps.pause();stock.pause()}
-ref.onplaying=()=>{buffering=false;sync(true)}
+ref.onplaying=()=>{buffering=false;sync()}
 ref.onseeked=()=>{if(row) sync(true)}
 ref.onerror=()=>notice('Falha ao abrir a referência. Confira a conexão com o Linux.')
 ps.onloadedmetadata=()=>sync(true)
@@ -348,10 +481,31 @@ $('forward').onclick=()=>step(1)
 $('reset').onclick=()=>{pause();seek(row.start)}
 $('prev').onclick=()=>move(-1)
 $('next').onclick=()=>move(1)
-$('audio').onclick=()=>{
-  ref.muted=!ref.muted
-  symbol('audio',ref.muted?'muted':'audio',(ref.muted?'Ativar':'Silenciar')+' áudio da referência')
+let soundOn=false,sourceGap=false
+const sourceAudio=$('mixAudio')
+const stockAudio=new Option('PS1 · 100%','stock')
+function consoleLabels(name,cpu){
+  sourceAudio.options[1].textContent=name+(cpu!=null?' · '+cpu+'%':'')
+  const opacity='Opacidade do '+name
+  $('blend').querySelector('label').textContent=opacity
+  $('mix').setAttribute('aria-label',opacity)
 }
+function syncAudio(){
+  const steps=['steps','campaign','door'].includes(row?.feature) && linked && !row.replaySegments
+  sourceAudio.hidden=!steps
+  if(stock.hasAttribute('src')){
+    if(!stockAudio.parentNode)sourceAudio.append(stockAudio)
+  }else if(stockAudio.parentNode){
+    if(sourceAudio.value==='stock')sourceAudio.value='ps'
+    stockAudio.remove()
+  }
+  const current=steps && !sourceGap?{ref,ps,stock}[sourceAudio.value]:ref
+  for(const v of [ref,ps,stock])v.muted=!soundOn||v!==current
+  const name=steps && !sourceGap?sourceAudio.selectedOptions[0].textContent:'referência'
+  symbol('audio',soundOn?'audio':'muted',(soundOn?'Silenciar':'Ativar')+' áudio · '+name)
+}
+$('audio').onclick=()=>{soundOn=!soundOn;syncAudio()}
+sourceAudio.onchange=()=>{soundOn=true;syncAudio()}
 $('speed').onchange=()=>ref.playbackRate=ps.playbackRate=stock.playbackRate=+$('speed').value
 $('loop').onclick=()=>pressed('loop',loop=!loop)
 $('search').oninput=()=>renderList()
@@ -463,14 +617,15 @@ $('help').onclick=()=>modal('Atalhos de teclado',
   '<p>Espaço · Reproduzir ou pausar</p><p>← / → · Voltar ou avançar 1 segundo</p>'+
   '<p>Vírgula / ponto · Quadro anterior ou próximo</p>'+(row?.feature?'':'<p>↑ / ↓ · Alvo anterior ou próximo</p>')+
   '<p>[ / ] · Ponto anterior ou próximo</p>'+
-  '<p>L · Repetir alvo</p><p>O · Alternar sobreposição</p><p>Esc · Fechar janela</p>')
+  '<p>L · Repetir alvo</p>'+(row.feature?'':'<p>O · Alternar sobreposição</p>')+'<p>Esc · Fechar janela</p>')
 document.addEventListener('keydown',e=>{
   if (showingTakes() || !row || dialog.open || e.ctrlKey || e.altKey || e.metaKey ||
-      e.target.matches('input:not(#timeline),select,textarea')) return
-  const actions={' ':toggle,',':()=>step(-1),'.':()=>step(1),ArrowLeft:()=>{pause();seek(ref.currentTime-1)},
-    ArrowRight:()=>{pause();seek(ref.currentTime+1)},ArrowUp:()=>move(-1),ArrowDown:()=>move(1),
+      e.target.matches('input:not(#timeline),select,textarea') ||
+      (e.target.matches('[role=tab]') && e.key===' ')) return
+  const actions={' ':toggle,',':()=>step(-1),'.':()=>step(1),ArrowLeft:()=>{pause();seek(referenceTime()-1)},
+    ArrowRight:()=>{pause();seek(referenceTime()+1)},ArrowUp:()=>move(-1),ArrowDown:()=>move(1),
     '[':()=>jump(-1),']':()=>jump(1),
-    l:()=>$('loop').click(),o:()=>{if(linked)mode($('blend').hidden)}}
+    l:()=>$('loop').click(),o:()=>{if(linked && !row.feature)mode($('blend').hidden)}}
   const action=actions[e.key]
   if(action){e.preventDefault(); action()}
 })
@@ -478,8 +633,14 @@ const player=$('player')
 let takes=[], take, takeTag='', fetchingTakes=false, lastCompare='#intro'
 const showingTakes=()=>location.hash==='#footage' || location.hash.startsWith('#footage/')
 let review,featureAt=0
-// Both drawings read the same signed stick samples sent to the PS1 replay.
 // A command is held until the next sample. OBS also carries actual PC inputs.
+function axisName(x,y,camera){
+  if(!x && !y)return camera?'Fixa':'Parado'
+  const direction=Math.round(Math.atan2(x,y)*4/Math.PI)
+  const headings=['Frente','Frente dir.','Direita','Trás dir.','Trás','Trás esq.','Esquerda','Frente esq.']
+  const looking=['Cima','Cima dir.','Direita','Baixo dir.','Baixo','Baixo esq.','Esquerda','Cima esq.']
+  return (camera?looking:headings)[(direction+8)%8]
+}
 function drawPad(id,xbox){
   const host=$(id)
   const shape=xbox?
@@ -489,7 +650,7 @@ function drawPad(id,xbox){
   const dpad=xbox?'56 55':'36 35'
   const button=(i,color,glyph)=>{
     const [x,y]=[[0,-11],[11,0],[0,11],[-11,0]][i]
-    return '<g '+(!xbox && i===2?'class="crossButton" ':'')+'transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
+    return '<g '+(!xbox && i===2?'class="crossButton" ':!xbox && i===3?'class="squareButton" ':'')+'transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
       (xbox?'<text text-anchor="middle" y="2.8" fill="'+color+'" font-size="8" font-weight="700">'+glyph+'</text>':
       '<path d="'+glyph+'" fill="none" stroke="'+color+'" stroke-width="1.3"/>')+'</g>'
   }
@@ -503,7 +664,7 @@ function drawPad(id,xbox){
     '<path d="'+shape+'" stroke="'+(xbox?'#ecece4':'#858894')+'" stroke-width="1.3" fill="'+(xbox?'#cbcdd0':'#464951')+'"/>'+
     '<g transform="translate('+dpad+')"><circle r="14" fill="#252932"/><path d="M-4 -11H4V-4H11V4H4V11H-4V4H-11V-4H-4Z" fill="#666c75" stroke="#888d96"/></g>'+
     '<g transform="translate(123 34)">'+faces.map(([c,g],i)=>button(i,c,g)).join('')+'</g>'+
-    '<path d="M59 31h7v4h-7z M93 30l8 3-8 3z" fill="#1b1d24"/>'+
+    '<path class="selectButton" d="M59 31h7v4h-7z" fill="#1b1d24"/><path d="M93 30l8 3-8 3z" fill="#1b1d24"/>'+
     (xbox?'<circle cx="80" cy="29" r="8" fill="#525860" stroke="#f0f1ec"/><circle cx="80" cy="29" r="4" fill="#a0b694"/>':
       '<path d="M73 26h14v5H73zM73 45h14v5H73z" fill="#23262a"/><circle cx="80" cy="53" r="1.5" fill="#cb6765"/>')+
     sticks.map(([x,y])=>'<g transform="translate('+x+' '+y+')"><circle r="13.6" fill="#101216" stroke="#888b93"/>'+
@@ -517,10 +678,7 @@ function drawPad(id,xbox){
       const cap=caps[i]
       cap.setAttribute('transform','translate('+(x*6/127)+' '+(-y*6/127)+')')
       cap.classList.toggle('active',!!(x||y))
-      const direction=Math.round(Math.atan2(x,y)*4/Math.PI)
-      const headings=['Frente','Frente dir.','Direita','Trás dir.','Trás','Trás esq.','Esquerda','Frente esq.']
-      const looking=['Cima','Cima dir.','Direita','Baixo dir.','Baixo','Baixo esq.','Esquerda','Cima esq.']
-      labels[i].textContent=x||y?(i?looking:headings)[(direction+8)%8]:(i?'Fixa':'Parado')
+      labels[i].textContent=axisName(x,y,i)
     }
   }
 }
@@ -529,15 +687,18 @@ const dualPads=[$('dualPad'),$('stockPad')]
 const pcKeys=document.createElement('div')
 pcKeys.className='pcKeys'
 pcKeys.hidden=true
-pcKeys.innerHTML='<div class="wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>'+
+pcKeys.innerHTML='<div class="wasd"><kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd>'+
+  '<kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>G</kbd><kbd>Shift</kbd><kbd>Espaço</kbd></div>'+
   '<div class="mouseKeys"><i></i><i></i><b></b></div>'
 $('xboxPad').prepend(pcKeys)
 const pcSwitches=pcKeys.querySelectorAll('kbd,i')
 function controllerMode(obs){
+  pcSwitches.forEach(key=>key.classList.remove('down'))
   for(const pad of dualPads){
     pad.querySelector('.crossButton').classList.remove('held')
     pad.querySelector('.l2Button').classList.remove('held')
     pad.querySelector('.r2Button').classList.remove('held')
+    pad.querySelectorAll('.held').forEach(node=>node.classList.remove('held'))
     pad.querySelector('span').textContent=obs?'Eixos convertidos a 30 Hz':'Comandos reproduzidos'
   }
   pcKeys.hidden=!obs
@@ -546,32 +707,84 @@ function controllerMode(obs){
   $('xboxPad').querySelector('span').textContent=obs?'Entrada gravada no PC':'Entrada estimada'
   lastAxes=undefined
 }
-let lastAxes,lastGameplay
+const n64Stick=$('n64Pad').querySelector('.stick')
+const n64Keys=$('n64Pad').querySelectorAll('[data-key]')
+let lastAxes,lastGameplay,lastPhase
+function n64View(on){
+  const campaign=on && row.feature==='campaign'
+  $('stage').classList.toggle('n64Campaign',campaign)
+  $('n64Pad').toggleAttribute('hidden',!on)
+  $('n64Buttons').hidden=!on
+  $('replayCount').hidden=campaign
+  if(!on)return
+  $('replayPad').hidden=false
+  $('replayPad').querySelector('strong').textContent=campaign?'Nintendo 64':'Replay · Nintendo 64'
+  lastAxes=undefined
+  displayPads(replayTime(referenceTime())??0)
+}
+// The harness records logical axes and actions, not physical N64 button events.
+// Visualize the OBS conversion without implying input during a cutscene.
+function drawN64(axes,active,phase,actions){
+  const [,x,y,rx,ry]=active?axes:[0,0,0,0,0]
+  const scale=8/Math.max(127,Math.hypot(x,y))
+  n64Stick.setAttribute('transform','translate('+x*scale+' '+(-y*scale)+')')
+  n64Stick.classList.toggle('active',!!(x||y))
+  const down={...actions,'C←':rx<0,'C→':rx>0,'C↑':ry>0,'C↓':ry<0}
+  for(const key of n64Keys)key.classList.toggle('held',active && !!down[key.dataset.key])
+  $('n64Buttons').querySelector('b').textContent=active && Object.keys(down).filter(k=>down[k]).join(' + ') || '—'
+  if(row.feature==='campaign'){
+    $('replayPhase').textContent=phase
+    $('replayMove').textContent=active?axisName(x,y,false):'—'
+    $('replayLook').textContent=active?axisName(rx,ry,true):'—'
+  }
+}
 function displayPads(elapsed){
   const {pad,gameplay}=excerpts[row.feature]
   const tick=Math.max(0,Math.floor(elapsed*30+1e-5))
   const axes=pad.findLast(sample=>sample[0]<=tick)
   const active=gameplay && tick>=gameplay[0] && tick<gameplay[1]
-  if(lastAxes===axes && active===lastGameplay)return
+  if(row.replaySegments && active){
+    const n=tick-gameplay[0]
+    $('replayTick').textContent=(n+1)+' / '+(gameplay[1]-gameplay[0])
+    $('replayPhase').textContent=n<202?'Primeiros passos':n<496?'Encontro':n<542?'Escolha da rota':n<745?'Combate':'Saída para o salão'
+    $('replayMove').textContent=axes[1]+' / '+axes[2]
+    $('replayLook').textContent=axes[3]+' / '+axes[4]
+  }
+  const n64=!$('n64Pad').hasAttribute('hidden')
+  const phase=n64 && row.feature==='campaign'?
+    (active?'Prévia do PC · 30 Hz':row.logos && elapsed+row.start>=row.clock[0][0]-1e-6 &&
+      elapsed+row.start<row.clock.at(-1)[0]?'Vinhetas · sem comandos':
+      row.logos || elapsed+row.start<row.clock[0][0]-1e-6?'Antes da abertura':
+      row.campaignRange && elapsed+row.start<row.clock.at(-1)[0]?'Abertura · sem comandos':'Sem comandos'):''
+  if(lastAxes===axes && active===lastGameplay && phase===lastPhase)return
   lastAxes=axes
   lastGameplay=active
+  lastPhase=phase
   for(const draw of controllers)draw(axes)
   if(row.recorded){
     const [,x,y,,,buttons,dx,dy]=axes
-    const held=[y>0,x<0,y<0,x>0,buttons&16,buttons&32]
-    pcSwitches.forEach((button,i)=>button.classList.toggle('down',!!held[i]))
+    const door=active && (row.feature==='door'||row.feature==='campaign')
+    const look=door && !!(buttons&64), objectives=door && !!(buttons&128), use=door && !!(buttons&2)
+    if(!excerpts[row.feature].keyboard){
+      const held=[buttons&64,y>0,buttons&2,buttons&4,x<0,y<0,x>0,buttons&128,buttons&8,buttons&1,buttons&16,buttons&32]
+      pcSwitches.forEach((button,i)=>button.classList.toggle('down',!!held[i]))
+    }
     const dot=pcKeys.querySelector('b')
     dot.style.transform='translate('+clamp(dx*.25,-12,12)+'px,'+clamp(dy*.25,-12,12)+'px)'
     const cross=active && !!(buttons&1)
     // A left click normally maps to R2. The fork uses screen sides instead:
     // the Xbox shows LT under Combat on the left and RT under Training.
-    const choosing=row.feature==='steps' && tick>=gameplay[0]+496 && tick<gameplay[0]+550
+    const choosing=(row.feature==='steps'||door) && tick>=gameplay[0]+(door?514:496) && tick<gameplay[0]+550
     const aim=active && !!(buttons&(choosing?16:32))
     const fire=active && !!(buttons&(choosing?32:16))
+    if(n64)drawN64(axes,active,phase,{A:cross,B:use,L:buttons&8,Z:aim,R:fire,'↑':objectives,'↓':look})
     // The OBS keyboard track uses full stick travel. Show the requested gait
     // even while the animation blends or the character touches a wall.
     let gait='Eixos convertidos a 30 Hz'
     if(choosing)gait=aim?'Combate · L2':fire?'Treinamento · R2':'L2 Combate · R2 Treinamento'
+    else if(use)gait='Abrir porta · Quadrado'
+    else if(objectives)gait='Objetivo · Select'
+    else if(look)gait='Olhar · R3'
     else if(fire)gait=aim?'Disparo · L2 + R2':'Disparo · R2'
     else if(aim)gait=(x||y)?'Caminhada em mira · L2':'Mira · L2'
     else if(active && (x||y)){
@@ -582,6 +795,9 @@ function displayPads(elapsed){
       pad.querySelector('.crossButton').classList.toggle('held',cross)
       pad.querySelector('.l2Button').classList.toggle('held',aim)
       pad.querySelector('.r2Button').classList.toggle('held',fire)
+      pad.querySelector('.squareButton').classList.toggle('held',use)
+      pad.querySelector('.selectButton').classList.toggle('held',objectives)
+      pad.querySelectorAll('.stick')[1].classList.toggle('held',look)
       pad.querySelector('span').textContent=gait
     }
     const label=$('xboxPad').querySelectorAll('.padInfo b')[1]
@@ -623,51 +839,384 @@ function stockView(fast,normal){
   if(normal)$('stockTake').href='#footage/'+normal.key
   for(const id of ['stockCaption','stockScreen','stockPad'])$(id).hidden=!normal
   $('stage').classList.toggle('triple',!!normal)
-  const cpu=fast?.metrics?.cpu??(/-obs-(steps|passage)800/.test(fast?.key)?800:400)
-  $('psProfile').textContent=fast?'PS1 · '+cpu+'% · 8 MiB':'PS1'
+  const cpu=fast?.metrics?.cpu??(/-obs-(steps|passage|door)800/.test(fast?.key)?800:400)
+  const ram='8 MiB'
+  if(fast)consoleLabels('PS1',cpu)
+  $('psProfile').textContent=fast?'PS1 · '+cpu+'% · '+ram:'PS1'
+  $('stockProfile').textContent='PS1 · 100% · '+ram
+  stock.setAttribute('aria-label','DuckStation a 100%, '+ram)
   counters.forEach((host,i)=>{
     host.track=(i?normal:fast)?.metrics?.samples
     host.hidden=!host.track?.length
     host.sample=null
   })
-  if(fast)displayMetrics(ref.currentTime-row.start)
+  syncAudio()
+  if(fast)displayMetrics(replayTime(ref.currentTime)??-1)
+}
+// A tab is a console/emulator pair. Panel variants belong to the emulator.
+const platforms=[
+  ['duckstation','PS1','DuckStation'],
+  ['gopher64','Nintendo 64','Gopher64'],
+  ['flycast','Dreamcast','Flycast'],
+  ['dolphin','GameCube','Dolphin']
+]
+const platformTabs=$('platformTabs')
+for(const [id,consoleName,emulator] of platforms){
+  const tab=document.createElement('button')
+  tab.type='button'
+  tab.id='tab-'+id
+  tab.value=id
+  tab.setAttribute('role','tab')
+  tab.setAttribute('aria-controls','stage')
+  tab.setAttribute('aria-label',consoleName+' · '+emulator)
+  const name=document.createElement('span')
+  name.textContent=emulator
+  const logo=document.createElement('img')
+  logo.src='/logos/'+({duckstation:'ps1',gopher64:'n64',flycast:'dc',dolphin:'gc'})[id]+'.svg'
+  logo.alt=''
+  logo.width=logo.height=28
+  const title=document.createElement('strong')
+  title.textContent=consoleName
+  tab.append(logo,title,name)
+  tab.onclick=()=>{
+    const url=new URL(location.href)
+    url.searchParams.delete('ram')
+    url.searchParams.delete('emulator')
+    if(id!=='duckstation')url.searchParams.set('emulator',id)
+    history.replaceState(null,'',url)
+    featureTake()
+    sync(true)
+  }
+  platformTabs.append(tab)
+}
+platformTabs.onkeydown=e=>{
+  if(e.altKey || e.ctrlKey || e.metaKey)return
+  const tabs=[...platformTabs.children]
+  const i=tabs.indexOf(e.target)
+  const next={Home:0,End:tabs.length-1,ArrowRight:(i+1)%tabs.length,
+    ArrowLeft:(i+tabs.length-1)%tabs.length}[e.key]
+  if(!Number.isInteger(next))return
+  e.preventDefault()
+  e.stopPropagation()
+  const tab=tabs[next]
+  tab.focus()
+  tab.click()
+}
+const gameCubeTake=t=>/^gamecube\/\d{8}-\d{6}Z-gamecube-bastiao-\d{19}-[a-f0-9]{12}\.mp4$/.test(t.key)
+function selectPlatform(available){
+  const params=new URLSearchParams(location.search)
+  const requested=params.get('emulator') || 'duckstation'
+  if(params.get('ram')==='32'||requested==='psoxide'){
+    const legacy=new URL(location.href)
+    legacy.searchParams.delete('ram')
+    if(requested==='psoxide')legacy.searchParams.delete('emulator')
+    history.replaceState(null,'',legacy)
+  }
+  const tabs=[...platformTabs.children]
+  const current=tabs.find(tab=>tab.value===requested) || tabs[0]
+  for(const tab of tabs){
+    const selected=tab===current
+    tab.tabIndex=selected?0:-1
+    tab.setAttribute('aria-selected',String(selected))
+    const status=available[tab.value]?'Com gravação':'Sem gravação deste trecho'
+    tab.title=tab.getAttribute('aria-label')+' · '+status
+    tab.classList.toggle('pending',!available[tab.value])
+    tab.setAttribute('aria-description',status)
+  }
+  if(platformTabs.scrollWidth>platformTabs.clientWidth){
+    const area=platformTabs.getBoundingClientRect()
+    const selected=current.getBoundingClientRect()
+    platformTabs.scrollLeft+=Math.min(0,selected.left-area.left)+Math.max(0,selected.right-area.right)
+  }
+  $('stage').setAttribute('aria-labelledby',current.id)
+  row.consoleName=platforms.find(p=>p[0]===current.value)[1]
+  return current
+}
+// A console may cover only the playable part of the reference. The runner
+// issues the sidecar after checking both the rendered scene and the replay.
+const excerptGroups={gopher64:'n64',flycast:'dc',dolphin:'gamecube'}
+function playableTake(t,emulator){
+  const m=t.metrics
+  return !t.diagnostic && t.key.startsWith(excerptGroups[emulator]+'/') &&
+    m?.emulator===emulator && m.scene==='steps-100872-1986-116-Dom-480-41-10-723-105' &&
+    m.track==='2216468728' && m.state==='3067241926' && m.ticks===840 && m.key===t.key &&
+    m.cpu===100 && Number.isInteger(m.ram) && m.ram>0
+}
+function excerptView(tab,item){
+  const on=!!(tab && excerptGroups[tab.value] && item)
+  $('replayPad').hidden=!on
+  if(on){
+    $('replayPad').querySelector('strong').textContent='Replay · '+row.consoleName
+    const [first,stop]=excerpts.steps.gameplay
+    const start=referenceFrame(first*2)
+    row.replaySegments=[{first:start,stop:start+(stop-first)*2,clip:0}]
+    $('featureNote').textContent='Primeiros passos na prisão. Comandos do OBS a 30 Hz, áudio do PC. A faixa cobre os 28 s de controle.'
+  }else if(row?.replaySegments){
+    delete row.replaySegments
+    $('featureNote').textContent=row.note
+  }
+  n64View(on && tab.value==='gopher64')
+}
+// Both archived films run through the title. The uninterrupted menu-to-door
+// takes start at OBS frame 463. No recompilation or concatenation of videos.
+const studios={
+  pc:'obs/20261216-145049Z-obs-pc-fd6bc7fb1dd6.mp4',
+  ps1:{
+    100:{key:'menu/20261216-190731Z-menu-campaign-20261216-190447-403-1-review-cba8f8b4f6a2.mp4',times:[.2224,6.5249,20.3841]},
+    800:{key:'menu/20261216-192023Z-menu-campaign-20261216-191712-575-1-review-cd4eb25d2688.mp4',times:[.1335,6.3669,20.1064]}
+  },
+  epic:612,microsoft:965,menu:463,
+  get first(){return this.menu-20*60},
+  get second(){return this.first+this.microsoft-this.epic}
+}
+function campaignProfile(door){
+  const {first:origin,second,menu}=studios
+  const opening=1567, gameplay=4985, start=origin/60
+  const first=(gameplay-origin)/2
+  const delta=first-door.gameplay[0]
+  return {video:door.video,start,opening,duration:(door.source.frames-origin)/60,
+    gameplay:[first,door.gameplay[1]+delta],keyboard:door.keyboard,
+    pad:door.pad.map(([t,...axes])=>[t?t+delta:0,...axes]),
+    cues:[[0,'Epic Games'],[(second-origin)/2,'Microsoft Game Studios'],[(menu-origin)/2,'Menu'],
+      [(opening-origin)/2,'Abertura'],...door.cues.slice(1).map(([t,name])=>[t+delta,name])]}
+}
+// Each take has its own strictly increasing pairs of OBS and console times.
+function campaignTime(points,t){
+  // HTMLMediaElement can round a 60 Hz boundary down to whole microseconds.
+  if(t+1e-6<points[0][0]||t>=points.at(-1)[0])return {time:null,rate:1}
+  const i=Math.max(1,points.findIndex(p=>p[0]>t))
+  const [a,x]=points[i-1], [b,y]=points[i]
+  const rate=(y-x)/(b-a)
+  return {time:Math.max(0,x+(t-a)*rate),rate}
+}
+function campaignTake(item,emulator){
+  const m=item.metrics
+  return !item.diagnostic && m?.kind==='campaign' && m.key===item.key && m.emulator===emulator &&
+    m.reference===excerpts.campaign.video && m.clock?.length>=2 && m.clock[0][1]===0 &&
+    m.clock.every(([x,y],i)=>Number.isFinite(x)&&Number.isFinite(y)&&
+      (!i||(x>m.clock[i-1][0]&&y>m.clock[i-1][1])))
+}
+const campaignChoice=$('campaignChoice')
+function studioTake(t,id,profile){
+  const m=t.metrics
+  return !t.diagnostic && m?.kind==='campaign' && m.key===t.key && m.emulator===id &&
+    m.segment==='studios' && m.reference===studios.pc && m.ram===profile.ram && m.cpu===profile.cpu &&
+    m.clock?.length===3 && Math.round(m.clock[0][0]*60)===studios.epic &&
+    Math.round(m.clock[1][0]*60)===studios.microsoft && m.clock[0][1]>=0 &&
+    m.clock.every(([x,y],i)=>Number.isFinite(x)&&Number.isFinite(y)&&
+      (!i||(x>m.clock[i-1][0]&&y>m.clock[i-1][1])))
+}
+function testSession(t,id){
+  return !t.diagnostic && ((id==='flycast' && /^dc\/\d{8}-\d{6}Z-dc-bastiao-[\w-]+-[a-f0-9]{12}\.mp4$/.test(t.key)) ||
+    (id==='dolphin' && gameCubeTake(t)))
+}
+function sessionPreview(item,title){
+  const old=ps.parentElement.querySelector('.sessionPreview')
+  if(old?.dataset.key===item.key)return
+  clearSession()
+  const preview=document.createElement('div')
+  preview.className='sessionPreview'
+  preview.dataset.key=item.key
+  const video=document.createElement('video')
+  video.src='/footage/'+item.key
+  video.controls=video.playsInline=true
+  video.preload='auto'
+  video.setAttribute('aria-label',title+' · '+row.consoleName)
+  video.onplay=()=>{if(running)pause()}
+  const info=document.createElement('div')
+  const label=document.createElement('span')
+  label.textContent=row.consoleName+' · Teste'
+  const name=document.createElement('h2')
+  name.textContent=title
+  const time=document.createElement('small')
+  time.textContent=takeDate(item)
+  const link=document.createElement('a')
+  link.href='#footage/'+item.key
+  link.textContent='Abrir em Footage'
+  info.append(label,name,time,'Reprodução independente do OBS.',link)
+  preview.append(video,info)
+  ps.parentElement.append(preview)
+  $('empty').hidden=true
+}
+function campaignAttempt(t,id){
+  if(testSession(t,id))return true
+  if(id==='gopher64' && /^n64\/\d{8}-\d{6}Z-n64-opening-(?:raw-)?\d{19}-[a-f0-9]{12}\.mp4$/.test(t.key))return true
+  return campaignTake(t,id) || (id==='duckstation' &&
+    /^menu\/\d{8}-\d{6}Z-menu-(?:continuous-)?campaign-\d{8}-\d{6}-\d{3}-\d+-[\w-]+-[a-f0-9]{12}\.mp4$/.test(t.key))
+}
+campaignChoice.onchange=()=>{
+  pause()
+  const url=new URL(location.href)
+  if(campaignChoice.value)url.searchParams.set('take',campaignChoice.value)
+  else url.searchParams.delete('take')
+  history.replaceState(null,'',url)
+  showCampaign()
+}
+function standardPs1(t){
+  return t?.metrics?.emulator==='duckstation' && t.metrics.cpu===100 && t.metrics.ram===8
+}
+function defaultCampaign(id,library=takes){
+  const synced=library.filter(t=>campaignTake(t,id))
+  return (id==='duckstation' && synced.find(standardPs1)) || synced[0] || library.find(t=>campaignAttempt(t,id))
+}
+function showCampaign(){
+  const available=Object.fromEntries(platforms.map(([id])=>[id,defaultCampaign(id)]))
+  const tab=selectPlatform(available)
+  const historyItems=takes.filter(t=>campaignAttempt(t,tab.value))
+  const digest=t=>t.key.slice(-16,-4)
+  const requested=new URLSearchParams(location.search).get('take')
+  const pinned=historyItems.find(t=>digest(t)===requested)
+  const item=pinned || available[tab.value]
+  const synced=item && campaignTake(item,tab.value)
+  const groups=['Sincronizadas','Testes e brutos'].map(label=>Object.assign(document.createElement('optgroup'),{label}))
+  for(const t of historyItems){
+    const ready=campaignTake(t,tab.value)
+    const name=testSession(t,tab.value)?'Bastião':ready?(t.metrics.segment?'Abertura':'Campanha')+' · '+t.metrics.cpu+'%':
+      t.key.includes('-review-')?'Teste':'Bruto'
+    groups[+!ready].append(new Option(takeDate(t)+' · '+name,digest(t)))
+  }
+  const latest=item && campaignTake(available[tab.value],tab.value)?
+    (standardPs1(available[tab.value])?'Última · 100% · 8 MiB':'Última sincronizada'):'Última tentativa'
+  campaignChoice.replaceChildren(new Option(latest,''),...groups.filter(g=>g.children.length))
+  campaignChoice.value=pinned?requested:''
+  campaignChoice.hidden=!item
+  consoleLabels(row.consoleName,synced?item.metrics.cpu:null)
+  // The PS1 log timestamps are relative to MediaCapture start. Never show
+  // its films as footage of another machine or an unsynchronised raw take.
+  const psFilms=synced && tab.value==='duckstation' && item.metrics.ram===8 && studios.ps1[item.metrics.cpu]
+  const archived=psFilms && takes.some(t=>t.key===psFilms.key)
+  const recording=synced && takes.find(t=>studioTake(t,tab.value,item.metrics))
+  const filmClock=recording?recording.metrics.clock.map(([x,y])=>[row.start+(x-studios.epic/60),y]):
+    archived?[row.start,studios.second/60,studios.menu/60].map((x,i)=>[x,psFilms.times[i]]):null
+  const films=row.logos && filmClock
+  const clip=films?(recording?.key||psFilms.key):item?.key
+  row.clock=films?filmClock:synced?item.metrics.clock:null
+  row.campaignRange=null
+  if(synced){
+    const clock=item.metrics.clock
+    const first=Math.round(clock[0][0]*60),stop=Math.min(Math.round(clock.at(-1)[0]*60),Math.round(end*60))
+    row.campaignRange=[{first,stop,clip:0}]
+    if(filmClock)row.campaignRange.unshift({first:studios.first,stop:Math.round(filmClock.at(-1)[0]*60),clip:0})
+  }
+  const src=synced?'/footage/'+clip:''
+  if(row.clip!==(clip||'') || (ps.getAttribute('src')||'')!==src){
+    row.clip=clip||''
+    capture(src,row.clip)
+  }
+  excerptView()
+  stockView(null,null)
+  $('psProfile').textContent=tab.getAttribute('aria-label')+(synced?' · '+item.metrics.cpu+'% · '+item.metrics.ram+' MiB':'')
+  $('takeChoice').hidden=true
+  $('openTake').hidden=!item
+  $('dualPad').hidden=!synced || tab.value!=='duckstation'
+  if(synced && tab.value==='gopher64')n64View(true)
+  $('stage').classList.toggle('reserved',!synced)
+  if(item && !synced)sessionPreview(item,testSession(item,tab.value)?'Bastião':'Gravação de teste')
+  $('featureNote').hidden=false
+  $('featureNote').textContent=films?'Vinhetas da Epic Games e da Microsoft Game Studios. No menu começa a gravação contínua selecionada.':
+    !item?'Referência do PC desde as vinhetas dos estúdios.':
+    synced?'Gravação contínua até '+item.metrics.until+'. Depois, o vídeo do PC continua.':
+    'Tentativa de '+takeDate(item)+' · Sem sincronização com o OBS. Pode estar incompleta.'
+  if(films && recording){
+    const m=recording.metrics
+    $('featureNote').textContent='Epic Games e Microsoft Game Studios · '+m.presented+' de '+m.ticks+' quadros apresentados. A segunda faixa leva à abertura da prisão.'
+  }else if(synced && item.metrics.segment==='opening'){
+    $('featureNote').textContent='Prévia da abertura da prisão · '+item.metrics.presented+' de '+item.metrics.ticks+' quadros apresentados. Clique na faixa amarela para ir até a cena.'
+  }
+  if(synced && !item.metrics.segment && !films)
+    $('featureNote').textContent+=' A faixa amarela indica os trechos gravados.'
+  if(item && !synced)$('featureNote').textContent='Sem trecho sincronizado da campanha. Use os controles do vídeo de '+row.consoleName+'.'
+  if(item)$('openTake').href='#footage/'+clip
+  else{
+    $('openTake').removeAttribute('href')
+    $('empty').querySelector('strong').textContent='Sem gravação contínua para '+row.consoleName
+  }
+  coverage()
+  sync(true)
 }
 function featureTake(){
+  campaignChoice.hidden=true
+  pendingTakes=false
+  if(row.feature==='campaign')return showCampaign()
+  clearSession()
   // The library is newest first. Skip raw, diagnostic and free-play takes.
   const options=$('takeChoice')
-  const matches=[...options.options].map(option=>{
+  const duck=[...options.options].map(option=>{
     const suffix=option.value==='walk-clean'?'-clean':''
     const obs=row.recorded
-    const name=row.feature==='steps'?'obs-steps800'+suffix:
+    const name=row.feature==='door'?'obs-door800'+suffix:
+      row.feature==='steps'?'obs-steps800'+suffix:
       row.feature==='passage'?'obs-passage(400|800)'+suffix:
       obs?(suffix?'obs-clean':'obs-replay'):'walk-'+row.feature+suffix
     const test=new RegExp('Z-'+name+'-[a-f0-9]{12}\\.mp4$')
     // Audio checks and raw uploads can finish before the verified take and
     // its metrics. Keep the previous complete recording until both arrive.
     const hit=takes.find(t=>!t.diagnostic && t.key.startsWith(obs?'obs/':'walk/') &&
-      (row.feature!=='steps'||t.metrics?.scene?.startsWith('steps-')) && test.test(t.key))
+      (!['door','steps'].includes(row.feature)||t.metrics?.scene?.startsWith('steps-')) && test.test(t.key))
     option.disabled=!hit
     return hit
   })
-  const item=matches[options.selectedIndex]||matches.find(Boolean)
-  if(item)options.selectedIndex=matches.indexOf(item)
+  const available={
+    duckstation:duck[options.selectedIndex]||duck.find(Boolean)
+  }
+  if(row.feature==='steps'){
+    for(const id of Object.keys(excerptGroups))available[id]=takes.find(t=>playableTake(t,id))
+  }
+  const tab=selectPlatform(available)
+  const item=available[tab.value]
+  consoleLabels(row.consoleName,item?.metrics?.cpu)
+  excerptView(tab,item)
+  options.hidden=tab.value!=='duckstation' || !item
+  if(!options.hidden)options.selectedIndex=duck.indexOf(item)
   const src=item?'/footage/'+item.key:''
-  if((ps.getAttribute('src')||'')!==src || !row.clip){
+  if((ps.getAttribute('src')||'')!==src || row.clip===undefined){
     row.clip=item?.key||''
     capture(src,row.clip)
   }
   $('openTake').hidden=!item
-  $('dualPad').hidden=!item
+  $('dualPad').hidden=!item || !!row.replaySegments
+  coverage()
+  $('featureNote').hidden=!item
+  $('stage').classList.toggle('reserved',!item)
   if(item)$('openTake').href='#footage/'+item.key
-  const stockName=row.feature==='steps'?'steps100':row.feature==='passage'?'passage100':'cpu100'
+  else $('openTake').removeAttribute('href')
+  const stockName=row.feature==='door'?'door100':row.feature==='steps'?'steps100':row.feature==='passage'?'passage100':'cpu100'
   const stockPattern=new RegExp('Z-obs-'+stockName+(options.value==='walk-clean'?'-clean':'')+'-[a-f0-9]{12}\\.mp4$')
-  if(row.recorded && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') &&
+  if(row.replaySegments){
+    stockView(null,null)
+    $('psProfile').textContent=tab.getAttribute('aria-label')+' · '+item.metrics.ram+' MiB'
+    const time=replayTime(ref.currentTime)
+    if(time!==null)displayPads(time)
+  }else if(row.recorded && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') &&
     t.metrics?.scene===item.metrics?.scene && t.metrics?.track===item.metrics?.track && stockPattern.test(t.key)))
   else stockView(null,null)
+  if(!item){
+    $('psProfile').textContent=tab.getAttribute('aria-label')
+    $('empty').querySelector('strong').textContent=takeTag?'Sem gravação deste trecho':'Buscando gravações…'
+    $('overlay').title='Sobreposição disponível com uma gravação'
+  }
 }
 function featureLayout(on){
-  if(!on)stockView(null,null)
+  campaignChoice.hidden=true
+  if(!on){
+    clearSession()
+    consoleLabels('PS1')
+    excerptView()
+    stockView(null,null)
+    $('stage').classList.remove('gap','reserved')
+    $('stockOutside').hidden=true
+    $('outside').textContent='Fora da captura'
+    $('coverage').hidden=true
+    sourceGap=false
+  }
   $('compareView').classList.toggle('feature',on)
+  document.querySelector('#compareView .heading').hidden=on
+  $('platformTabs').hidden=!on
+  if(on)$('stage').setAttribute('role','tabpanel')
+  else{
+    $('stage').removeAttribute('role')
+    $('stage').removeAttribute('aria-labelledby')
+  }
   $('sourceName').textContent=on?'Longplay':'Referência'
   for(const id of ['referenceChoice','takeChoice','featureHint','xboxPad','dualPad'])$(id).hidden=!on
   for(const id of ['sourceDetail','details','change','link','prev','next','edit','split','note'])$(id).hidden=on
@@ -685,8 +1234,16 @@ async function openFeature(){
         $('referenceChoice').prepend(new Option('OBS · 2:00,05','obs'))
       if(excerpts.passage && !$('referenceChoice').querySelector('[value="passage"]'))
         $('referenceChoice').prepend(new Option('OBS · Segunda sala','passage'))
-      if(excerpts.steps && !$('referenceChoice').querySelector('[value="steps"]'))
-        $('referenceChoice').prepend(new Option('OBS · Abertura e primeiros passos','steps'))
+      if(excerpts.steps && !$('referenceChoice').querySelector('[value="steps-cut"]'))
+        $('referenceChoice').prepend(new Option('OBS · Primeiros passos','steps-cut'))
+      if(excerpts.steps?.source && !$('referenceChoice').querySelector('[value="steps-full"]'))
+        $('referenceChoice').options[0].after(new Option('OBS · Gravação inteira','steps-full'))
+      if(excerpts.door && !$('referenceChoice').querySelector('[value="door"]'))
+        $('referenceChoice').prepend(new Option('OBS · Salão e porta emperrada','door'))
+      if(excerpts.door){
+        excerpts.campaign=campaignProfile(excerpts.door)
+        $('referenceChoice').prepend(new Option('Campanha · Desde as vinhetas','steps'))
+      }
     }catch{
       notice('Falha ao carregar os comandos. Recarregue a página.')
       return
@@ -703,38 +1260,61 @@ async function openFeature(){
   }
   const [id,num]=location.hash.slice(1).split('@')
   // Preserve previously shared frame links for the original two-minute recording.
-  const choice=excerpts.steps && (id==='features/steps'||(id==='features' && !num))?'steps':
+  const campaign=!!excerpts.campaign && (id==='features/steps'||(id==='features' && !num))
+  const door=!!excerpts.door && id==='features/door'
+  const full=door || (id==='features/steps-full' && !!excerpts.steps?.source)
+  const choice=campaign?'campaign':door?'door':excerpts.steps && (full||id==='features/steps-cut'||id==='features/steps'||(id==='features' && !num))?'steps':
     id==='features/passage' && excerpts.passage?'passage':
     id==='features/portao'?'portao':id==='features/passarela'||!excerpts.obs?'passarela':'obs'
-  const {start,video,duration}=excerpts[choice]
+  const {start,video,duration,source}=excerpts[choice]
+  const key=campaign?'steps':door?'door':full?'steps-full':choice==='steps'?'steps-cut':choice
   const obs=!!video
-  if(row?.feature && row.feature!==choice)featureAt=0
+  if(row?.feature && row.id!=='features/'+key)featureAt=0
   frame=obs?1/60:longplayFrame
-  row={feature:choice,id:'features/'+choice,start,offset:0,recorded:obs}
-  end=start+(duration??20.7)
+  row={feature:choice,id:'features/'+key,start,offset:0,recorded:obs,segments:full?sourceSegments(source):null}
+  end=full?source.frames/60:start+(duration??20.7)
   $('sourceName').textContent=obs?'Gears · PC':'Longplay'
   $('referenceChoice').setAttribute('aria-label','Gravação de referência')
-  $('featureHint').textContent=choice==='steps'?
-    'O controle volta aos 54,77 s. Na escolha do Dom, LT vira L2 para Combate e RT vira R2 para Treinamento. A gravação completa do PC está em Footage.':
+  $('featureHint').replaceChildren($('featureNote'))
+  $('featureNote').textContent=row.note=campaign?'Vinhetas, menu e abertura da prisão.':door?
+    'A faixa amarela mostra onde há captura de PS1. Segure R3 para olhar, Select para consultar o objetivo e use Quadrado na porta.':full?
+    'As faixas amarelas marcam os trechos com PS1. Fora deles, só o OBS continua, inclusive no áudio.':
+    choice==='steps'?
+    'O controle volta aos 54,77 s. Na escolha do Dom, L2 seleciona Combate e R2 seleciona Treinamento.':
     choice==='passage'?
     'Trecho de 1:38 a 2:08 do OBS. O PS1 mantém a sala durante a escolha da rota. O vídeo completo está em Footage.':obs?
     'Use Mira L2 ou Disparo R2 para ir direto à ação. Update e Draw mostram o tempo médio de CPU por quadro em cada trecho de meio segundo.':
     'O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.'
   controllerMode(obs)
-  $('referenceChoice').value=choice
-  $('title').textContent=choice==='steps'?'Abertura e primeiros passos':choice==='passage'?'Prisão · Segunda sala':'Marcus · Movimentação e Câmera'
+  $('referenceChoice').value=key
+  if(choice==='steps' && source){
+    const switchCut=document.createElement('a')
+    switchCut.textContent=full?'Ver só os trechos sincronizados':'Ver OBS inteiro'
+    switchCut.href=full?'#features/steps-cut':'#features/steps-full'
+    switchCut.onclick=event=>{
+      event.preventDefault()
+      $('referenceChoice').value=full?'steps-cut':'steps-full'
+      $('referenceChoice').onchange()
+    }
+    $('featureHint').append(' ',switchCut)
+  }
+  $('title').textContent=door?'Salão e porta emperrada':choice==='steps'?'Abertura e primeiros passos':choice==='passage'?'Prisão · Segunda sala':'Marcus · Movimentação e Câmera'
   bar.min=start
   bar.max=end
   $('start').textContent=stamp(0)
   $('end').textContent=stamp(end-start)
   showMarks()
-  featureTake()
-  const n=Number(num)
+  const n=campaign && num==='epic'?studios.first:campaign && num==='microsoft'?studios.second:Number(num)
   const marked=Number.isSafeInteger(n) && frameTime(n)>=start && frameTime(n)<end
-  const at=marked?frameTime(n):start+clamp(featureAt,0,end-start)
-  reference(obs?'/footage/'+video:'/media/reference.mp4',at)
+  // The plain link starts at Epic Games. The prison fade stays at @1571.
+  const at=marked?frameTime(n):campaign?start:start+clamp(featureAt,0,end-start)
+  if(campaign)pendingTakes=false
+  else{
+    featureTake()
+    reference(obs?'/footage/'+(full?source.video:video):'/media/reference.mp4',at)
+  }
   seek(at)
-  if(marked)history.replaceState(null,'','#'+row.id+'@'+n)
+  if(marked)history.replaceState(null,'','#'+row.id+'@'+num)
   $('featuresTab').href=location.hash
   loadTakes()
 }
@@ -767,7 +1347,15 @@ function leaveFeature(){
 }
 $('referenceChoice').onchange=()=>{
   const value=$('referenceChoice').value
-  location.hash='#features/'+value
+  let position=''
+  if(row.feature==='steps' && (value==='steps-cut'||value==='steps-full')){
+    const n=Math.floor(ref.currentTime*60+1e-6)
+    const segments=sourceSegments(excerpts.steps.source)
+    const segment=value==='steps-cut'?segments.find(s=>n<s.stop):segments.findLast(s=>s.clip<=n)
+    const target=!segment?0:value==='steps-cut'?segment.clip+Math.max(0,n-segment.first):segment.first+n-segment.clip
+    position='@'+target
+  }
+  location.hash='#features/'+value+position
 }
 $('takeChoice').onchange=featureTake
 const groups={intro:'Abertura da prisão',wretch:'Wretch',walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
@@ -777,11 +1365,19 @@ const namesOfTakes={marcus:'Marcus · 7 animações',clean:'Marcus · Sem HUD',i
 function takeName(item) {
   const [group,file]=item.key.split('/')
   const name=file.slice(17,-17)
+  const replay=platforms.find(([id])=>excerptGroups[id]===group && playableTake(item,id))
+  if(replay)return 'Primeiros passos · '+replay[1]+' · '+replay[2]
+  if(group==='n64')return item.diagnostic?'Nintendo 64 · Teste descartado da comparação':'Nintendo 64 · '+name
+  if(group==='dc')return 'Dreamcast · '+name
+  if(group==='gamecube')return gameCubeTake(item)?'Bastião · GameCube · Dolphin':'GameCube · '+name
+  if(item.metrics?.kind==='campaign')return (item.metrics.segment?'Campanha · Prévia da abertura':'Campanha')+' · '+item.metrics.emulator+' · '+item.metrics.cpu+'%'
   if(group==='intro')return 'Abertura da prisão · PS1'+(name.endsWith('-clean')?' · Sem painel':'')
   if(group==='wretch')return 'Wretch · Abertura da prisão'+(name.endsWith('-clean')?' · Sem painel':'')
   if(group==='obs')return ({
     'obs-pc':'Gears para PC · Gravação do OBS',
     'obs-steps-pc':'Abertura e primeiros passos · PC',
+    'obs-door800':'Salão e porta emperrada · PS1 · 800%',
+    'obs-door100':'Salão e porta emperrada · PS1 · 100%',
     'obs-steps800':'Abertura e primeiros passos · PS1 · 800%',
     'obs-steps800-clean':'Abertura e primeiros passos · PS1 · 800% · Sem painel',
     'obs-steps100':'Abertura e primeiros passos · PS1 · 100%',
@@ -802,6 +1398,10 @@ function takeName(item) {
   })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    const steps=name.match(/^walk-blocksteps32-(100|800)(-raw)?$/)
+    if(steps)return 'Abertura e primeiros passos · PSoXide · '+steps[1]+'% · 32 MiB'+(steps[2]?' · Bruto':'')
+    const hall=name.match(/^walk-block32(?:-(100|800))?(-raw)?$/)
+    if(hall)return 'Bloco de celas · PSoXide · '+(hall[1]||'100')+'% · 32 MiB'+(hall[2]?' · Bruto':'')
     if(name==='walk-passage'||name==='walk-passage-clean')
       return 'Prisão · Segunda sala'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-dom'||name==='walk-dom-clean')
@@ -887,7 +1487,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(obs-steps800|intro-opening|wretch|marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(walk-block32-(?:100|800)|obs-steps800|intro-opening|wretch|marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)
@@ -906,7 +1506,10 @@ async function loadTakes() {
     if(!showingTakes() && !showingFeatures())return
     takes=videos
     takeTag=res.headers.get('ETag')||''
-    if(showingFeatures() && row?.feature)featureTake()
+    // A new take may arrive while reviewing frame by frame. Never replace
+    // a running decoder with one that starts at zero. Apply it on pause.
+    if(showingFeatures() && row?.feature && running && linked)pendingTakes=true
+    else if(showingFeatures() && row?.feature)featureTake()
     else if(showingFeatures())return
     else showTakes()
   }catch{
@@ -918,6 +1521,7 @@ player.onerror=()=>{$('takeInfo').textContent='Não foi possível abrir este ví
 $('takeFilter').onchange=()=>showTakes(true)
 function workspace(){
   const browse=showingTakes(), feature=showingFeatures()
+  if(!feature)clearSession()
   const returning=!$('footageView').hidden
   $('compareView').hidden=browse
   $('footageView').hidden=!browse
@@ -943,7 +1547,7 @@ function workspace(){
 window.addEventListener('hashchange',e=>{
   const old=new URL(e.oldURL).hash
   if(featureRoute(old)){
-    if(row?.feature)featureAt=ref.currentTime-row.start
+    if(row?.feature)featureAt=referenceTime()-row.start
     $('featuresTab').href=old
   }else if(!old.startsWith('#footage'))lastCompare=old||'#title'
   workspace()

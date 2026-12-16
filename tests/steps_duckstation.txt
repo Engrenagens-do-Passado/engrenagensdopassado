@@ -1,0 +1,43 @@
+# DuckStation 800%, 8 MiB. Steps, 2026-12-16. Selected TTY records.
+# Source log SHA-256 76abc43aa816c8fc694ee3dd01169815e99d320f8df2fd50e776a14b6193a3a3
+ENG_GEARS ready=1
+ENG_DEV8 ram_banks=4 bank_mib=2
+ENG_ROOM source=100872 triangles=1986 patches=116 mode=6
+ENG_DOM triangles=480 bones=41 keys=10 x=723 z=105
+ENG_OBS ready=1 inputs=840
+ENG_MARCUS ready=1 verts=426 triangles=767 joints=59 poses=348
+ENG_STEPS handoff tick=1643 available=3145728 dropped=0
+ENG_OBS tick=0 yaw=0 pitch=0 x=0 z=-22528
+ENG_OBS tick=30 yaw=0 pitch=0 x=0 z=-22528
+ENG_OBS tick=60 yaw=0 pitch=0 x=0 z=-22528
+ENG_OBS tick=90 yaw=0 pitch=0 x=-4160 z=-10246
+ENG_OBS tick=120 yaw=12280 pitch=-1365 x=-650 z=862
+ENG_OBS tick=150 yaw=15140 pitch=-355 x=5818 z=3406
+ENG_OBS tick=180 yaw=14650 pitch=-755 x=21791 z=4778
+ENG_PATH begin=202 x=33551 z=6051
+ENG_OBS tick=210 yaw=14400 pitch=-525 x=37824 z=6734
+ENG_OBS tick=240 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=270 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=300 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=330 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=360 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=390 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=420 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=450 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=480 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_PATH prompt=496
+ENG_OBS tick=510 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=540 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_PATH selected=542 route=1
+ENG_OBS tick=570 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=600 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=630 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=660 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=690 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_OBS tick=720 yaw=14400 pitch=-525 x=37883 z=6742
+ENG_PATH return=745 route=1 lines=63
+ENG_OBS tick=750 yaw=14480 pitch=-525 x=37883 z=6742
+ENG_OBS tick=780 yaw=14910 pitch=-580 x=53403 z=7248
+ENG_OBS tick=810 yaw=14350 pitch=-650 x=67391 z=8206
+ENG_ROOM source=461346 triangles=2088 patches=96 mode=8
+ENG_OBS end hud=0 ticks=840 hash=2216468728 dropped=0

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Helworks Condition="'$(Helworks)' == ''">C:\dev\helworks</Helworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="CameraTrack.cs" />
+    <ProjectReference Include="$(Helworks)/helengine/engine/helengine.core/helengine.core.csproj" />
+  </ItemGroup>
+</Project>

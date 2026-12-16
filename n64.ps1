@@ -1,0 +1,74 @@
+﻿[CmdletBinding()]
+param(
+    [Alias('Steps')][switch]$Test,
+    [switch]$Opening,
+    [switch]$Studios,
+    [switch]$Video,
+    [string]$Server,
+    [string]$Helworks='C:\dev\helworks',
+    [string]$BuildRoot="$PSScriptRoot\builds\n64\steps-harness"
+)
+$ErrorActionPreference='Stop'
+if($Studios){$Opening=$true}
+if($Video){$Opening=$true;$Test=$true}
+$g=$PSScriptRoot
+$platform="$Helworks\helengine-n64"
+$rom="$g\output\n64\Engrenagens.z64"
+$profile=@()
+$makeProfile='CAMPAIGN=0'
+if($Opening){
+    $rom="$g\output\n64\Engrenagens-Campanha.z64"
+    $profile=@('--opening')
+    if($Studios){$profile+='--studios'}
+    if($Video){$profile+='--video'}
+    $makeProfile='CAMPAIGN=1'
+}
+if($Test){
+    if(!$Server){
+        $configured=python -B "$PSScriptRoot\native\review_host.py"
+        if($LASTEXITCODE){throw "Configure ENGRENAGENS_SSH."}
+        if(!$Server){$Server=$configured}
+    }
+    $previous=$env:PYTHONPATH
+    try {
+        $deps="$Helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps"
+        if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previous"}
+        $env:PYTHONPATH="$platform\tools\harness;$env:PYTHONPATH"
+        python -B "$g\native\n64.py" test $rom --host $Server @profile
+        if($LASTEXITCODE){throw 'Falha na harness do Nintendo 64.'}
+    } finally {
+        $env:PYTHONPATH=$previous
+        if($Video){
+            python -B "$g\tools\footage.py"
+            if($LASTEXITCODE){throw 'Arquivo da abertura do N64 incompleto'}
+        }
+    }
+    if($Video){
+        $manifest=if($Studios){'Engrenagens-Studios.json'}else{'Engrenagens-Campanha.json'}
+        python -B "$g\tools\publish_campaign_segment.py" --remote $Server n64 "$g\output\n64\$manifest"
+        if($LASTEXITCODE){throw 'Falha ao indexar a abertura na Campanha'}
+    }
+    return
+}
+$work="$BuildRoot\probe"
+if($Opening){
+    $work="$BuildRoot\opening"
+    & "$g\campaign-codegen.ps1" -BuildRoot $work -Platform n64 -Endian big -Provider 'platform/n64/Nintendo64RuntimeProvider.hpp' -Helworks $Helworks
+}
+python -B "$g\native\n64.py" pack $work @profile
+if($LASTEXITCODE){throw 'Dados N64'}
+$opts=@('run','--rm','--network','none',
+    '--mount',"type=bind,source=$work,target=/out",
+    '--mount',"type=bind,source=$platform\src,target=/engine/src,readonly",
+    '--mount',"type=bind,source=$platform\Makefile,target=/engine/Makefile,readonly",
+    '--mount',"type=bind,source=$g\native,target=/game/native,readonly",
+    '--mount',"type=bind,source=$g\codebase,target=/game/codebase,readonly",
+    '--workdir','/out','helengine-n64-build','make','-j4','-f','/game/native/n64.mk',
+    'SOURCE_DIR=/engine/src',$makeProfile,'engrenagens.z64')
+docker @opts
+if($LASTEXITCODE){throw 'Build nativo do Nintendo 64'}
+python -B "$g\native\n64.py" check "$work\engrenagens.z64" @profile
+if($LASTEXITCODE){throw 'Cartucho N64 inválido.'}
+New-Item -ItemType Directory -Force -Path "$g\output\n64" | Out-Null
+Copy-Item -LiteralPath "$work\engrenagens.z64" -Destination $rom
+Get-Item -LiteralPath $rom | Select-Object FullName,Length

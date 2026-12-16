@@ -97,13 +97,13 @@ class OpeningTest(unittest.TestCase):
             data=path_ui.pack(inputs,language)
             self.assertEqual(len(data),len(inputs))
             self.assertEqual(data[:n],inputs[:n])
-            self.assertEqual(struct.unpack_from('<4sI',data,n),(b'UI01',14))
-            for i in range(14):
+            self.assertEqual(struct.unpack_from('<4sI',data,n),(b'UI02',19))
+            for i in range(19):
                 count,rows,*glyphs=captions.CAPTION.unpack_from(data,n+8+i*260)
                 self.assertTrue(0<count<=64 and rows in (1,2))
                 for g in glyphs[:count]:
                     self.assertTrue(0<(g&65535)<=308 and (g>>24)<84)
-            start=n+8+14*260
+            start=n+8+19*260
             self.assertTrue(any(data[start:start+8192]))
             self.assertFalse(any(data[start+8192:]))
         with self.assertRaises(ValueError):

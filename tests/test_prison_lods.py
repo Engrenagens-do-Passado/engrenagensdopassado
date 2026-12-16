@@ -103,7 +103,7 @@ class PassageTest(unittest.TestCase):
         cls.lods = tuple(passage_lods())
 
     def test_lods(self):
-        self.assertEqual([lod.model.indices.size//3 for lod in self.lods],[29934,12443,608])
+        self.assertEqual([lod.model.indices.size//3 for lod in self.lods],[29934,12443,558])
         for lod in self.lods:
             self.assertEqual(lod.sector,'s02')
             self.assertTrue(all(name.startswith('rooms/sp_prison_s02/') for name,_ in lod.assets()))
@@ -112,6 +112,9 @@ class PassageTest(unittest.TestCase):
             p = lod.model.positions
             self.assertTrue(((abs(p[:,0]-512)<.01)&(abs(p[:,1])<.01)).any())
             self.assertTrue(((abs(p[:,0]-896)<.01)&(abs(p[:,1])<.01)).any())
+        # The opening ends flush with the cell block. No camera-facing cap.
+        self.assertEqual(self.lods[-1].model.positions[:,0].max(),928)
+        self.assertNotIn('s02view',self.lods[-1].textures)
         for name in ('s02in','s02out'):
             mask = self.lods[-1].textures[name][:,:,3]
             self.assertLess(mask[70,64],108)
@@ -125,6 +128,22 @@ class PassageTest(unittest.TestCase):
 
 
 class CellBlockTest(unittest.TestCase):
+    def test_interactive_door_is_independent_of_the_static_tour(self):
+        from gears import ROOM_BYTES
+        from prison import block_data
+        packet=block_data(8)
+        self.assertEqual(len(packet),ROOM_BYTES)
+        self.assertEqual(struct.unpack_from('<4s3IB',packet),(b'S01A',98,2132,462838,8))
+        patch=struct.Struct('<9h10B')
+        offset=32+32*16*2+384*768//2
+        panels=[patch.unpack_from(packet,offset+i*patch.size) for i in range(98)]
+        self.assertEqual([p[-1] for p in panels].count(222),1)
+        shade,door=panels[-2:]
+        self.assertEqual(door[:9],(1232,252,1312,1448,252,1312,1232,0,1312))
+        self.assertEqual(door[9:16],(0,192,63,255,4,4,5))
+        self.assertGreater(shade[2],door[2])
+        self.assertEqual((door[-1],shade[-1]),(222,246))
+
     def test_block_lods(self):
         from prison_block import block_lods
         from prison import block_data

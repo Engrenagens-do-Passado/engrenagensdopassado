@@ -73,10 +73,24 @@ class RoomTest(unittest.TestCase):
         packet = connected_data(4)
         self.assertEqual(len(packet),gears.ROOM_BYTES)
         magic,n,triangles,_,mode,seam = struct.unpack_from('<4s3I2B',packet)
-        self.assertEqual((magic,mode,triangles,n,seam),(b'S01A',4,1520,55,32))
+        hall=packet[19]
+        self.assertEqual((magic,mode,triangles,n,seam,hall),(b'S01A',4,1986,116,32,54))
         offset = 32+64*8*2+192*384*2
         surfaces = [struct.unpack_from('<9h10B',packet,offset+28*i) for i in range(n)]
-        self.assertEqual(sum(s[13]*s[14]*2 for s in surfaces[seam:]),608)
+        self.assertEqual(sum(s[13]*s[14]*2 for s in surfaces[seam:hall]),558)
+        self.assertEqual(sum(s[13]*s[14]*2 for s in surfaces[hall:]),516)
+        # From the doorway, only the two sides of the broken bridge
+        # and the far wall intersect the centre ray at eye height.
+        walls=[]
+        for face in surfaces[hall:]:
+            a,b,c=np.array(face[:9]).reshape(3,3)
+            points=np.array([a,b,c,b+c-a])
+            self.assertGreaterEqual(points[:,0].min(),928)
+            lo,hi=points.min(0),points.max(0)
+            if lo[0]==hi[0] and lo[1]<142<hi[1] and lo[2]<112<hi[2]:
+                walls.append(lo[0])
+        self.assertEqual(sorted(walls),[2758,3038,4800])
+        self.assertEqual(max(max(face[0],face[3],face[6]) for face in surfaces[seam:hall]),928)
         self.assertTrue(all(s[15]<6 and s[16]<32 for s in surfaces))
         self.assertTrue(any(s[0]==512 for s in surfaces[:seam]))
         self.assertTrue(any(s[0]==512 for s in surfaces[seam:]))

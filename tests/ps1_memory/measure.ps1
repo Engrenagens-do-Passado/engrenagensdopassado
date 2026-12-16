@@ -4,7 +4,8 @@ $ErrorActionPreference='Stop'
 $game=(Resolve-Path "$PSScriptRoot\..\..").ProviderPath
 $platform='C:\dev\helworks\helengine-ps1'
 $build='C:\dev\helworks\builds\helengine-ps1\engrenagens'
-$server='helena@192.168.15.12'
+$server=python -B "$game\native\review_host.py"
+if($LASTEXITCODE){throw "Configure ENGRENAGENS_SSH."}
 $base='dev/helworks/builds/helengine-ps1/engrenagens'
 $env:PYTHONPATH="$build\ue3-audit\deps;$game\native;$env:PYTHONPATH"
 $env:OPENBLAS_NUM_THREADS='2'

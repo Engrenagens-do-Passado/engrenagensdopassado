@@ -122,6 +122,39 @@ class ReviewTest(TestCase):
         self.request('/footage/%2e%2e/targets.json',status=404)
         self.request('/footage/diagnostics.txt',status=404)
 
+    def test_flycast_preview(self):
+        key = 'dc/20261216-181440Z-dc-bastiao-123456789abc.mp4'
+        path = server.FOOTAGE/key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'abcdefgh')
+        self.addCleanup(path.unlink)
+        self.assertIn(key, [item['key'] for item in json.loads(self.request('/api/footage'))])
+        self.assertEqual(self.request('/footage/'+key, Range='bytes=2-4', status=206), b'cde')
+        self.request('/footage/dc/Engrenagens.elf', status=404)
+
+    def test_gopher64_replay(self):
+        key = 'n64/20261216-181854Z-n64-steps-v1-1797445065265350116-100e57269340.mp4'
+        path = server.FOOTAGE/key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'abcdefgh')
+        self.addCleanup(path.unlink)
+        item = next(t for t in json.loads(self.request('/api/footage')) if t['key']==key)
+        self.assertTrue(item['diagnostic'])
+        self.assertEqual(self.request('/footage/'+key, Range='bytes=2-4', status=206), b'cde')
+        self.request('/footage/n64/Engrenagens.z64', status=404)
+        self.request('/footage/n64/steps.mp4', status=404)
+
+    def test_gamecube_preview(self):
+        key = 'gamecube/20261216-181457Z-gamecube-bastiao-1797444877160819103-123456789abc.mp4'
+        path = server.FOOTAGE/key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'abcdefgh')
+        self.addCleanup(path.unlink)
+        self.assertIn(key, [item['key'] for item in json.loads(self.request('/api/footage'))])
+        self.assertEqual(self.request('/footage/'+key, Range='bytes=1-4', status=206), b'bcde')
+        self.request('/footage/gamecube/game.gcm', status=404)
+        self.request('/footage/gamecube/bastiao.mp4', status=404)
+
     def test_walk_recordings(self):
         root = server.FOOTAGE/'walk'
         root.mkdir(parents=True)

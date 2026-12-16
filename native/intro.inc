@@ -1,36 +1,35 @@
-// CIN2 lives directly in the launch slot in PS1 RAM. The GPU receives copies
+// The opening lives directly in the launch slot in PS1 RAM. The GPU receives copies
 // of transformed vertices, never pointers into an actor or its animation.
 namespace marcus {
-struct Vec {int16_t x,y,z;};
-struct Pose {int16_t r[9]; Vec t;};
-struct Skin {Vec a,b; uint8_t first,second,mix; int8_t nx,ny,nz; uint8_t pad[2];};
-struct Face {uint16_t a,b,c; uint8_t u,v,s,t,h,k;};
-struct Actor {
-    uint32_t size;
-    uint16_t first,end,vertices,faces,joints,frames;
-    uint8_t page,kind,image,step;
-};
-struct Header {uint32_t magic,size; uint16_t ticks,count;};
-struct Glyph {uint16_t x; uint8_t y,cell;};
-struct Caption {uint16_t first,end; Glyph text[64];};
-static_assert(sizeof(Caption)==260);
-constexpr unsigned captionCount=11,fontBytes=128*128*2;
-const Caption* captions;
-unsigned seenCaptions=0;
-static_assert(sizeof(Actor)==20 && sizeof(Skin)==20 && sizeof(Face)==12 && sizeof(Pose)==24);
+// Same C# compatibility path as Walk.cs in the existing PS1 build.
+#define public
+#define sealed
+#define class struct
+#define const static constexpr
+#include "../codebase/CampaignOpening.cs"
+#undef const
+#undef class
+#undef sealed
+#undef public
+using Engrenagens::CampaignOpening;
+#include "intro_layout.inc"
 constexpr unsigned textureBytes=512+256*240;
 constexpr int16_t pageX[]={320,448,768,896,320,448,576,704,832};
 Header metadata;
 const Header* header=&metadata;
 const Pose* cameras;
 const Actor* actors[16];
+constexpr unsigned openingMagic=0x324e4943;
 unsigned count=0,maximum=0,dropped=0,drawn=0;
 int cursor=-9,previous=0;
 bool info=true,pulse=false;
 psyqo::GPU* device;
 
 struct Point {int x,y,z,light;};
-struct Scratch {Point view[768]; Pose interpolated[128];};
+struct Scratch {
+    Point view[768];
+    Pose interpolated[128];
+};
 Scratch* scratch;
 
 // A single LIFO allocator owns the block suffix and the work area. The
@@ -54,6 +53,10 @@ struct ScenePool {
     }
 } pool;
 
+constexpr unsigned inlineImage(const Actor& a){
+    return a.image*textureBytes;
+}
+
 void upload(const Actor& a){
     metrics::sceneVram+=textureBytes;
     const auto* source=reinterpret_cast<const uint16_t*>(&a+1);
@@ -64,11 +67,13 @@ void upload(const Actor& a){
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     device=&gpu;
     metrics::sceneVram=fontBytes;
+    check(offset<=block.Length && sizeof(Header)<=block.Length-offset);
     metadata=*reinterpret_cast<const Header*>(block.Data+offset);
-    check(header->magic==0x324e4943 && header->count==11 && header->ticks==1724);
+    check(header->magic==openingMagic && header->count==11 && header->ticks==1724);
     cameras=reinterpret_cast<const Pose*>(block.Data+offset+sizeof(Header));
     pool={const_cast<uint8_t*>(block.Data+offset),unsigned(sizeof(Header)+header->ticks*sizeof(Pose)),block.Length-offset};
-    check(pool.used+captionCount*sizeof(Caption)<header->size && header->size+fontBytes<=pool.capacity);
+    check(pool.capacity>=fontBytes && !(header->size&3) && pool.used+captionCount*sizeof(Caption)<header->size &&
+          header->size<=pool.capacity-fontBytes);
     captions=static_cast<const Caption*>(pool.take(captionCount*sizeof(Caption)));
     for(unsigned i=0;i<captionCount;++i){
         const auto& c=captions[i];
@@ -77,25 +82,34 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     // This region sits immediately below the title atlas in the same page.
     gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(pool.base+pool.capacity-fontBytes),
                      psyqo::Rect{640,128,128,128});
-    unsigned end=header->ticks;
+    unsigned end=header->ticks,top=header->size;
     for(unsigned i=0;i<header->count;++i){
-        check(sizeof(Actor)<=header->size-pool.used);
+        check(sizeof(Actor)<=top-pool.used);
         const auto* a=reinterpret_cast<const Actor*>(pool.base+pool.used);
-        check(a->size==sizeof(Actor)+a->vertices*sizeof(Skin)+a->faces*sizeof(Face)
-              +a->frames*a->joints*sizeof(Pose)+a->image*textureBytes && a->size<=header->size-pool.used);
         check(a->first<a->end && a->end<=end && a->page<9 && a->vertices<=768 &&
-              a->joints && a->joints<=128 && a->image<=1 && (a->step==0 || a->step==2) &&
-              a->frames==(a->step?(a->end-a->first+1)/2:1));
+              a->joints && a->joints<=sizeof(Scratch::interpolated)/sizeof(Pose) && a->image<=1 && (a->step==0 || a->step==2) &&
+              !(a->size&3) && a->size<=top-pool.used);
+        const unsigned offset=sizeof(Actor)+a->vertices*sizeof(Skin)+a->faces*sizeof(Face)+inlineImage(*a);
+        const unsigned samples=a->step?(a->end-a->first+1)/2:1;
+        {
+            check(a->frames==samples && a->size==offset+samples*a->joints*sizeof(Pose));
+        }
         pool.take(a->size);
         actors[count++]=a;
-        if(a->image && a->kind!=2)upload(*a);
+        if(a->image && a->kind!=2){
+            upload(*a);
+        }
         end=a->end;
     }
-    check(pool.used==header->size);
+    check(pool.used==top);
     pool.beginWork();
     ramsyscall_printf("ENG_INTRO ready=1 bytes=%u available=%u\n",header->size,metrics::reusableBytes);
 }
 
+void closeTrack(unsigned index,const Actor& actor){
+    (void)index;
+    (void)actor;
+}
 void retire(){
     while(count && cursor>=actors[count-1]->end){
         const Actor* a=actors[--count];
@@ -105,6 +119,7 @@ void retire(){
         metrics::sceneVram-=vram;
         actors[count]=nullptr;
         pool.pop(scratch,sizeof(Scratch));
+        closeTrack(count,*a);
         pool.pop(a,size);
         pool.beginWork();
         ramsyscall_printf("ENG_RELEASE model=%s tick=%d freed=%u vram=%u scratch=%u available=%u\n",
@@ -147,6 +162,7 @@ void tick(int buttons,const Sample&){
         scratch=nullptr;
         while(count){
             auto* a=actors[--count];
+            closeTrack(count,*a);
             pool.pop(a,a->size);
             actors[count]=nullptr;
         }
@@ -185,69 +201,8 @@ void submit(psyqo::GPU& gpu){
 }
 }
 
-const Pose* camera;
-int fade;
-int dot(const int16_t* m,int x,int y,int z){return m[0]*x+m[1]*y+m[2]*z;}
-Vec apply(const Pose& p,Vec v,int shift){
-    return {int16_t(p.t.x+(dot(p.r,v.x,v.y,v.z)>>shift)),
-            int16_t(p.t.y+(dot(p.r+3,v.x,v.y,v.z)>>shift)),
-            int16_t(p.t.z+(dot(p.r+6,v.x,v.y,v.z)>>shift))};
-}
-Point view(Vec p,int light){
-    const auto* r=camera->r;
-    int x=p.x-camera->t.x,y=p.y-camera->t.y,z=p.z-camera->t.z;
-    return {dot(r+3,x,y,z)>>12,-(dot(r+6,x,y,z)>>12),dot(r,x,y,z)>>12,light*fade>>8};
-}
-void transform(const Actor& a,const Skin* vertices,const Pose* frames){
-    int at=cursor-a.first;
-    int index=a.step?at/2:0;
-    const Pose* joints=frames+index*a.joints;
-    if(a.step && (at&1) && index+1<a.frames){
-        for(int j=0;j<a.joints;++j){
-            const Pose& l=joints[j];
-            const Pose& r=joints[j+a.joints];
-            Pose& d=scratch->interpolated[j];
-            for(int i=0;i<9;++i)d.r[i]=(l.r[i]+r.r[i])>>1;
-            d.t={int16_t((l.t.x+r.t.x)>>1),int16_t((l.t.y+r.t.y)>>1),int16_t((l.t.z+r.t.z)>>1)};
-        }
-        joints=scratch->interpolated;
-    }
-    for(int i=0;i<a.vertices;++i){
-        const auto& v=vertices[i];
-        if(!a.kind || a.kind==8){
-            Vec p=a.kind?apply(joints[v.first],v.a,12):v.a;
-            int light=v.second;
-            if(a.kind==8)light=light*(72+clamp(cursor-726,0,34)*4)>>8;
-            else if(a.page==5)light=light*(139+clamp(cursor-726,0,44)-clamp(cursor-1040,0,46))>>8;
-            else if(a.page==6)light=light*3/4;
-            scratch->view[i]=view(p,light);
-            continue;
-        }
-        const Pose& bone=joints[v.first];
-        Vec p=apply(bone,v.a,14);
-        if(v.mix){
-            Vec b=apply(joints[v.second],v.b,14);
-            p.x+=((b.x-p.x)*v.mix)>>8;
-            p.y+=((b.y-p.y)*v.mix)>>8;
-            p.z+=((b.z-p.z)*v.mix)>>8;
-        }
-        int nz=dot(bone.r+6,v.nx,v.ny,v.nz)>>12;
-        int ny=dot(bone.r+3,v.nx,v.ny,v.nz)>>12;
-        int nx=dot(bone.r,v.nx,v.ny,v.nz)>>12;
-        int light=clamp(139+((nz*3-ny*2-nx)>>2),78,244);
-        if(a.kind==2)light=light*(65+clamp(cursor-1505,0,97)*2)>>8;
-        if(a.kind==4)light=clamp(21+((nz+ny)>>2),12,61);
-        if(a.kind==5){
-            if(v.pad[0])light=228;
-            else if(a.end-cursor<30)light=clamp(light+60,0,255);
-        }
-        scratch->view[i]=view(p,light);
-    }
-}
-
+#include "intro_motion.inc"
 struct Corner {Point p; int u,v;};
-constexpr int nearZ=160;
-int lens;
 Corner intersect(const Corner& a,const Corner& b){
     int t=((nearZ-a.p.z)*4096)/(b.p.z-a.p.z);
     auto mix=[t](int x,int y){return x+(((y-x)*t)>>12);};
@@ -265,10 +220,7 @@ void emit(const Actor& actor,Corner A,Corner B,Corner C){
     using namespace yard::room;
     auto& a=A.p;auto& b=B.p;auto& c=C.p;
     project(a);project(b);project(c);
-    if((a.x<0&&b.x<0&&c.x<0)||(a.x>320&&b.x>320&&c.x>320)||
-       (a.y<30&&b.y<30&&c.y<30)||(a.y>210&&b.y>210&&c.y>210))return;
-    int area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-    if(!area || (actor.kind && actor.kind!=8 && area<0))return;
+    if(!CampaignOpening::Visible(actor.kind,a.x,a.y,b.x,b.y,c.x,c.y))return;
     if(drawn>=Frame::capacity){++dropped;return;}
     auto& frag=frame->faces[drawn++];
     auto& p=frag.primitive;
@@ -288,16 +240,17 @@ void emit(const Actor& actor,Corner A,Corner B,Corner C){
     if(!actor.kind)z+=12;
     frame->table.insert(frag,z);
 }
-void drawActor(const Actor& a){
+void drawActor(unsigned actorIndex){
+    const Actor& a=*actors[actorIndex];
     auto* base=reinterpret_cast<const uint8_t*>(&a+1);
-    auto* v=reinterpret_cast<const Skin*>(base+a.image*textureBytes);
+    auto* v=reinterpret_cast<const Skin*>(base+inlineImage(a));
     auto* f=reinterpret_cast<const Face*>(v+a.vertices);
-    transform(a,v,reinterpret_cast<const Pose*>(f+a.faces));
+    transform(actorIndex,a,v,reinterpret_cast<const Pose*>(f+a.faces));
     auto* points=scratch->view;
     for(int j=0;j<a.faces;++j,++f){
         // The Kismet event starts a one-second phase-out. Stable thresholds
         // keep the missing facets from flickering back as Jack disappears.
-        if(a.kind==5 && (j*17)%30>=a.end-cursor)continue;
+        if(!CampaignOpening::DrawFacet(cursor,a.kind,a.end,j))continue;
         const Point& x=points[f->a];const Point& y=points[f->b];const Point& z=points[f->c];
         if(x.z<nearZ && y.z<nearZ && z.z<nearZ)continue;
         Corner src[]={{x,f->u,f->v},{y,f->s,f->t},{z,f->h,f->k}};
@@ -315,7 +268,7 @@ void drawActor(const Actor& a){
 void chapter(){
     // Match the envelope of the two lines in the PC opening. An additive
     // glyph returns to the background at zero intensity, even over a grate.
-    const int light=clamp((cursor-48)*3,0,208)*clamp(236-cursor,0,60)/60;
+    const int light=CampaignOpening::Chapter(cursor);
     if(light<4)return;
     auto line=[&](const char* text,int y,int spacing,int brightness){
         int count=0;
@@ -348,45 +301,17 @@ void chapter(){
     rule(195,166,72,light/4);
     rule(63,185,194,light/6);
 }
-void subtitles(int tick){
-    for(unsigned i=0;i<captionCount;++i){
-        const Caption& c=captions[i];
-        if(tick<c.first)return;
-        if(tick>=c.end)continue;
-        if(c.text[0].y<210)rect(0,200,320,10,0,2);
-        for(const Glyph& g:c.text){
-            if(!g.x)break;
-            rect(g.x,g.y,12,14,0x808080,1,(g.cell%10)*12,128+(g.cell/10)*14,12,14);
-        }
-        seenCaptions|=1u<<i;
-        return;
-    }
-}
+#include "intro_overlay.inc"
 void render(int captionTick=-1){
     drawn=0;
     if(cursor>=0 && cursor<playbackTicks()){
-        camera=cameras+cursor;
-        lens=190-clamp(cursor-1020,0,90)/3+clamp(cursor-1320,0,180)/4;
-        const int fadeEnd=playbackTicks()<1656?playbackTicks():1656;
-        fade=clamp(cursor*6,0,256)*clamp(fadeEnd-cursor,0,12)/12;
+        frameCamera();
         for(unsigned i=0;i<count;++i){
             const auto& a=*actors[i];
-            if(cursor>=a.first)drawActor(a);
+            if(cursor>=a.first)drawActor(i);
         }
         if(drawn>maximum)maximum=drawn;
-        if(cursor>=646 && cursor<703){
-            Point p=view({206*16,745*16,223*16},128);
-            if(p.z>=nearZ){
-                project(p);
-                for(int i=0;i<22;++i){
-                    int age=(cursor+i*73)%11;
-                    int x=p.x+age*((i*43)%13-6),y=p.y+age*age/2-age*(i%6);
-                    rect(x,y,2,2,age<3?0xffedca:0xfa9925,3);
-                }
-                rect(p.x-2,p.y-3,5,7,0xd9fcff,3);
-            }
-        }
-        rect(0,0,320,30,0,2);rect(0,210,320,30,0,2);
+        letterbox();
         subtitles(captionTick<0?cursor:captionTick);
         chapter();
     }

@@ -6,7 +6,7 @@ import numpy as np
 from gears import require_game
 from prison_ue3 import Level
 from prison_lods import LODS, RoomLod, _mesh_lod, _static_surfaces, projected_lod, _size_limit
-from prison_room import Room, sample
+from prison_room import Room
 
 MAP = 'Maps/SP_Prison/SP_Prison_S02.war'
 MESHES = 'Maps/SP_Prison/SP_Prison_S02_Meshes.war'
@@ -65,51 +65,6 @@ class Passage:
             yield m, v[None], uv[None], np.broadcast_to(normal, (1,3,3))
         yield from _static_surfaces(self.props, FITTINGS, ACTORS)
 
-    def beyond(self):
-        """Bake only the view through the far opening, with no S03 dependency."""
-        import open3d as o3
-        xyz,uv,mat = [],[],[]
-        for _,m,v,t in self.polygons:
-            if m in WALLS and v[:,0].min() < -805 and v[:,0].max()>-3640:
-                xyz.append(v[None])
-                uv.append(t[None])
-                mat.append([m])
-        for _,_,v,t,m in self.props.actors():
-            x,y,z = (v.min((0,1))+v.max((0,1)))/2
-            if -3640<x<-800 and 575<y<1890 and 20<z<1100:
-                keep = np.isin(m,list(DIFFUSE))
-                xyz.append(v[keep])
-                uv.append(t[keep])
-                mat.append(m[keep])
-        points = np.concatenate(xyz)
-        coords,materials = np.concatenate(uv),np.concatenate(mat)
-        scene = o3.t.geometry.RaycastingScene()
-        scene.add_triangles(o3.core.Tensor(points.reshape(-1,3).astype('f')),
-                            o3.core.Tensor(np.arange(points.size//3,dtype=np.uint32).reshape(-1,3)))
-        y,x = np.mgrid[:128,:128]
-        # Perspective from the passage, looking along UE3 -X into the light.
-        rays = np.empty((128,128,6),'f')
-        rays[:,:,:3] = [-803,1152,254]
-        rays[:,:,3:] = np.stack((np.full_like(x,-128),64-x,73-y),axis=-1)
-        hit = scene.cast_rays(o3.core.Tensor(rays))
-        depth = hit['t_hit'].numpy()
-        valid = np.isfinite(depth)
-        ids = hit['primitive_ids'].numpy()[valid]
-        st = hit['primitive_uvs'].numpy()[valid]
-        src = coords[ids]
-        tc = src[:,0]+np.einsum('ijk,ij->ik',src[:,1:]-src[:,0:1],st)
-        tile = np.full((128,128,4),255,'B')
-        tile[:,:,:3] = [147,151,133]
-        light = np.clip(.72+hit['primitive_normals'].numpy()[valid,2]*.45,.5,1.25)
-        rgb = np.zeros((len(ids),3))
-        for m in np.unique(materials[ids]):
-            sel = materials[ids]==m
-            rgb[sel] = sample(self.texture(DIFFUSE[m]),tc[sel])
-        haze = np.clip(depth[valid]/55,.04,.56)
-        rgb = rgb*light[:,None]*(1-haze[:,None])+haze[:,None]*[136,142,126]
-        tile[valid,:3] = np.clip(rgb,0,248)
-        return tile
-
 
 class PassageBake(Room):
     diffuse = DIFFUSE
@@ -133,7 +88,7 @@ class PassageBake(Room):
                      actors=(3626,),nodes=(903,905,906,907,908,909,910),gain=1.8)
         self.project('s02in',(128,128),(-452,1024,448),(0,256,0),(0,0,-320),(114,0,0),
                      actors=(4334,),gain=1.55)
-        self.tiles['s02view'] = self.level.beyond()
+
         for name in ('s02glass','s02grid','s02roof','s02floor','s02post','s02out','s02in'):
             tile = self.tiles[name]
             h,w = tile.shape[:2]
@@ -170,12 +125,11 @@ class PassageBake(Room):
                 self.patch('s02post',(x,y+32,384),(0,-32,0),(0,0,-256),1,4,124,228)
                 self.patch('s02post',(x+32,y+32,384),(0,-32,0),(0,0,-256),1,4,124,228)
                 self.patch('s02post',(x,y if y==1248 else y+32,384),(32,0,0),(0,0,-256),1,4,142,228)
-        # Small return beyond the exit keeps the view framed while turning.
-        self.patch('s02view',(-945,954,500),(0,396,0),(0,0,-392),3,3,129,254)
-        self.patch('s02floor',(-945,1248,128),(177,0,0),(0,-192,0),3,3,118,252)
+        # The jamb spans 32 source units. The block floor begins at -800.
+        self.patch('s02floor',(-800,1248,128),(32,0,0),(0,-192,0),1,3,118,238)
         for y in (1056,1248):
-            self.patch('s02grid',(-945,y,416),(177,0,0),(0,0,-288),2,4,90,252)
-        self.patch('s02roof',(-945,1056,416),(177,0,0),(0,192,0),2,2,100,252)
+            self.patch('s02grid',(-800,y,416),(32,0,0),(0,0,-288),1,4,90,238)
+        self.patch('s02roof',(-800,1056,416),(32,0,0),(0,192,0),1,2,100,238)
 
 
 def passage_lods(root=None, details=LODS):

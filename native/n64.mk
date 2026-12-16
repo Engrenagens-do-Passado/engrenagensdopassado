@@ -1,0 +1,30 @@
+include /engine/Makefile
+
+N64_ROM_TITLE := "Engrenagens Steps"
+N64_ROM_CONTROLLER1 := n64
+N64_MKDFS_ROOT := filesystem
+PLATFORM := $(BUILD_DIR)/platform/n64
+HOST := $(BUILD_DIR)/engrenagens.o
+GAME := /game/native/n64.cpp
+ifeq ($(CAMPAIGN),1)
+N64_ROM_TITLE := "Engrenagens Campaign"
+GAME := /game/native/n64_opening.cpp
+$(HOST): CXXFLAGS += -I/out/generated -std=gnu++20
+$(HOST): generated/CampaignOpening.cpp generated/CampaignPanel.cpp
+$(BUILD_DIR)/engrenagens.dfs: filesystem/stage.bin filesystem/poses.bin filesystem/opening.wav64
+$(BUILD_DIR)/engrenagens.dfs: filesystem/epic.m1v filesystem/epic.wav64 filesystem/mgs.m1v filesystem/mgs.wav64
+$(HOST): /engine/src/platform/n64/Nintendo64Movie.hpp
+$(BUILD_DIR)/engrenagens.elf: $(PLATFORM)/Nintendo64Renderer.o
+else
+$(BUILD_DIR)/engrenagens.dfs: filesystem/steps.bin
+endif
+
+engrenagens.z64: $(BUILD_DIR)/engrenagens.dfs
+$(BUILD_DIR)/engrenagens.dfs: filesystem/gears.bin filesystem/labels.bin
+
+$(BUILD_DIR)/engrenagens.elf: $(HOST) $(PLATFORM)/Nintendo64Video.o $(PLATFORM)/Nintendo64QuadBlitGeometry.o
+$(HOST): $(GAME) /game/native/n64.mk /engine/Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) -c $(CXXFLAGS) -o $@ $(GAME)
+
+-include $(BUILD_DIR)/*.d $(PLATFORM)/*.d

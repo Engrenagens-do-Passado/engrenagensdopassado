@@ -13,10 +13,10 @@ int tour=-1;
 #ifdef ENG_HALL
 // This executable accepts one self-contained room. Keep portal logic and
 // the three unrelated camera paths out of the tour's resident code.
-constexpr unsigned seam=0;
+constexpr unsigned seam=0,hallStart=0;
 constexpr int mode=7;
 #else
-unsigned seam;
+unsigned seam,hallStart;
 int mode;
 #endif
 bool markTour;
@@ -26,7 +26,7 @@ bool touring(){return mode==1 || mode==3 || mode==4 || mode==7;}
 struct Grid {
     Point points[13*2];
     unsigned mask[13*2];
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
     Point projected[13*2];
 #endif
 };
@@ -37,16 +37,18 @@ struct Background {
 #if defined(ENG_HALL_STREAM)
     // The fixed block tour peaks at 1450 across its 600 poses.
     static constexpr unsigned capacity=1536;
-#elif defined(ENG_HALL)
+#elif defined(ENG_STEPS)
     static constexpr unsigned capacity=2000;
 #else
-    static constexpr unsigned capacity=1200;
+    // Standalone S02 shares the hall view with Steps (1337 visible faces
+    // in the doorway replay). Leave room for clipping at the jamb.
+    static constexpr unsigned capacity=1536;
 #endif
     Ps1FrameContext::ClearFragment clear;
     psyqo::OrderingTable<256> table;
     psyqo::Fragments::SimpleFragment<psyqo::Prim::TexturedTriangle> faces[capacity];
 };
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
 struct FramePair { Background slots[2]; Grid grid; };
 FramePair* packets;
 #else
@@ -54,11 +56,15 @@ Grid grid;
 Background frames[2];
 #endif
 Background* frame;
-void begin(psyqo::GPU& gpu){
-#ifdef ENG_HALL
-    auto& frames=packets->slots;
+Background& frameAt(unsigned parity){
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
+    return packets->slots[parity];
+#else
+    return frames[parity];
 #endif
-    frame=&frames[gpu.getParity()&1];
+}
+void begin(psyqo::GPU& gpu){
+    frame=&frameAt(gpu.getParity()&1);
     frame->table.clear();
     gpu.getNextClear(frame->clear.primitive,rgb(0x131413));
     check(ctx->BeginCamera(false,{}));
@@ -71,15 +77,16 @@ void load(psyqo::GPU& gpu,const uint8_t* data){
     const auto* head=reinterpret_cast<const uint32_t*>(data);
     count=head[1];
 #ifdef ENG_HALL
-    check(data[16]==mode && data[17]==seam && !data[19]);
+    check(data[16]==mode && data[17]==seam && data[19]==hallStart);
 #else
     mode=data[16];
     seam=data[17];
-    check(mode<=6);
+    hallStart=data[19];
 #endif
     markTour=touring() && data[18]!=0;
-    check(head[0]==0x41313053 && count>0 && count<=128 && mode<=7 && seam<count);
+    check(head[0]==0x41313053 && count>0 && count<=128 && mode<=8 && seam<count);
     check((seam!=0)==(mode==2 || (mode>=4 && mode<=6)));
+    check(!hallStart || (seam && hallStart>seam && hallStart<count));
     const auto* pixels=reinterpret_cast<const uint16_t*>(data+32);
     gpu.uploadToVRAM(pixels,psyqo::Rect{576,120,64,8});
 #ifdef ENG_HALL_STREAM
@@ -99,6 +106,7 @@ void load(psyqo::GPU& gpu,const uint8_t* data){
     metrics::cpuOnlyBytes=count*sizeof(Patch);
     __builtin_memcpy(cpuPatches,surfaces,metrics::cpuOnlyBytes);
     surfaces=cpuPatches;
+    if(mode==7)tour=0;
 #endif
     unsigned trianglesInRoom=0;
     for(unsigned i=0;i<count;++i){
@@ -189,7 +197,7 @@ int cut(Point* dest,const Point* src,int size,int plane){
     }
     return count;
 }
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
 // All cells in a patch share a texture page, palette and tint.
 psyqo::Color tint;
 psyqo::PrimPieces::ClutIndex palette;
@@ -202,7 +210,7 @@ void emit(const Patch& s,const Point& a,const Point& b,const Point& c){
     if(triangles>=Background::capacity){++dropped;return;}
     auto& frag=frame->faces[triangles];
     auto& p=frag.primitive;
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
     p.setColor(tint);
 #else
     auto shade=rgb(s.light*0x010101u);
@@ -212,7 +220,7 @@ void emit(const Patch& s,const Point& a,const Point& b,const Point& c){
     p.uvA={uint8_t(a.u),uint8_t(a.v)};
     p.uvB={uint8_t(b.u),uint8_t(b.v)};
     p.uvC={uint8_t(c.u),uint8_t(c.v),0};
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
     p.clutIndex=palette;p.tpage=texturePage;
 #else
     p.clutIndex=psyqo::PrimPieces::ClutIndex(36+(s.palette&3),120+(s.palette>>2));
@@ -230,7 +238,12 @@ void projectTilePoint(Point& p){
     p.u=(p.u+128)>>8;p.v=(p.v+128)>>8;
 }
 void orderTile(const Patch& s,const Point& a,const Point& b,const Point& c,const Point& d){
-    if(mode==7){
+    if(hallStart && &s>=surfaces+hallStart){
+        // The far room is always behind both door frames and Dom. Sort
+        // its foreground cover separately from the distant walls and floor.
+        int depth=(a.z+b.z+c.z+d.z)>>8;
+        layer=s.order>=246?255:unsigned(244+clamp(depth>>8,0,10));
+    }else if(mode>=7){
         int depth=(a.z+b.z+c.z+d.z)>>8;
         // Sort the hall per cell. Keep the floor and outer shell behind
         // props intersecting them, even on a steeply oblique view.
@@ -238,7 +251,7 @@ void orderTile(const Patch& s,const Point& a,const Point& b,const Point& c,const
         else layer=unsigned(clamp((depth>>4)+(s.order-223)/3,2,244));
     }
 }
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
 // Keep clipping off the common path for four fully visible corners.
 [[gnu::noinline]]
 #endif
@@ -259,7 +272,7 @@ void tile(const Patch& s,Point a,Point b,Point c,Point d,unsigned mask){
     for(int i=2;i<size;++i)emit(s,v[0],v[i-1],v[i]);
 }
 void render(){
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
     auto& grid=packets->grid;
 #endif
     int eye=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
@@ -272,7 +285,11 @@ void render(){
         hidden=(reject(world(x,0,16))&reject(world(x,288,16))&
                 reject(world(x,0,208))&reject(world(x,288,208)))!=0;
     }
-    for(unsigned i=0;i<count;++i){
+    bool hideHall=hallStart && eye<848*64 &&
+        (reject(world(896,0,16))&reject(world(896,288,16))&
+         reject(world(896,0,208))&reject(world(896,288,208)));
+    unsigned visible=hideHall?hallStart:count;
+    for(unsigned i=0;i<visible;++i){
         const Patch& s=surfaces[i];
         bool next=seam && i>=seam;
         if(hidden && inside!=next)continue;
@@ -288,9 +305,18 @@ void render(){
             if(inside && s.a.x==480 && s.b.x==480 && s.c.x==480)layer=241;
         }
         Point a=world(s.a.x,s.a.y,s.a.z),b=world(s.b.x,s.b.y,s.b.z),c=world(s.c.x,s.c.y,s.c.z);
+#if defined(ENG_STEPS) && !defined(ENG_HALL)
+        // Layer 222 is the hinged panel, with its pivot at the first column.
+        if(mode==8 && s.order==222 && motion.DoorTicks){
+            const int angle=motion.DoorAngle();
+            const int span=s.b.x-s.a.x;
+            b=world(s.a.x+((span*motion.Wave(angle+16384))>>10),s.b.y,
+                    s.a.z+((span*motion.Wave(angle))>>10));
+        }
+#endif
         Point d={b.x+c.x-a.x,b.y+c.y-a.y,b.z+c.z-a.z};
         if(reject(a)&reject(b)&reject(c)&reject(d))continue;
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
         tint=rgb(s.light*0x010101u);
         palette=psyqo::PrimPieces::ClutIndex(36+(s.palette&3),120+(s.palette>>2));
         texturePage.setPageX(9+s.page%3).setPageY(s.page<3?1:0);
@@ -308,7 +334,7 @@ void render(){
                    a.z+(((b.z-a.z)*tx+(c.z-a.z)*ty)>>12),
                    s.u*256+((s.right-s.u)*tx>>4),s.v*256+((s.bottom-s.v)*ty>>4)};
                 grid.mask[j]=reject(p);
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
                 if(!grid.mask[j]){
                     grid.projected[j]=p;
                     projectTilePoint(grid.projected[j]);
@@ -318,7 +344,7 @@ void render(){
                 int k=((y^1)&1)*13+x-1;
                 unsigned ma=grid.mask[k],mb=grid.mask[k+1],mc=grid.mask[j-1],md=grid.mask[j];
                 if(ma&mb&mc&md)continue;
-#ifdef ENG_HALL
+#if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
                 if(!(ma|mb|mc|md)){
                     auto* v=grid.projected;
                     orderTile(s,v[k],v[k+1],v[j-1],v[j]);

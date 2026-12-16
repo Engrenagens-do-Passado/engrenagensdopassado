@@ -11,7 +11,7 @@ string assets = Path.Combine(root,"assets");
 // The editor discovers modules below assets/. Materialize a local copy
 // from the same sources used by the native build and the simulation tests.
 Directory.CreateDirectory(Path.Combine(assets,"codebase"));
-foreach (string name in new[] { "Siege.cs", "RaidComponent.cs", "code.module.json" }) {
+foreach (string name in new[] { "Siege.cs", "RaidComponent.cs", "CampaignOpening.cs", "CampaignPanel.cs", "code.module.json" }) {
     string source = Path.Combine(root,"codebase",name);
     string dest = Path.Combine(assets,"codebase",name);
     if (!File.Exists(dest) || !File.ReadAllBytes(source).SequenceEqual(File.ReadAllBytes(dest)))
@@ -26,7 +26,7 @@ const string path = "scenes/Bastiao.helen";
 const string id = "b157a000000000000000000000000001";
 string projectFile = Path.Combine(root,"project.heproj");
 var project = File.Exists(projectFile) ? (await new ProjectFileReader().ReadAsync(projectFile)).Document :
-    new ProjectFileDocument { Name="Engrenagens", Version="1.0.0", Created=now, LastOpened=now, SupportedPlatforms=["ps1"] };
+    new ProjectFileDocument { Name="Engrenagens do Passado", Version="1.0.0", Created=now, LastOpened=now, SupportedPlatforms=["ps1"] };
 project.RequiredEngineVersion=version;
 project.SceneRouting = new ProjectSceneRoutingDocument { Platforms = new() {
     ["ps1"] = new() { BootSceneId = SceneIdUtility.FromPath(path) }

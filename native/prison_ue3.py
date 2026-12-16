@@ -65,9 +65,12 @@ class Level:
         self.normals = {}
         self.textures = {}
 
-    def properties(self, index):
+    def properties(self, index, *, start=None):
         kind, _, _, data = self.objects[index]
-        pos = {'StaticMeshActor':32, 'StaticMeshComponent':8}.get(kind, 4)
+        pos = {'StaticMeshActor':32, 'InterpActor':32, 'WarPointOfInterest':32,
+               'StaticMeshComponent':8}.get(kind, 4)
+        if start is not None:
+            pos = start
         result = {}
         while True:
             name = self.names[word(data,pos)]
@@ -137,17 +140,19 @@ class Level:
 
     def actors(self):
         for i,(kind,_,_,_) in self.objects.items():
-            if kind != 'StaticMeshActor':
-                continue
-            actor, _ = self.properties(i)
-            component, _ = self.properties(actor['StaticMeshComponent'])
-            mesh = component['StaticMesh']
-            xyz, uv, faces, materials = self.mesh(mesh)
-            pitch,yaw,roll = actor.get('Rotation',(0,0,0))
-            rot = Rotation.from_euler('xyz',np.array([-roll,-pitch,yaw])*np.pi/32768)
-            scale = actor.get('DrawScale',1)*np.asarray(actor.get('DrawScale3D',1))
-            world = rot.apply((xyz-actor.get('PrePivot',0))*scale)+actor['Location']
-            yield i, mesh, world[faces].astype(np.float32), uv[faces], materials
+            if kind == 'StaticMeshActor':
+                yield self.mesh_actor(i)
+
+    def mesh_actor(self,i):
+        actor, _ = self.properties(i)
+        component, _ = self.properties(actor['StaticMeshComponent'])
+        mesh = component['StaticMesh']
+        xyz, uv, faces, materials = self.mesh(mesh)
+        pitch,yaw,roll = actor.get('Rotation',(0,0,0))
+        rot = Rotation.from_euler('xyz',np.array([-roll,-pitch,yaw])*np.pi/32768)
+        scale = actor.get('DrawScale',1)*np.asarray(actor.get('DrawScale3D',1))
+        world = rot.apply((xyz-actor.get('PrePivot',0))*scale)+actor['Location']
+        return i, mesh, world[faces].astype(np.float32), uv[faces], materials
 
     def texture(self, index):
         if index not in self.textures:

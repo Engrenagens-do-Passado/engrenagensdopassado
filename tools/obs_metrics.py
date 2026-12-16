@@ -12,6 +12,8 @@ def windows(log):
     passage = room is not None and room[4]=='6'
     steps = 'ENG_STEPS start' in log
     ticks,duration = (840,82767) if steps else (900,30000) if passage else (3602,120050)
+    if steps and 'ENG_OBS ready=1 inputs=2064' in log:
+        ticks,duration=2064,123567
     total = 1643+ticks if steps else ticks
     scene = ('steps-' if steps else 'S02-' if passage else 'S01-')+'-'.join(room.groups()[:3]) if room else 'test'
     dom = re.search(r'ENG_DOM triangles=(\d+) bones=(\d+) keys=(\d+) x=(-?\d+) z=(-?\d+)', log)
@@ -51,7 +53,7 @@ def windows(log):
 if __name__=='__main__':
     root = Path(sys.argv[1])
     log = (root/'emulator.log').read_text(errors='replace')
-    if root.name not in ('obs','obs1x','cross','cross1x','steps','steps1x') or 'ENG_DEV8 ram_banks=4 bank_mib=2' not in log:
+    if root.name not in ('obs','obs1x','cross','cross1x','steps','steps1x','door','door1x') or 'ENG_DEV8 ram_banks=4 bank_mib=2' not in log:
         raise ValueError('Expected a PS1 replay with 8 MiB of RAM')
     clocks = set(re.findall(r'CPU clock speed is set to (\d+)%', log))
     stock = root.name.endswith('1x')
@@ -62,8 +64,8 @@ if __name__=='__main__':
         title = 'replay' if hud=='1' else 'clean'
         if root.name=='obs1x':
             title='cpu100' if hud=='1' else 'cpu100-clean'
-        if root.name.startswith(('cross','steps')):
-            stem='steps' if root.name.startswith('steps') else 'passage'
+        if root.name.startswith(('cross','steps','door')):
+            stem='door' if root.name.startswith('door') else 'steps' if root.name.startswith('steps') else 'passage'
             title=stem+str(data['cpu'])+('-clean' if hud=='0' else '')
         digest = sha256((root/(title+'.mp4')).read_bytes()).hexdigest()[:12]
         filename = 'metrics-'+digest+'.json'

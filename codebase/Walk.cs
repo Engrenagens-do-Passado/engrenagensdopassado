@@ -7,13 +7,72 @@ namespace Engrenagens {
     public sealed class Walk {
         public const int LimitX=480*64, LimitZ=560*64, Stride=192, Fade=6;
         public int X, Z, CameraX, CameraZ, Phase, Idle, Speed, Weight;
-        public bool Passage, RecordedPassage;
+        public bool Passage, RecordedPassage, Block;
         public int Forward, Back, Left, Right, Index, SumX, SumZ, Moving;
         public int JogWeight, RoadieTicks, RoadieWeight, AimTicks, AimWeight, HudTicks;
         public int Rounds, Gauge, Refill, FireDelay, Flash, RaiseWeight, ActionTicks;
         public bool Shot;
         // 65536 units per revolution. Positive yaw turns right, pitch looks up.
         public int Yaw, Pitch, Facing, ViewSin, ViewCos;
+        // Coordinates of the south door and its approach in SP_Prison_S02.
+        // WarPointOfInterest 9142 is (-1254,2339,304) in the PC level.
+        public const int DoorX=1382, DoorZ=1299;
+        public int HallTicks, LookTicks, LookWeight, DoorTicks;
+        public bool Objectives, DoorTask, NearDoor, LookDoor, Interacting;
+        public bool EventActive;
+        public int TargetX, TargetY, TargetZ;
+        // The level updates this point on its own clock, even with R3 released.
+        public void TrackEvent(int x,int y,int z) {
+            TargetX=x; TargetY=y; TargetZ=z;
+            EventActive=true;
+        }
+        public static int LookBlend(int ticks) {
+            int t=Clamp(ticks,0,12)*256/12;
+            return t*t*(768-2*t)>>16;
+        }
+        // The automatic look affects the lens only. Do not feed the temporary
+        // heading back into the movement axes or change the user's orbit.
+        public int InterestYaw(int yaw) {
+            if(LookTicks==0)return yaw;
+            int dx=(LookDoor?DoorX:TargetX)-X/64, dz=(LookDoor?DoorZ:TargetZ)-Z/64;
+            int arc=((Bearing(dx,dz)-yaw+32768)&65535)-32768;
+            return (yaw+((arc*LookWeight)>>8))&65535;
+        }
+        public int InterestTilt(int tilt) {
+            if(LookTicks==0)return tilt;
+            int dx=(LookDoor?DoorX:TargetX)-X/64, dz=(LookDoor?DoorZ:TargetZ)-Z/64;
+            // Radius saturates at 255. Keep near points precise and the
+            // distant flyby in range without squaring large coordinates.
+            int shift=0;
+            while(Abs(dx)+Abs(dz)>255){dx>>=1; dz>>=1; ++shift;}
+            int horizontal=Radius(dx,dz)<<shift;
+            int target=-Clamp(Bearing(LookDoor?35:TargetY-168,horizontal),-4096,13650);
+            return tilt+(((target-tilt)*LookWeight)>>8);
+        }
+        public int DoorAngle() {
+            // 12 ticks with the latch engaged, then ease through a quarter turn.
+            return LookBlend(DoorTicks-12)*64;
+        }
+        void Interest(bool inspect,bool objectives,bool interact) {
+            bool entered=Block && X>=1090*64;
+            if(entered || HallTicks>0)HallTicks=Clamp(HallTicks+1,0,3600);
+            bool pressed=interact && !Interacting;
+            Interacting=interact;
+            Objectives=objectives && Passage;
+            NearDoor=Block && Abs(X/64-DoorX)<=116 && Z>=1120*64;
+            // The call ends about 31 s after the camera crosses the jamb.
+            // Walking straight to the door should not require waiting for it.
+            if(HallTicks>=930 || NearDoor)DoorTask=true;
+            if(DoorTicks>0)DoorTicks=Clamp(DoorTicks+1,0,90);
+            else if(NearDoor && pressed)DoorTicks=1;
+            bool available=LookTicks>0 ? (LookDoor?DoorTask:EventActive && !DoorTask) : DoorTask || EventActive;
+            bool focus=available && HallTicks>0 && inspect && !Shot && AimTicks==0 && DoorTicks==0;
+            if(LookTicks==0 && focus)LookDoor=DoorTask;
+            LookTicks=Clamp(LookTicks+(focus?1:-1),0,12);
+            // Quick initial turn with a softer arrival, including a partial release.
+            if(LookTicks==0 || LookTicks==12)LookWeight=LookTicks==0?0:256;
+            else LookWeight=(LookWeight*4+(focus?260:0))/5;
+        }
 #if __cplusplus
         int HistoryX[Fade], HistoryZ[Fade];
         static int Radius(int x,int y) { return Siege::Radius(x,y); }
@@ -39,8 +98,20 @@ namespace Engrenagens {
             if(z<0)angle=32768-angle;
             return x<0?-angle:angle;
         }
+        void Barrier(int oldX,int oldZ,int left,int right,int nearZ,int farZ) {
+            int a=(left-42)*64,b=(right+42)*64,c=(nearZ-42)*64,d=(farZ+42)*64;
+            if(X<=a || X>=b || Z<=c || Z>=d)return;
+            if(oldX<=a)X=a;
+            else if(oldX>=b)X=b;
+            else if(oldZ<=c)Z=c;
+            else Z=d;
+        }
         public void Begin() {
-            Passage=RecordedPassage=false;
+            Passage=RecordedPassage=Block=false;
+            HallTicks=LookTicks=LookWeight=DoorTicks=0;
+            Objectives=DoorTask=NearDoor=LookDoor=Interacting=false;
+            EventActive=false;
+            TargetX=TargetY=TargetZ=0;
             Yaw=Pitch=Facing=ViewSin=0;
             ViewCos=1024;
             X=CameraX=0;
@@ -53,7 +124,8 @@ namespace Engrenagens {
             Idle=Speed=Weight=Index=SumX=SumZ=Forward=Back=Left=Right=Moving=0;
             for(int i=0;i<Fade;i++) HistoryX[i]=HistoryZ[i]=0;
         }
-        public void Tick(int lx,int ly,int rx,int ry,bool cross=false,bool walkOnly=false,bool aim=false,bool fire=false) {
+        public void Tick(int lx,int ly,int rx,int ry,bool cross=false,bool walkOnly=false,bool aim=false,bool fire=false,
+                         bool inspect=false,bool objectives=false,bool interact=false) {
             // All effects are driven by simulation ticks, independent of render FPS.
             if(Refill>0 && --Refill==0)Gauge=Clamp(Rounds,0,66);
             if(Flash>0)Flash--;
@@ -71,6 +143,8 @@ namespace Engrenagens {
             AimWeight=AimTicks*256/Fade;
             RaiseWeight=Shot?256:Clamp(RaiseWeight+(raised?43:-43),0,256);
             HudTicks=(raised || fire || Refill>0)?45:Clamp(HudTicks-1,0,45);
+            Interest(inspect,objectives,interact);
+            if(LookTicks>0)rx=ry=0;
             int look=Radius(rx,ry);
             Yaw=(Yaw+10*Axis(rx,look,14))&65535;
             Pitch=Clamp(Pitch+5*Axis(ry,look,14),-5300,2900);
@@ -87,9 +161,13 @@ namespace Engrenagens {
             Index=(Index+1)%Fade;
             int x=SumX/Fade, z=SumZ/Fade;
             int wx=x*ViewCos+z*ViewSin, wz=z*ViewCos-x*ViewSin;
-            int right=Passage?844*64:LimitX;
+            int right=Block?4660*64:Passage?844*64:LimitX;
+            int lowZ=Block && X>=985*64?-640*64:-LimitZ;
+            // Keep the old bounds outside the aisle that leads to the door.
+            bool aisle=Block && X>=1090*64 && X<=1570*64;
+            int highZ=aisle?1245*64:Block && X>=985*64?855*64:LimitZ;
             bool wallX=(X>=right && wx>0)||(X<=-LimitX && wx<0);
-            bool wallZ=(Z>=LimitZ && wz>0)||(Z<=-LimitZ && wz<0);
+            bool wallZ=(Z>=highZ && wz>0)||(Z<=lowZ && wz<0);
             if(wallX)wx=0;
             if(wallZ)wz=0;
             if(wallX || wallZ){
@@ -106,12 +184,12 @@ namespace Engrenagens {
             RoadieTicks=Speed==0?0:Clamp(RoadieTicks+((cross && !raised && radius>18)?1:-1),0,Fade);
             RoadieWeight=RoadieTicks*256/Fade;
             int stride=Stride*(256+JogWeight+((512-JogWeight)*RoadieWeight>>8))>>8;
-            int before=X;
+            int before=X, previousZ=Z;
             // The second recording traverses the cell along Z and the hall
             // along X. Calibrate travel per axis only for that recorded take.
             int stepX=wx*stride/(127*1024), stepZ=wz*stride/(127*1024);
             X=Clamp(X+(RecordedPassage?stepX*165/100:stepX),-LimitX,right);
-            Z=Clamp(Z+(RecordedPassage?stepZ*139/100:stepZ),-LimitZ,LimitZ);
+            Z=Clamp(Z+(RecordedPassage?stepZ*139/100:stepZ),lowZ,highZ);
             if(Passage) {
                 // The jambs run between X=480 and 512 in the shared frame.
                 // Stop on the side we came from when approaching the solid wall.
@@ -120,7 +198,17 @@ namespace Engrenagens {
                     else if(before>=562*64) X=562*64;
                     else Z=Clamp(Z,58*64,166*64);
                 }
-                if(X>=562*64) Z=Clamp(Z,36*64,188*64);
+                if(Block && X>=562*64){
+                    if(before>=985*64 && X<985*64 && (Z<56*64 || Z>168*64))X=985*64;
+                    if(X<985*64)Z=Clamp(Z,56*64,168*64);
+                    if(before>=748*64 && X<748*64)X=748*64;
+                    if(Z>855*64)X=Clamp(X,1090*64,1570*64);
+                    Barrier(before,previousZ,1380,1627,156,438);
+                    Barrier(before,previousZ,1718,1954,-51,192);
+                    Barrier(before,previousZ,2149,2379,121,429);
+                    Barrier(before,previousZ,2690,3070,-648,431);
+                    Barrier(before,previousZ,2460,2930,630,864);
+                }else if(X>=562*64) Z=Clamp(Z,36*64,188*64);
             }
             // Walk and upright run can strafe. Roadie turns into the movement.
             if(Speed>0 || raised){
