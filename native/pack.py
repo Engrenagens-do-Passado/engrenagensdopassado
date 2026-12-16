@@ -91,8 +91,10 @@ files=['atlas.bin','audio.bin']
 if '--menu' in sys.argv:
     if '--dev8' not in sys.argv or '--preview' in sys.argv:
         raise SystemExit('Use --menu with --dev8 only')
-    from menu_assets import build
-    files.extend(build(root))
+    # Reserve space but never link the user's menu art into the on-disk binary.
+    from gears import MENU_BYTES, SLOT
+    (root/'menu.bin').write_bytes(SLOT + bytes(MENU_BYTES))
+    files.append('menu.bin')
 if '--preview' in sys.argv:
     if '--dev8' not in sys.argv:
         raise SystemExit('Preview requires --dev8')

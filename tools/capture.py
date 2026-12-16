@@ -6,6 +6,7 @@ dev8="--dev8" in sys.argv
 menu="--menu" in sys.argv
 game="dev8" if dev8 else "bastiao"
 from pathlib import Path
+from tempfile import TemporaryDirectory
 base=Path.cwd()
 home=Path.home()
 emu=home/'dev/helworks/emus'
@@ -107,8 +108,20 @@ def key(name,state):
     x.XFlush(display)
 def snap(name):
     sp.run(['ffmpeg','-loglevel','error','-y','-f','x11grab','-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],'-frames:v','1',name+'.png'],check=True)
-with open('emulator.log','w') as log:
-    proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(base/(game+'.exe'))],env=env,stdout=log,stderr=log)
+with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
+    exe=base/(game+'.exe')
+    if menu:
+        # The persistent PS-X EXE carries only a zeroed slot. The host sends
+        # local art on stdin, and the assembled image lives only in tmpfs.
+        size=2*(2*320*240 + 2*256*256 + 128*240)
+        layers=sys.stdin.buffer.read(size+1)
+        blank=b'ENG:GEARS:EMPTY!'+bytes(size)
+        code=exe.read_bytes()
+        if len(layers)!=size or code.count(blank)!=1:
+            raise RuntimeError('Missing local game layers or outdated menu template')
+        exe=Path(session)/(game+'.exe')
+        exe.write_bytes(code.replace(blank,b'GOW1'+bytes(12)+layers,1))
+    proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
             for _ in range(100):
@@ -116,6 +129,7 @@ with open('emulator.log','w') as log:
                 if proc.poll() is not None or 'ENG_DEV8 ram_banks=0' in runtime:
                     raise RuntimeError('PS1 exited or expanded memory is mirrored')
                 if ('ENG_DEV8 ram_banks=4 bank_mib=2' in runtime and '8MB RAM is enabled' in runtime
+                        and (not menu or 'ENG_MENU ready=1' in runtime)
                         and 'CPU clock speed is set to 400% (4 / 1)' in runtime):
                     break
                 time.sleep(.2)

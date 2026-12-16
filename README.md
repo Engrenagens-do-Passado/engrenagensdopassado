@@ -10,7 +10,9 @@ Instale as dependências com `python -m pip install -r requirements.txt`. O loca
 2. Execute `.\ps1.ps1 -Menu` no ambiente de desenvolvimento com Helengine, helengine-ps1 e Docker.
 3. Execute `.\capture.ps1 -Menu` para validar o Gears novamente e testar no host Linux configurado.
 
-Os arquivos C# usados pelo build e pelos testes ficam em `codebase/`. O autor de cenas recria a cópia do editor em `assets/codebase/`. Faça as edições nos fontes. A validação da instalação acontece no computador de desenvolvimento. O PS-X EXE local inclui as texturas convertidas e deve ficar no ambiente de teste.
+Os arquivos C# usados pelo build e pelos testes ficam em `codebase/`. O autor de cenas recria a cópia do editor em `assets/codebase/`. Faça as edições nos fontes.
+
+O PS-X EXE do menu em disco tem uma área vazia reservada para os dados do jogo. Se aberto sozinho, ele para na mensagem `GEARS PC REQUIRED`. A cada execução, `capture.ps1 -Menu` valida a instalação, prepara as texturas em memória e as envia pelo SSH ao processo de teste. O Linux monta o executável da sessão em uma pasta temporária de `/dev/shm` e a remove ao sair. As capturas e os logs ficam na pasta do build.
 
 O perfil padrão roda no DuckStation com CPU em **400% (135,48 MHz)** e **8 MiB de RAM**. Esta cena técnica usa um manequim e obstáculos estáticos para avaliar movimento, câmera e cobertura com dois analógicos. A simulação avança a 30 Hz e o jogo desenha a 320 × 240. A versão de 2 MiB continua disponível separadamente.
 

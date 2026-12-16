@@ -34,7 +34,19 @@ if(!$Retail){
         $files='menu.mp4','title.png','main.png','campaign.png','newgame.png','casual.png','hardcore.png','insane.png','loading.png','options.png','controls.png','play.png','return.png'
     }
 }
-ssh -o BatchMode=yes $server "cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 capture.py $flag"
+$run="cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 capture.py $flag"
+if($Menu){
+    $previousPyPath=$env:PYTHONPATH
+    try {
+        $deps='C:\dev\helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps'
+        if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previousPyPath"}
+        python -B "$PSScriptRoot/native/launch.py" $server $run
+    } finally {
+        $env:PYTHONPATH=$previousPyPath
+    }
+}else{
+    ssh -o BatchMode=yes $server $run
+}
 $runCode=$LASTEXITCODE
 scp -q "${server}:$remote/emulator.log" "$b\emulator.log"
 if($LASTEXITCODE -or $runCode){throw 'DuckStation'}

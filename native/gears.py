@@ -5,6 +5,9 @@ import os
 from pathlib import Path
 import struct
 
+SLOT = b'ENG:GEARS:EMPTY!'
+MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
+
 
 PACKAGES = {
     'GOWMenus_FrontEnd': '431034edb4459f8a3d812488c1f043a551ad816612eed54c33fc81a153ac8dd0',

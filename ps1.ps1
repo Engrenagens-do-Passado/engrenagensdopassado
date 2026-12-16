@@ -8,9 +8,6 @@ if($Preview){
 }
 $p='C:\dev\helworks\helengine-ps1'
 $b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
-if($Menu -and (Test-Path -LiteralPath "$b\ue3-audit\deps\lzokay")){
-    $localDeps="$b\ue3-audit\deps"
-}
 $n=if($Retail){"$b\native"}elseif($Menu){"$b\menu"}elseif($Preview){"$b\preview"}else{"$b\dev8"}
 Set-Location -LiteralPath $p
 New-Item -ItemType Directory -Force -Path $n,"$n\out" | Out-Null
@@ -24,13 +21,7 @@ $packArgs = @($n,$p)
 if(!$Retail){$packArgs += '--dev8'}
 if($Menu){$packArgs += '--menu'}
 if($Preview){$packArgs += @('--preview',$Preview)}
-$previousPyPath=$env:PYTHONPATH
-try {
-    if($localDeps){$env:PYTHONPATH="$localDeps;$previousPyPath"}
-    python -B "$g\native\pack.py" @packArgs
-} finally {
-    $env:PYTHONPATH=$previousPyPath
-}
+python -B "$g\native\pack.py" @packArgs
 if($LASTEXITCODE){throw 'assets'}
 $opts=@('run','--rm','--network','none','--mount',"type=bind,source=$n,target=/work",'--mount',"type=bind,source=$g,target=/work/game,readonly",'--workdir','/work')
 foreach($part in 'Makefile','src','scripts','linker','third_party'){

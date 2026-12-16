@@ -169,14 +169,8 @@ def encode(image, transparent, blend=False):
     return out
 
 
-def build(root):
-    names = []
-    for name,image in [('title',backdrop(True)),('front',backdrop(False)),('ui',sprites()),
-                       ('cards',difficulty()),('fx',effects())]:
-        image.save(root/(name+'-vram.png'))
-        filename = name+'.bin'
-        blend = name in ('cards','fx')
-        # STP only enables blending on primitives explicitly marked semi-transparent.
-        (root/filename).write_bytes(encode(image,name=='ui' or blend,blend or name=='ui'))
-        names.append(filename)
-    return names
+def runtime_layers():
+    # Same order as menu::load. STP takes effect on semi-transparent primitives only.
+    return b''.join(encode(image,blend,blend) for image,blend in (
+        (backdrop(True),False), (backdrop(False),False), (sprites(),True),
+        (difficulty(),True), (effects(),True)))
