@@ -153,17 +153,53 @@ A [gravação integral do PC](http://192.168.15.12:8794/#footage/obs/20261216-14
 
 O lançador verifica o Gears instalado e confere o SHA-256 dos pacotes de áudio em `references/entrada/CookedPC`. O FFmpeg local decodifica os SoundNodeWaves em memória. O banco ADPCM e as legendas passam juntos para o PS1. A gravação de 16/12/2026 às 11h50m49s fornece os tempos das falas e serve para conferir o resultado. O lançador não lê a trilha do vídeo.
 
-A voz 23 da SPU usa `Ps1HvidAudio` para tocar o ambiente e os efeitos da abertura a 22.050 Hz. As vozes 11 a 16 reproduzem o ambiente contínuo da cela, os diálogos, a entrada no corredor e os contatos dos pés. O jogo dispara cada fala da abertura na apresentação do quadro com a legenda. Os passos acompanham a fase da animação. A pergunta e as respostas de Dom e Marcus acompanham a escolha do jogador.
+A voz 23 da SPU usa a fila de 32 KiB de `Ps1HvidAudio` da Helengine a 22.050 Hz. Ela toca `Music_Menu` de `SP_Prison_Cine_Start.war` na abertura, na saída da cela e durante a escolha do caminho. O lançador mistura a música com os efeitos da prisão, incluindo os gritos de Wretch, os insetos, o vento e o ventilador. As vozes 11 a 16 reproduzem o ambiente contínuo da cela, os diálogos, a entrada no corredor e os contatos dos pés. O jogo dispara cada fala da abertura na apresentação do quadro com a legenda. Os passos acompanham a fase da animação. A pergunta e as respostas de Dom e Marcus acompanham a escolha do jogador.
+
+No PC a música começa aos 29 ms e continua durante os 133 quadros de carregamento retirados da referência de 60 Hz. A versão PS1 une os dois trechos da música e dos sons de ambiente com uma transição de 240 ms centrada no tick 1643. A fila segue tocando enquanto o jogador assume o controle. A música diminui nos últimos 380 ms do trecho preparado e termina aos 82,59 s. O ambiente e os passos continuam disponíveis. Não foi identificada uma troca para `Music_ActionStealth` nesses 82,77 s.
 
 Na rota Combate, duas gravações do Marcus têm a mesma legenda inglesa. A fala usada no PC aos 73,532 s é `MARCUS_E3_07A`, exportação 162 de `SP_Prison_Cine_Start_LOC_int.war`. O pacote marca a exportação 193 como provisória. O conversor rejeita amostras com a indicação `placeholder` nos metadados e aceita a chave antiga `Marcus_PrisonV2_02LetsTakeThePrisonBlocks` apenas para ler a tradução. O verificador compara as 11 falas da abertura e as três da rota com a gravação do PC.
 
-No tick 1643, a abertura devolve 3 MiB da cena e 1,25 MiB do áudio à mesma área reutilizável. A fila de 32 KiB na SPU toca o fim da cena sobre a entrada no jogo. O pico reservado na SPU é 475.280 dos 524.288 bytes, incluindo 8 KiB iniciais, 40 KiB da engine, 393.360 bytes do banco e a fila. Ao terminar a fila, ficam 374.080 bytes reservados. Os eventos `ENG_AUDIO` no log registram as falas, o tamanho da fila, as interrupções por falta de dados e os passos.
+Recompile com `./ps1.ps1 -Steps` após a alteração do espaço de áudio para 1.600 KiB. O pacote para DuckStation ocupa 1.629.400 bytes. Assim que termina a transferência inicial para a SPU, 393.464 bytes da RAM principal já ficam disponíveis. A área cresce conforme o jogo transfere as respostas e enfileira a música. No tick 1643 o jogo libera os 3 MiB da cena. No take rápido a 800%, ainda faltava enviar 320.320 bytes de música e efeitos. Quando o último bloco entra na fila, o jogo reúne as duas áreas de RAM.
 
-O atalho interno `ToggleMediaCapture` grava o vídeo e a saída da SPU no mesmo MP4. Funciona inclusive com o backend de reprodução `Null` no modo rápido. Para gravar em tempo real, use `-Fast:$false`. A captura fica isolada da saída de som do desktop. O recorte usa os mesmos marcadores nas duas trilhas e reamostra o AAC a 44.100 Hz. O replay tem 4.966 quadros a 60 Hz.
+O jogo consulta o sinal de fim de reprodução `ENDX` da SPU a cada tick. Cada fala libera sua faixa de memória depois do último bloco ADPCM. As respostas de Dom e Marcus ocupam faixas já liberadas da abertura. A escolha de caminho descarta imediatamente as duas respostas do outro percurso. Os eventos `ENG_AUDIO free` registram o número da fala, o tamanho, o tick e o uso restante. Os números de 0 a 10 identificam a abertura, de 11 a 15 a conversa e 16 o efeito de entrada.
+
+O pico de uso da SPU é 475.280 dos 524.288 bytes. Após a última resposta ficam 146.112 bytes, incluindo a fila de música. Ao terminar a fila restam 113.344 bytes, dos quais 49.152 são reservados pela plataforma e pela engine e 64.192 mantêm o ambiente e os passos. As faixas livres podem ser sobrescritas pela próxima transferência.
+
+O atalho interno `ToggleMediaCapture` grava o vídeo e a saída da SPU no mesmo MP4. Funciona inclusive com o backend de reprodução `Null` no modo rápido. Para gravar em tempo real, use `-Fast:$false`. A captura fica isolada da saída de som do desktop. O recorte usa os mesmos marcadores nas duas trilhas, limita o fim à duração prevista pelo clock NTSC para excluir a espera da GPU e reamostra o áudio a 44.100 Hz. O MP4 tem AAC estéreo com ajuste de −2 dB e 4.966 quadros a 60 Hz.
 
 Com as dependências Python do projeto, FFmpeg e ffprobe disponíveis, execute `python -B tests/test_steps_audio.py` para conferir o banco e `python -B tools/check_steps_audio.py caminho-do-take.mp4` para medir o MP4 final do replay. O verificador compara as ondas sonoras com os pacotes, localiza as legendas nos quadros e informa desvios, duração, volume integrado e pico real. Ele procura silêncios de pelo menos 50 ms abaixo de −55 dBFS.
 
-#### Medições de 16/12/2026
+Para conferir as liberações da rota Combate, use `python -B tools/check_steps_audio.py caminho-do-take.mp4 --log emulator.log` com o log do mesmo replay. A conferência compara as durações e os tamanhos com o banco ADPCM e detecta liberações ausentes, repetidas ou antecipadas.
+
+#### Música e efeitos em 16/12/2026
+
+Os quatro replays de Combate usam DuckStation isolado com 8 MiB. A tabela mostra o maior desvio absoluto da música em relação à gravação do PC e das vozes em relação às legendas do próprio take. O verificador procura `Music_Menu` em sete janelas de dois segundos entre 16 e 82 s. Um desvio acima de 50 ms reprova a música.
+
+| CPU | Captura | Arquivos | Música | Voz na abertura | Voz na conversa | Pico real | Primeiro passo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 800% | Rápida | [Take](http://192.168.15.12:8794/footage/obs/20261216-163659Z-obs-steps800-music-32224528-c6e732d20c92.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-162735Z-obs-test-5bb1e75e1f62.mp4) | 7 ms | 23 ms | 14 ms | −2,5 dBTP | 56,978 s |
+| 100% | Rápida | [Take](http://192.168.15.12:8794/footage/obs/20261216-163706Z-obs-steps100-music-2ea9509b-3fc334bc7c5c.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-162831Z-obs-test-c94b5fb7e963.mp4) | 11 ms | 11 ms | 61 ms | −2,6 dBTP | 57,084 s |
+| 800% | Tempo real | [Take](http://192.168.15.12:8794/footage/obs/20261216-163716Z-obs-steps800-music-clean-58c8dbab-f7e831d6be3b.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-163200Z-obs-test-760f6bfdb8eb.mp4) | 6 ms | 22 ms | 29 ms | −2,5 dBTP | 56,977 s |
+| 100% | Tempo real | [Take](http://192.168.15.12:8794/footage/obs/20261216-163913Z-obs-steps100-clean-e23e03632edd.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-163905Z-obs-test-0fc67687a502.mp4) | 8 ms | 38 ms | 75 ms | −2,9 dBTP | 57,081 s |
+
+Todos têm 82,767 s de vídeo, 82,766 s de áudio e −17,5 LUFS. A reprodução rápida preservou o áudio. Não houve saturação, silêncio de 50 ms ou esvaziamento prematuro da fila. Na troca para o controle, o menor nível RMS em janelas de 20 ms foi −31,5 dBFS. A porta da cela foi detectada entre 23,403 e 23,407 s. Em relação ao PC, o maior desvio das falas foi de 97 ms na abertura e 184 ms na conversa.
+
+Os logs registraram 21 contatos dos pés, 14 falas concluídas, duas respostas descartadas e 1.826.608 amostras na fila de áudio. O pico de RAM foi de 6.241 KiB. Durante o controle, o máximo variou de 2.395 a 2.397 KiB. A revisão do clock a 100% reduziu o maior desvio das vozes da abertura em tempo real de 173 para 92 ms em relação ao PC. No bruto rápido a 100%, incluir os nove quadros de espera do marcador final adiantava a música em 134 ms perto do fim. Com o recorte corrigido, o desvio foi de 11 ms.
+
+#### Liberação por fala em 16/12/2026 antes da música contínua
+
+O verificador localizou o início e a última parte audível das 14 falas nos quatro replays de 8 MiB com o ajuste de clock. Cada log registrou 14 falas concluídas, duas respostas descartadas, um efeito de entrada concluído e zero interrupções da fila. O uso final da SPU foi de 113.344 bytes em todos. Os tempos da tabela mostram o desvio máximo absoluto entre o início da voz e a legenda.
+
+| CPU | Captura | Arquivos | Abertura | Conversa |
+| --- | --- | --- | --- | --- |
+| 800% | Rápida | [Take](http://192.168.15.12:8794/footage/obs/20261216-160617Z-obs-steps800-26c668667086.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-160607Z-obs-test-3b76bc5be71c.mp4) | 22 ms | 30 ms |
+| 100% | Rápida | [Take](http://192.168.15.12:8794/footage/obs/20261216-160553Z-obs-steps100-920257e6e128.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-160544Z-obs-test-44b992ca86f2.mp4) | 21 ms | 77 ms |
+| 800% | Tempo real | [Take](http://192.168.15.12:8794/footage/obs/20261216-161149Z-obs-steps800-clean-820059314db3.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-161138Z-obs-test-10c1d44f7dab.mp4) | 22 ms | 31 ms |
+| 100% | Tempo real | [Take](http://192.168.15.12:8794/footage/obs/20261216-161124Z-obs-steps100-clean-6ab4f067bff2.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-161116Z-obs-test-687d30724069.mp4) | 34 ms | 91 ms |
+
+A última resposta do Dom no take em tempo real a 100% começou 91 ms depois da legenda. Essa medida excede o limite de 85 ms do verificador. A liberação ocorreu no fim da fala. Nos takes em tempo real, a RAM principal teve pico de 5.919 KiB e chegou a 2.083 KiB durante o controle a 800% e 2.081 KiB a 100%. Esta versão já carrega também a próxima sala.
+
+#### Medições de 16/12/2026 antes da liberação por fala
 
 Os quatro replays usaram o mesmo executável em 8 MiB no DuckStation isolado. A velocidade indica a razão entre a duração do bruto e o tempo de gravação. Os dois takes em tempo real ocultam o painel da engine. Os desvios são os maiores valores absolutos entre o início de cada uma das 11 vozes da abertura e o primeiro quadro da legenda ou o início da fala na [referência de PC](http://192.168.15.12:8794/footage/obs/20261216-145049Z-obs-steps-pc-a27acf4a39fa.mp4).
 

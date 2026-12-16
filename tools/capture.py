@@ -655,6 +655,12 @@ if marcus:
             first,last=pulses[2*i][1],pulses[2*i+1][0]
             if abs(last-first-target_frames)>(max(15,target_frames//80) if fast else 180):
                 raise RuntimeError('Unexpected PS1 duration')
+            if steps:
+                # The end marker waits for the GPU, while the SPU runs continuously.
+                # Drop late marker latency instead of speeding up the entire take.
+                # This is the same NTSC conversion as the 22,050 Hz music stream.
+                nominal=round(target_frames*657/655)
+                last=min(last,first+nominal)
             # Count from frame zero on the same 60 Hz grid as the detector.
             # Seeking first can round across the final marker at 59.817 Hz.
             filters=(f'fps=60,trim=start_frame={first}:end_frame={last},setpts=(PTS-STARTPTS)*{target_frames}/{last-first},'
@@ -667,7 +673,7 @@ if marcus:
                 rate=round(44100*(last-first)/target_frames)
                 audio=(f'aresample=44100,atrim=start_sample={735*first}:end_sample={735*last},'
                        f'asetpts=PTS-STARTPTS,asetrate={rate},aresample=44100,atrim=end_sample={samples},'
-                       f'afade=t=in:ns=220,afade=t=out:ss={samples-1323}:ns=1323')
+                       f'volume=-2dB,afade=t=in:ns=220,afade=t=out:ss={samples-1323}:ns=1323')
                 output=['-map','0:v:0','-map','0:a:0','-af',audio,'-c:a','aac','-b:a','192k']
                 filters+=f',trim=end_frame={target_frames}'
             sp.run(['ffmpeg','-v','error','-y','-i','test.mp4',*output,'-vf',stamp(filters),

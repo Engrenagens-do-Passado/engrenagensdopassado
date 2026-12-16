@@ -1,7 +1,7 @@
-// The GPU scene and its voices have the same lifetime. The game keeps the
-// room loop, the entry cue and the foot contacts in sound RAM across the cut.
+// Room tone and foot contacts stay resident. Each one-shot owns its SPU
+// range until that channel consumes the final non-looping ADPCM block.
 namespace stepsAudio {
-constexpr unsigned bytes=1280*1024, base=0xc000, limit=0x70000, ring=32768;
+constexpr unsigned bytes=1600*1024, base=0xc000, limit=0x70000, ring=32768;
 struct Bank {
     uint32_t magic,size,choice,stream;
     uint32_t offset[17]; // room, four contacts, entry, eleven lines
@@ -17,6 +17,43 @@ bool draining=false;
 unsigned presented[2]{},startField=0,lastField=0,previousFields=0;
 unsigned footCount[2]{},playedFeet=0;
 int displayTick=-1;
+constexpr unsigned introCount=movie::captionCount, question=introCount, entry=question+5;
+constexpr unsigned chunk=1024;
+unsigned resident[entry+1]{},spuLive=base;
+struct Voice { unsigned id,field; bool active; };
+Voice voices[3]{}; // channels 12, 13 and the entry effect on 14
+bool selected=false;
+movie::ScenePool staging{};
+
+void release(unsigned id,bool skipped=false){
+    const unsigned size=resident[id];
+    check(size && spuLive>=base+bank.offset[5]+size);
+    resident[id]=0;
+    spuLive-=size;
+    ramsyscall_printf("ENG_AUDIO free=%u bytes=%u skipped=%u tick=%d spu_live=%u\n",
+                      id,size,unsigned(skipped),draining||!source?handoffTick+elapsed:movie::cursor,spuLive);
+}
+
+void collect(){
+    // ENDX is latched until the next key-on. Never read the previous clip's
+    // bit during the field that starts its replacement, even on catch-up ticks.
+    const unsigned ended=*reinterpret_cast<volatile uint16_t*>(0x1f801d9c);
+    const unsigned field=movie::device->getFrameCount();
+    for(unsigned i=0;i<3;++i){
+        auto& v=voices[i];
+        if(v.active && field!=v.field && (ended&(1u<<(12+i)))){
+            v.active=false;
+            release(v.id);
+        }
+    }
+}
+
+void reclaimRam(){
+    // The initial DMA is synchronous. Its RAM source can be used immediately,
+    // followed by each copied reply and the parts already queued to HVID.
+    staging.capacity=sizeof(Bank)+bank.size+loaded+(loaded==bank.choice?queued:0);
+    metrics::reusableBytes=movie::pool.capacity-movie::pool.used+staging.capacity-staging.used;
+}
 
 void fill(){
     // The encoder resets prediction every 256 bytes for independent Queue calls.
@@ -38,16 +75,21 @@ void load(const uint8_t* data){
     for(unsigned i=0;i<17;++i)
         check(!(bank.offset[i]&15) && bank.offset[i]<bank.size &&
               (!i || bank.offset[i]>bank.offset[i-1]));
-    check(bank.route[0]==bank.offset[6] && bank.route[1]<=bank.offset[12] &&
-          bank.choice<=bank.offset[14]-bank.offset[6]);
+    check(bank.route[0]==bank.offset[6] && bank.choice<=bank.size-bank.offset[6]);
     for(unsigned i=1;i<5;++i)
         check(!(bank.route[i]&15) && bank.route[i]>bank.route[i-1] &&
               bank.route[i]<bank.route[0]+bank.choice);
     psyqo::SPU::dmaWrite(base,data+sizeof(Bank),bank.size);
+    resident[entry]=bank.offset[6]-bank.offset[5];
+    for(unsigned i=0;i<introCount;++i)
+        resident[i]=(i+1<introCount?bank.offset[7+i]:bank.size)-bank.offset[6+i];
+    spuLive=base+bank.size+ring;
+    staging.base=const_cast<uint8_t*>(data);
     source=data+sizeof(Bank)+bank.size;
     check(bed.Open());
     bed.SetVolume(0x2700);
     fill();
+    reclaimRam();
     ramsyscall_printf("ENG_AUDIO ready=1 ram=%u bank=%u ring=%u spu_peak=%u\n",
                       bytes,bank.size,ring,base+bank.size+ring);
 }
@@ -58,6 +100,15 @@ void play(unsigned channel,unsigned offset,unsigned volume,unsigned pitch=2048){
     cfg.sampleRate.value=pitch;
     cfg.adsr=0x000f;
     psyqo::SPU::playADPCM(channel,base+offset,cfg,true);
+}
+
+void oneShot(unsigned id,unsigned channel,unsigned volume,unsigned pitch=2048){
+    auto& v=voices[channel-12];
+    check(!v.active && resident[id]);
+    const unsigned offset=id==entry?bank.offset[5]:
+                          id<question?bank.offset[6+id]:bank.route[id-question];
+    play(channel,offset,volume,pitch);
+    v={id,movie::device->getFrameCount(),true};
 }
 
 // PSYQo sends the ordering table at the next flip, then displays it one
@@ -72,11 +123,11 @@ int captionTick(){
     const unsigned visible=presented[movie::device->getParity()&1];
     if(!startField && (visible&0x80000000u)){
         startField=now;
-        play(11,bank.offset[0],0x2400,1024);
+        play(11,bank.offset[0],0x1200,1024);
         check(bed.Play());
     }
     if(spoken<movie::captionCount && (visible&(1u<<spoken))){
-        play(12+(spoken&1),bank.offset[6+spoken],0x3100);
+        oneShot(spoken,12+(spoken&1),0x3100);
         ramsyscall_printf("ENG_AUDIO line=%u tick=%d samples=%u\n",spoken,movie::captions[spoken].first,bed.PlayedSamples());
         ++spoken;
     }
@@ -94,37 +145,69 @@ void submitted(){
 
 void movieTick(int tick){
     if(tick<0)return;
+    collect();
     fill();
-    // Reuse the first six lines for the question, then two more for
-    // replies. No transfer or SPU reset is needed on the handoff frame.
-    const unsigned retired=tick>=1515?bank.choice:tick>=1330?bank.route[1]-bank.route[0]:0;
-    if(loaded<retired){
-        unsigned count=retired-loaded;
-        if(count>1024)count=1024;
-        psyqo::SPU::dmaWrite(base+bank.offset[6]+loaded,source+loaded,count);
-        loaded+=count;
+    // Preload near the end of the movie. Never overwrite a later line that
+    // finished out of order or a voice still playing at the stock CPU clock.
+    const int start=handoffTick-int((bank.choice+chunk-1)/chunk)-8;
+    if(tick>=start && loaded<bank.choice){
+        unsigned available=bank.choice;
+        for(unsigned i=0;i<introCount;++i)if(resident[i]){
+            const unsigned first=bank.offset[6+i]-bank.route[0];
+            if(first<available)available=first;
+            break;
+        }
+        if(loaded<available){
+            const unsigned count=available-loaded>chunk?chunk:available-loaded;
+            psyqo::SPU::dmaWrite(base+bank.route[0]+loaded,source+loaded,count);
+            loaded+=count;
+            spuLive+=count;
+            if(loaded==bank.choice)for(unsigned i=0;i<5;++i)
+                resident[question+i]=(i<4?bank.route[i+1]:bank.route[0]+bank.choice)-bank.route[i];
+        }
     }
+    reclaimRam();
 }
 
 void handoff(){
-    check(loaded==bank.choice && queued==bank.stream && spoken==movie::captionCount);
-    source=nullptr;
+    check(loaded==bank.choice && queued<bank.stream && spoken==movie::captionCount);
     draining=true;
-    play(14,bank.offset[5],0x2300,1024);
+    oneShot(entry,14,0x2300,1024);
     presented[0]=presented[1]=0;
-    // The remaining tail belongs to the IRQ-driven ring. Both adjacent
-    // launch slots are reusable now, even while that voice is still playing.
-    movie::pool.base-=bytes;
-    movie::pool.capacity+=bytes;
-    metrics::reusableBytes=movie::pool.capacity;
-    ramsyscall_printf("ENG_AUDIO handoff lines=%u queued=%u tail=%u available=%u\n",
-                      spoken,queued,bed.BufferedBytes(),metrics::reusableBytes);
+    // The movie is free. Keep only unqueued music between the two pools.
+    check(!staging.used && staging.base+bytes==movie::pool.base);
+    reclaimRam();
+    ramsyscall_printf("ENG_AUDIO handoff lines=%u queued=%u tail=%u available=%u music_left=%u\n",
+                      spoken,queued,bed.BufferedBytes(),metrics::reusableBytes,bank.stream-queued);
 }
 
 void gameTick(int oldPhase){
-    if(draining && !bed.BufferedBytes()){
+    collect();
+    if(!selected && walk::path::route!=walk::path::None){
+        selected=true;
+        const unsigned unused=question+(walk::path::route==walk::path::Combat?3:1);
+        release(unused,true);
+        release(unused+1,true);
+    }
+    if(draining && source){
+        const unsigned before=staging.capacity;
+        fill();
+        staging.capacity=sizeof(Bank)+bank.size+bank.choice+queued;
+        if(queued==bank.stream){
+            // The final packets now live entirely in the SPU ring. Preserve
+            // memory returned by the room transition between music refills.
+            check(!movie::pool.used && !staging.used);
+            source=nullptr;
+            movie::pool.base=staging.base;
+            movie::pool.capacity+=bytes;
+            staging={};
+            metrics::reusableBytes+=bytes-before;
+        }else metrics::reusableBytes+=staging.capacity-before;
+    }
+    if(draining && !source && !bed.BufferedBytes()){
+        spuLive-=ring;
         ramsyscall_printf("ENG_AUDIO drained samples=%u underruns=%u spu_live=%u\n",
-                          bed.PlayedSamples(),bed.Underruns(),base+bank.offset[6]+bank.choice);
+                          bed.PlayedSamples(),bed.Underruns(),spuLive);
         bed.Close();
         draining=false;
     }
@@ -135,7 +218,8 @@ void gameTick(int oldPhase){
     }
     ++elapsed;
     if(walk::obs::frame==walk::obs::ticks)
-        ramsyscall_printf("ENG_AUDIO end contacts=%u\n",contacts);
+        ramsyscall_printf("ENG_AUDIO end contacts=%u spu_live=%u permanent=%u\n",
+                          contacts,spuLive,base+bank.offset[5]);
 }
 
 void gameFrame(){
@@ -152,7 +236,7 @@ void gameFrame(){
     heard|=next;
     for(unsigned i=0;i<5;++i){
         if(!(next&(i?8u<<i:1u)))continue;
-        play(12+(i&1),bank.route[i],0x2d00,i?1024:2048);
+        oneShot(question+i,12+(i&1),0x2d00,i?1024:2048);
         ramsyscall_printf("ENG_AUDIO route=%u tick=%d\n",i,handoffTick+elapsed-1);
     }
     presented[parity]=walk::path::seen;

@@ -74,7 +74,12 @@ void render(){
         walk::render();
         stepsAudio::gameFrame();
     }else{
-        movie::render(stepsAudio::captionTick());
+        // At low frame rates a predicted double-buffer flip can precede
+        // the corresponding audio by most of a field pair. Keep the
+        // subtitle and the voice tied to the same submitted buffer.
+        int target=stepsAudio::captionTick();
+        if(rate10>0 && rate10<180 && target>0)--target;
+        movie::render(target);
         stepsAudio::submitted();
     }
 }

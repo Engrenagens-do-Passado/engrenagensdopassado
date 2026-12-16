@@ -15,6 +15,8 @@ import wretch
 ROOT = Path(__file__).resolve().parents[1]/'references/entrada/CookedPC'
 ROOM = 'Maps/SP_Prison/SP_Prison_S01_Audio.war'
 ROOM_HASH = 'bef555b973d03daee8aa4ef7d5a096e1b69e31087eefd03b06b93f45d86ce2ba'
+PRISON_AUDIO = 'Maps/SP_Prison/SP_Prison_Audio.war'
+PRISON_AUDIO_HASH = '581a5d36d7796fd095b2946e867200776be7caec709b2c3c33dfbb5fae49c580'
 # Cross-correlation peaks against the PC take 20261216-145049Z, rounded to 30 Hz.
 # FaceFX and InterpTrackSound have different offsets. Use one clock for text and voice.
 TICKS = (559,813,864,1087,1200,1297,1318,1425,1506,1555,1614)
@@ -22,6 +24,12 @@ HEADER = struct.Struct('<4sIII17I5I')
 BASE = 0xc000  # After the engine's ten effects. HVID owns 0x70000..0x77fff.
 LIMIT = 0x70000
 RATE = 22050
+MUSIC_START = .02875
+# In the PC take the game clock stops for 133 fields at the loading screen,
+# but the music and ambient loops keep playing.
+LOAD_GAP = 133/60
+HANDOFF = gears.HANDOFF_TICK/30
+END = (gears.HANDOFF_TICK+gears.STEPS_TICKS)/30
 
 
 def timed(cues):
@@ -92,21 +100,8 @@ def mix(tracks, rate):
     return np.tanh(output)
 
 
-def packet():
-    gears.require_game()
-    scene = Level(ROOT,wretch.SCENE,wretch.SCENE_HASH)
-    speech = Level(ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
-    room = Level(ROOT,ROOM,ROOM_HASH)
-    floor = Level(ROOT,LEVEL,LEVEL_HASH)
-    # The six-channel prison cue contains the cell effects. Dialogue and
-    # foot contacts remain separate SPU voices, driven by the game.
-    bed = mix([(1.399,.77,wave(scene,'1_1_PrisonIntro')),
-               (.988,.60,wave(scene,'stinger_scare01')),
-               (.259,.48,wave(scene,'stinger_scare22')),
-               (4.509,.45,wave(scene,'stinger_scare16'))],RATE)
-    # DuckStation measures 59.81733 video fields/s. The HVID voice runs at
-    # exactly 22050 Hz while the game advances one tick every two fields.
-    stream = adpcm(resample_poly(bed,657,655),stream=True)
+def ambient_loop(room):
+    """Encode the same looping track for the complete bank and the direct hall tour."""
     half = RATE//2
     air = wave(room,'interior_room01',half)
     wind = wave(room,'exterior_wind27',half)
@@ -117,7 +112,64 @@ def packet():
     length = (len(air)-half//4)//28*28
     fade = np.linspace(0,1,len(air)-length)
     ambience[:len(fade)] = ambience[length:]*(1-fade)+ambience[:len(fade)]*fade
-    bank = [adpcm(ambience[:length],loop=True)]
+    return adpcm(ambience[:length],loop=True)
+
+
+def continuous(samples, *, loop=False):
+    """Bridge the PC loading interval with an equal-power crossfade."""
+    n = round((END-MUSIC_START)*RATE)
+    gap = round(LOAD_GAP*RATE)
+    if loop:
+        samples = np.resize(samples,n+gap)
+    if len(samples)<n+gap:
+        raise ValueError('Truncated prison score')
+    center = round((HANDOFF-MUSIC_START)*RATE)
+    side = round(.12*RATE)
+    left,right = center-side,center+side
+    out = samples[:n].copy()
+    angle = np.linspace(0,np.pi/2,right-left)
+    out[left:right] = out[left:right]*np.cos(angle)+samples[left+gap:right+gap]*np.sin(angle)
+    out[right:] = samples[right+gap:n+gap]
+    out[:RATE] *= np.linspace(0,1,RATE)
+    return out
+
+
+def background(scene,room):
+    # The in-game Music_MenuPrisonCue is still playing during the choice.
+    # All samples come from CookedPC. The reference recording supplies times only.
+    prison = Level(ROOT,PRISON_AUDIO,PRISON_AUDIO_HASH)
+    attack = wave(scene,'WretchAAttackSmall03')
+    insect = wave(room,'InsectWizz07')
+    fan = wave(prison,'machine_fan02')
+    bed = mix([(MUSIC_START,1.02,continuous(wave(scene,'Music_Menu'))),
+               (MUSIC_START,.24,continuous(wave(room,'interior_factory04'),loop=True)),
+               (MUSIC_START,.12,continuous(wave(room,'exterior_wind27'),loop=True)),
+               (1.399,.72,wave(scene,'1_1_PrisonIntro')),
+               (.988,.60,wave(scene,'stinger_scare01')),
+               (.259,.48,wave(scene,'stinger_scare22')),
+               (4.509,.45,wave(scene,'stinger_scare16')),
+               (4.016,.23,attack),(5.6373,.44,wave(scene,'WretchAAttackSmall04')),
+               (13.2456,.32,attack),(41.0288,.13,insect),(56.5321,.16,insect),
+               (60.3321,.15,np.tile(fan,2))],RATE)
+    # Leave a small margin for the last SPU interrupt before the replay marker.
+    bed = bed[:round((END-.18)*RATE)]
+    fade = round(.38*RATE)
+    bed[-fade:] *= np.linspace(1,0,fade)
+    return bed
+
+
+def packet():
+    gears.require_game()
+    scene = Level(ROOT,wretch.SCENE,wretch.SCENE_HASH)
+    speech = Level(ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
+    room = Level(ROOT,ROOM,ROOM_HASH)
+    floor = Level(ROOT,LEVEL,LEVEL_HASH)
+    bed = background(scene,room)
+    # DuckStation measures 59.81733 video fields/s. The HVID voice runs at
+    # exactly 22050 Hz while the game advances one tick every two fields.
+    stream = adpcm(resample_poly(bed,657,655),stream=True)
+    half = RATE//2
+    bank = [ambient_loop(room)]
     for n in range(1,5):
         bank.append(adpcm(wave(floor,f'Footsteps_Marcus_Tile0{n}')))
     entry = mix([(0,.86,wave(room,'stinger_calming02',half)),
@@ -132,7 +184,7 @@ def packet():
     choice = b''.join(routes)
     offsets = np.cumsum([0]+[len(x) for x in bank])
     replies = offsets[6]+np.cumsum([0]+[len(x) for x in routes])
-    if BASE+offsets[-1]>LIMIT or replies[1]>offsets[12] or replies[-1]>offsets[14]:
+    if BASE+offsets[-1]>LIMIT or replies[-1]>offsets[-1]:
         raise ValueError('Prison voices exceed the SPU allocation')
     header = HEADER.pack(b'SPU2',offsets[-1],len(choice),len(stream),*offsets[:-1],*replies[:-1])
     data = header+b''.join(bank)+choice+stream
