@@ -20,6 +20,9 @@ def word(data, offset):
 
 def unpack(data):
     """The compressed ranges cover the name table through the end of the package."""
+    # Uncompressed CookedPC sound packages already contain their export tables.
+    if word(data, 97) == 0 and word(data, 29) == 105:
+        return data
     out = bytearray(data[:105])
     for index in range(word(data, 97)):
         dest, size, pos, compressed = struct.unpack_from('<4I', data, 101+index*16)

@@ -22,6 +22,9 @@
 #if defined(ENG_MENU)
 #include "platform/ps1/audio/Ps1SpuStereoBank.hpp"
 #endif
+#if defined(ENG_CAMPAIGN)
+#include "platform/ps1/video/Ps1HvidPlayer.hpp"
+#endif
 #if defined(ENG_HALL_STREAM)
 #include "platform/ps1/modules/Ps1DiscStream.hpp"
 #include "stream_pages.inc"
@@ -687,8 +690,14 @@ void hud(){
 #include "marcus.inc"
 #endif
 #endif
+#if defined(ENG_CAMPAIGN)
+#include "campaign.inc"
+#endif
 void draw(){
     used=0;
+#if defined(ENG_CAMPAIGN)
+    if(!campaign::inGame()){development::menu::render(*ctx);return;}
+#endif
 #if defined(ENG_MARCUS)
     marcus::render();
     return;
@@ -787,10 +796,12 @@ class Level final: public psyqo::Scene {
 #endif
             return;
         }
+#elif defined(ENG_CAMPAIGN)
+        campaign::start(gpu());
 #elif defined(ENG_MARCUS)
         marcus::load(gpu(),block,16+tileBytes);
 #endif
-#if defined(ENG_MENU)
+#if defined(ENG_MENU) && !defined(ENG_CAMPAIGN)
         development::menu::load(gpu(),block,16+tileBytes);
 #endif
 #else
@@ -817,6 +828,9 @@ class Level final: public psyqo::Scene {
         // chunks to the allocator, including the previous display parity.
         for(auto& frame:buffers)check(frame.ReclaimCompletedPackets(gpu()));
         check(packetBudget.Bytes()==0);
+#if defined(ENG_CAMPAIGN)
+        if(campaign::frame(gpu()))return;
+#endif
         const auto frameStart=metrics::now();
         unsigned now=gpu().getFrameCount();
         unsigned elapsed=now-previous; previous=now;
@@ -856,7 +870,10 @@ class Level final: public psyqo::Scene {
             acc+=elapsed>catchUpLimit?catchUpLimit:elapsed;
 #endif
             while(acc>=2){
-#if defined(ENG_MARCUS)
+#if defined(ENG_CAMPAIGN)
+                if(campaign::inGame())marcus::tick(pending|stick.buttons,stick);
+                else development::tick(pending|stick.buttons,stick);
+#elif defined(ENG_MARCUS)
                 marcus::tick(pending|stick.buttons,stick);
 #elif defined(ENG_DEV8)
                 development::tick(pending|stick.buttons,stick);
@@ -871,10 +888,16 @@ class Level final: public psyqo::Scene {
         ctx=&buffers[gpu().getParity()&1];
         check(ctx->Begin(++seq,Ps1FrameContext::TriangleCapacity,&packetBudget));
 #if defined(ENG_OBS) || defined(ENG_INTRO)
+#if defined(ENG_CAMPAIGN)
+        if(campaign::inGame())
+#endif
         marcus::yard::room::begin(gpu());
 #endif
         draw();
 #if defined(ENG_OBS) || defined(ENG_INTRO)
+#if defined(ENG_CAMPAIGN)
+        if(campaign::inGame())
+#endif
         marcus::yard::room::submit(gpu());
 #endif
         if((unsigned)used>maxPackets)maxPackets=used;
@@ -886,6 +909,8 @@ class Level final: public psyqo::Scene {
 #endif
 #if defined(ENG_HALL_VERIFY)
         if(false) // disable varying FPS and RAM for the full-frame hash
+#elif defined(ENG_CAMPAIGN)
+        if(campaign::inGame()?(marcus::info && !marcus::pulse):development::menu::settings.fps)
 #elif defined(ENG_MARCUS)
         // The raw replay sync marker occupies the same top-left pixels.
         if(marcus::info && !marcus::pulse)

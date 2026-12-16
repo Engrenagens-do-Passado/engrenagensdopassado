@@ -99,6 +99,9 @@ Transition effect=Still;
 Page destination=Title;
 int phase=0;
 constexpr unsigned loadTicks=276; // 9.2 s at 30 Hz, skippable development placeholder.
+#if defined(ENG_CAMPAIGN)
+bool loadCommitted=false;
+#endif
 bool active(){return page!=Playing;}
 bool disabled(int i){
     return (page==Main && i==1) || ((page==Campaign || page==Single) && i!=0) || (page==Options && i==3);
@@ -126,8 +129,10 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned cursor){
     ramsyscall_printf("ENG_MENU ready=1 page=0\n");
 }
 void open(Page next,int row=0){
+#if !defined(ENG_CAMPAIGN)
     if(page!=Playing && next==Playing)music::pause();
     if(page==Playing && next!=Playing)music::resume();
+#endif
     effect=Still;
     page=next; age=0; selected=row; held=0; delay=0; sweep=0;
     ramsyscall_printf("ENG_MENU page=%d row=%d seq=%u\n",int(page),row,seq);
@@ -224,6 +229,9 @@ void enter(){
 void tick(int buttons,int press,const Sample& s){
     if(active())music::tick();
     ++clockTicks; ++age;
+#if defined(ENG_CAMPAIGN)
+    if(loadCommitted)return;
+#endif
     if(sweep>0)--sweep;
     if(press&Siege::Circle){
         if(page==Title)return;
@@ -232,7 +240,12 @@ void tick(int buttons,int press,const Sample& s){
         cues::play(cues::Closed);return;
     }
     if(page==Loading){
+#if defined(ENG_CAMPAIGN)
+        // Allow Circle to cancel before the CD takes over the music buffer.
+        if(age>=45 || (age>=8 && (press&(Siege::X|Siege::Start))))loadCommitted=true;
+#else
         if(analog && (age>=loadTicks || (age>=8 && (press&(Siege::X|Siege::Start)))))enter();
+#endif
         return;
     }
     if(effect!=Still){
@@ -413,7 +426,11 @@ void loading(){
     };
     ui.Quad(effects,corner(-1,-1),corner(1,-1),corner(-1,1),corner(1,1),normal,5);
     middle(166,"LOADING",gray(118+sn(clockTicks*4)/49),6,true);
+#if defined(ENG_CAMPAIGN)
+    middle(186,loadCommitted?"STARTING CAMPAIGN":"O  BACK",0x655f59,6,true);
+#else
     middle(186,analog?"TIP  USE BOTH ANALOG STICKS":"ENABLE ANALOG TO PLAY",0x655f59,6,true);
+#endif
 }
 void render(Ps1FrameContext& frame){
     ui.Begin(frame);

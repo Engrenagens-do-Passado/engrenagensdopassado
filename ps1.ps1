@@ -1,4 +1,6 @@
-param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream)
+param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream,[switch]$Campaign)
+if($Menu -and $Steps){$Campaign=$true;$Menu=$false;$Steps=$false}
+if($Campaign -and ($Menu -or $Steps -or $Marcus -or $Lancer -or $Walk -or $Obs -or $Intro -or $Preview -or $Retail -or $Dev32 -or $Stream)){throw 'Use -Campaign ou -Menu -Steps para a campanha de 8 MiB.'}
 if($Stream -and (!$Dev32 -or $Steps)){throw 'Use -Dev32 -Stream para o passeio pelo CD.'}
 $ErrorActionPreference='Stop'
 $g=$PSScriptRoot
@@ -29,6 +31,7 @@ if($Steps){$n="$b\steps"}
 if($Dev32){$n="$b\block32"}
 if($hall){$n="$b\block32-tour"}
 if($Stream){$n="$b\block32-stream"}
+if($Campaign){$n="$b\campanha"}
 New-Item -ItemType Directory -Force -Path $n,"$n\out" | Out-Null
 if($Retail -and !$Fast) {
     & "$g\build.ps1" -Prepare:$Prepare -SceneOnly
@@ -39,6 +42,11 @@ if((git -C third_party/nugget rev-parse HEAD) -ne $lock.sdk.commit -or (git -C t
 $packArgs = @($n,$p)
 if(!$Retail){$packArgs += '--dev8'}
 if($Menu){$packArgs += '--menu'}
+if($Campaign){
+    python -B "$g\native\campaign.py" check
+    if($LASTEXITCODE){throw 'Filmes da abertura'}
+    $packArgs+='--campaign'
+}
 if($Marcus){$packArgs += '--marcus'}
 if($Lancer){$packArgs += '--lancer'}
 if($Intro){$packArgs+='--intro'}
@@ -55,7 +63,7 @@ foreach($part in 'Makefile','src','scripts','linker','third_party'){
 }
 $opts+=$lock.image.reference
 $ErrorActionPreference='Continue'
-docker @opts make -j4 -f game/native/game.mk BUILD=Release "HALL_CD=$([int]$Stream.IsPresent)" "HALL=$([int]$hall)" "DEV32=$([int]$Dev32.IsPresent)" "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" "INTRO=$([int]$Intro.IsPresent)" "STEPS=$([int]$Steps.IsPresent)" "OBS=$([int]$Obs.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
+docker @opts make -j4 -f game/native/game.mk BUILD=Release "CAMPAIGN=$([int]$Campaign.IsPresent)" "HALL_CD=$([int]$Stream.IsPresent)" "HALL=$([int]$hall)" "DEV32=$([int]$Dev32.IsPresent)" "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" "INTRO=$([int]$Intro.IsPresent)" "STEPS=$([int]$Steps.IsPresent)" "OBS=$([int]$Obs.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
 if($LASTEXITCODE){Get-Content "$n\make.err" -First 22;throw 'make'}
 if($Retail){
     docker @opts python3 -B scripts/check-retail-memory.py --elf out/helengine_ps1.elf --exe out/helengine_ps1.ps-exe > "$b\retail.log"

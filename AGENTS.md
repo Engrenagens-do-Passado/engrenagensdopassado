@@ -10,6 +10,8 @@ Mantenha este registro no Git. Ao aceitar ou substituir uma decisão, atualize a
 
 ### Registro
 
+- **2026-12-16 · Início da campanha no PS1.** Use `-Campaign` ou `-Menu -Steps` para a [partida contínua](CAMPANHA.md). A Helengine reproduz Epic e Microsoft em ordem pelo `Ps1HvidPlayer` e carrega menu e prisão por `Ps1DiscStream`. A escolha de dificuldade abre a cena de Steps no quadro zero e entrega o controle no tick 1643. Preserve os perfis isolados de comparação. Monte o CD apenas em memória com a instalação local e valide a sessão interativa com `python -B tools/check_campaign.py <pasta-da-sessao>`.
+
 - **2026-12-16 · Efeitos de seleção no PS1.** Siga os eventos de `DefaultWarSkin.SoundCues` em `WarfareUISkin.upk` e resolva `FirstNode` no pacote local `Interface_Audio.upk`. Por exemplo, `Clicked` usa `MenuChoose01Cue`, cuja amostra é `MenuChoose02`. Use `Ps1SpuStereoBank` da Helengine para os efeitos estéreo e preserve a voz 23 da música. Confira os dois sentidos da navegação, confirmação, retorno e os dois sentidos dos ajustes com `tools/check_menu_audio.py` no vídeo do perfil `-Menu`.
 
 - **2026-12-16 · Música e memória do menu de PS1.** Em `-Menu`, use a fila `Ps1HvidAudio` da Helengine e o codificador de `native/steps_audio.py` para tocar `Music_Menu` da instalação local. O menu controla volume, repetição e pausa durante a partida. Conte `Ps1HvidAudio::RingBytes` uma única vez na SPU, inclusive durante a pausa. Apenas as texturas enviadas à GPU entram em `sceneVram`. Confira no log `ENG_MENU_MUSIC` e `ENG_MEMORY`, no painel de **Video Settings → Show Stats** e em **Audio Settings → Music**. A faixa e os dados da sessão ficam fora do Git.

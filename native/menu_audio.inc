@@ -24,7 +24,7 @@ void play(Cue cue){
 namespace music {
 Ps1HvidAudio stream;
 const uint8_t* data;
-unsigned length, cursor, underruns;
+unsigned length, available, cursor, underruns;
 
 void report(const char* state){
     ramsyscall_printf("ENG_MENU_MUSIC %s samples=%u buffered=%u underruns=%u\n",
@@ -35,9 +35,11 @@ void fill(){
     // Each 256-byte packet resets prediction. Queue the last few whole
     // blocks as a short packet, then immediately wrap to the first packet.
     unsigned free=stream.FreeBytes()&~255u;
-    while(free){
+    while(free && cursor<available){
         unsigned count=length-cursor;
         if(count>free)count=free;
+        if(count>available-cursor)count=(available-cursor)&~255u;
+        if(!count)break;
         check(stream.Queue(data+cursor,count));
         cursor+=count;
         if(cursor==length){
@@ -55,7 +57,7 @@ void volume(int level){
 void start(const uint8_t* source,unsigned bytes,int level){
     check(bytes>=Ps1HvidAudio::RingBytes && !(bytes&15));
     data=source;
-    length=bytes;
+    available=length=bytes;
     cursor=underruns=0;
     check(stream.Open());
     metrics::spuBytes+=Ps1HvidAudio::RingBytes;

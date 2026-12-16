@@ -1,6 +1,15 @@
 # Use the platform's external objects, linker, PSYQo flags and image writer.
 override SRCS := game/native/bastiao.cpp src/platform/ps1/Ps1Video.cpp src/platform/ps1/rendering/Ps1FrameContext.cpp \
     src/platform/ps1/rendering/Ps1RasterRenderer.cpp archive.s
+ifeq ($(CAMPAIGN),1)
+override MENU := 1
+override STEPS := 1
+override MARCUS := 1
+override OBS := 1
+CPPFLAGS += -DENG_CAMPAIGN=1 -Ithird_party/nugget
+override SRCS += src/platform/ps1/modules/Ps1DiscStream.cpp src/platform/ps1/video/Ps1HvidPlayer.cpp \
+    src/platform/ps1/video/Ps1HvidVideo.cpp third_party/nugget/bsdec/bsdec.c third_party/nugget/common/crt0/clz.c
+endif
 ifeq ($(HALL),1)
 ifneq ($(DEV32)$(STEPS)$(OBS)$(MARCUS),1111)
 $(error HALL requires the 32 MiB autonomous block tour)
@@ -30,6 +39,10 @@ LDFLAGS += -Wl,--defsym=RAM_SIZE=0x800000
 override EXTRA_LDSCRIPT = game/native/dev8.ld
 endif
 include Makefile
+ifeq ($(CAMPAIGN),1)
+$(call ps1_objects,game/native/bastiao.cpp): game/native/campaign.inc
+$(call ps1_objects,third_party/nugget/bsdec/bsdec.c src/platform/ps1/video/Ps1HvidPlayer.cpp src/platform/ps1/video/Ps1HvidVideo.cpp): CPPFLAGS += -O3
+endif
 ifeq ($(HALL),1)
 $(call ps1_objects,game/native/bastiao.cpp): game/native/hall_tour.inc
 ifeq ($(HALL_CD),1)
