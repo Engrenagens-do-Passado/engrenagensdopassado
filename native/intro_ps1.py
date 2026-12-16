@@ -1,0 +1,231 @@
+"""Build a lifetime-ordered, launch-only PS1 prison cinematic from the PC data."""
+import struct
+
+import numpy as np
+from PIL import Image
+
+import dom
+import gears
+import intro
+import marcus
+import wretch
+from dom_lods import _atlas, simplify_body
+from prison_room import Room
+
+END = intro.FRAMES
+TEXTURE = 512+256*240
+HEADER = struct.Struct('<I6H4B')
+FACE = struct.Struct('<3H6B')
+
+
+def pose_bytes(xyz,rotation):
+    basis = marcus.quantize(rotation,4096).reshape(-1,9)
+    return np.column_stack((basis,marcus.quantize(xyz,16).reshape(-1,3))).astype('<i2').tobytes()
+
+
+def texture(pixels):
+    canvas = Image.new('RGB',(256,240))
+    canvas.paste(Image.fromarray(pixels),(0,0))
+    image = canvas.quantize(colors=256)
+    r,g,b = np.array(image.getpalette(),dtype=np.uint16).reshape(-1,3).T>>3
+    palette = np.maximum(1,r+(g<<5)+(b<<10)).astype('<u2')
+    return palette.tobytes().ljust(512,b'\0')+image.tobytes()
+
+
+def block(kind,page,first,last,verts,faces,poses,joints,image=b'',step=2):
+    n,m = len(verts)//20,len(faces)//12
+    frames = len(poses)//(24*joints)
+    if (n>768 or joints>128 or len(image) not in (0,TEXTURE) or
+            frames!=((last-first-1)//step+1 if step else 1)):
+        raise ValueError(f'Invalid intro actor {kind}, {n} vertices, {frames} frames')
+    size = HEADER.size+len(image)+len(verts)+len(faces)+len(poses)
+    print(f'Intro actor {kind}: {m} triangles, {joints} joints, {size} bytes')
+    return HEADER.pack(size,first,last,n,m,joints,frames,page,kind,bool(image),step)+image+verts+faces+poses
+
+
+def remap(rig):
+    # The two hand attachments are at the end of the gameplay track set.
+    channels = [*range(39),*range(40,62),*range(63,75),39,62]
+    return rig[0],[channels[j] if j is not None else None for j in rig[1]],rig[2],rig[3]
+
+
+def camera_path(scene,times):
+    xyz,basis = intro.transform(scene,42,1688,times)
+    # The baked Camera03 path crosses Dom's shoulder on the reduced set.
+    # Ease the lens back through the doorway for the last reverse shot.
+    keys = np.array([[33,0,0,0],[36,-14,0,6],[38,-32,13,13],[40,-35,16,9],
+                     [42,-38,23,3],[43,-29,19,2],[44,-20,23,1],[46,-10,26,1],
+                     [48,-10,32,0],[52,-14,36,1],[53,-14,40,1],[54,-18,40,3],
+                     [55,-12,51,3],[57,-8,90,2]])
+    for i in range(3):
+        xyz[:,i] += np.interp(times,keys[:,0],keys[:,i+1])
+    return xyz,basis
+
+
+def material(p,f,s,body,pixels,prop):
+    count = prop[0] if prop else len(f)
+    image,uv = _atlas(p,f[:count],s,body[1],body[2],pixels,240)
+    uv = (uv*240).astype(int).reshape(-1,3,2)
+    if prop:
+        # Pack the attached visual into unused texels beside the body.
+        # Both share a single CLUT and a single VRAM lifetime.
+        _,geo,polys,coords,tex = prop
+        material,extra = _atlas(p,f[count:],geo,polys,coords,tex,80)
+        uv2 = (extra*80).astype(int).reshape(-1,3,2)
+        if count>784 or len(uv2)>100:
+            raise ValueError('Actor texture budget exceeded')
+        image = np.pad(image,((0,0),(0,16),(0,0)))
+        for k,tri in enumerate(uv2):
+            u,v = tri[0]//8*8
+            x,y = 224+8*(k%4),8*(k//4)
+            image[y:y+8,x:x+8] = material[v:v+8,u:u+8]
+            tri += [x-u,y-v]
+        uv = np.concatenate((uv,uv2))
+    return image,uv.reshape(-1,6)
+
+
+def cast(scene):
+    cue = {k:int(np.ceil(t*intro.FPS)) for k,t in intro.events(scene).items()}
+    parts = []
+    def actor(kind,page,first,last,body,rig,pixels,budget,motion,focus=(0,8,149)):
+        p,f = simplify_body(*body[:2],budget,focus,closeup=kind in (1,2))
+        p,f,pal,v,s,prop = marcus.bind_character(body,rig,p,f,100 if kind in (1,2) else 0)
+        atlas,uv = material(p,f,s,body,pixels,prop)
+        faces = b''.join(FACE.pack(*a,*b) for a,b in zip(f,uv,strict=True))
+        ticks = np.arange(first,last,2)
+        t,r = motion(ticks/intro.FPS)
+        if kind==2:
+            # Align the armored take with the preceding shadow in the cell.
+            t += [-79,-12,0]
+            # Bring the two-shot out from behind Dom's foreground shoulder.
+            weight = np.clip((ticks-1430)/145,0,1)
+            t += (weight*weight*(3-2*weight))[:,None,None]*[-27,21,0]
+            # The socket has no body weights. Collapse only its attached
+            # geometry until Matinee's reveal, keeping the body pose intact.
+            if np.any(body[3]==marcus.HAND_ATTACHMENT):
+                raise ValueError('Attachment unexpectedly influences the body')
+            r[ticks<cue['TurnOnMarcusAR'],marcus.HAND_ATTACHMENT] = 0
+        poses = pose_bytes(t[:,pal],r[:,pal])
+        parts.append(block(kind,page,first,last,v,faces,poses,len(pal),texture(atlas) if kind!=7 else b''))
+
+    def motion(rig,actor,track,clip,clock,yaw=-90):
+        def animate(times):
+            keys = intro.evaluate(scene,rig,clip,intro.clip_clock(scene,clock,times))
+            return intro.world(intro.transform(scene,actor,track,times),keys,yaw)
+        return animate
+
+    *body,rig,pixels = dom.source()
+    rig = remap(rig)
+    actor(1,0,470,END,body,rig,pixels,736,motion(rig,2662,1679,24,1654))
+    data = marcus.package()
+    rig = remap(marcus.skeleton(data))
+    pixels = np.asarray(gears.decode_texture(data,24389387,2048,2048,True,'Marcus'))[:,:,:3]
+    actor(2,1,cue['TurnOnMarcus'],END,marcus.mesh(data),rig,pixels,768,motion(rig,2663,1678,23,1653))
+    body,rig,pixels = intro.cinematic_mesh(scene,2661)
+    actor(3,8,cue['Unhide_Bag'],END,body,rig,pixels,154,motion(rig,2666,1689,25,1658,0))
+    body,rig,pixels = intro.cinematic_mesh(scene,2659)
+    actor(4,1,390,cue['TurnoffShadowMarcus'],body,rig,pixels,512,motion(rig,2665,1687,23,1657))
+    body,rig,pixels = intro.cinematic_mesh(scene,2658)
+    def jack(times):
+        translation,rotation = intro.transform(scene,2667,1683,times)
+        return translation[:,None],(rotation @ intro.axes(0,0,-90))[:,None]
+    actor(5,2,465,cue['Jack_FadeOUT'],body,rig,pixels,282,jack)
+    body,rig,pixels,clips,keys,_ = wretch.source()
+    for kind,group,key in ((6,(2664,1686),'Wretch02'),(7,(2668,1684),'Wretch04')):
+        actor(kind,3,30,cue['TurnOffWretches'],body,rig,pixels,448,
+              lambda t:intro.wretch_motion(scene,t,group,clips,keys[key]),wretch.head(rig))
+    return parts
+
+
+def scenery(scene):
+    room = Room(intro.Level())
+    room.bake()
+    parts = []
+    for page,names in enumerate((('side','back','rubble','metal'),
+                                 ('floor','windows','pillar','roof'),('arch','front','exit','end')),5):
+        atlas = np.zeros((240,256,3),np.uint8)
+        v,f = bytearray(),bytearray()
+        for i,key in enumerate(names):
+            x,y = (i%2)*128,(i//2)*120
+            image = Image.fromarray(room.tiles[key][:,:,:3])
+            atlas[y:y+120,x:x+128] = np.asarray(image.resize((128,120)))
+        def grid(key,origin,across,down,cols,rows,shade,uv=(0,0,1,1),bone=0):
+            pos = len(v)//20
+            x,y = (names.index(key)%2)*128,(names.index(key)//2)*120
+            def tex(i,j):
+                a,b,c,d = uv
+                return (round(x+1+125*(a+(c-a)*i/cols)),round(y+1+117*(b+(d-b)*j/rows)))
+            for j in range(rows+1):
+                for i in range(cols+1):
+                    p = np.array(origin)+np.array(across)*(i/cols)+np.array(down)*(j/rows)
+                    v.extend(struct.pack('<3h6xBB6x',*marcus.quantize(p,16),bone,shade))
+                    if i==cols or j==rows:continue
+                    a = pos+(cols+1)*j+i
+                    b = a+cols+1
+                    f.extend(FACE.pack(a,a+1,b,*tex(i,j),*tex(i+1,j),*tex(i,j+1)))
+                    f.extend(FACE.pack(b,a+1,b+1,*tex(i,j+1),*tex(i+1,j),*tex(i+1,j+1)))
+        if page==5:
+            for x in (0,256):
+                grid('side',(x,432,400),(0,336,0),(0,0,-288),6,5,134)
+            grid('back',(0,432,400),(256,0,0),(0,0,-288),5,5,125)
+            grid('rubble',(0,768,112),(256,0,0),(0,-336,0),5,6,128)
+            for x in range(5,256,25):
+                grid('metal',(x,432,390),(6,0,0),(0,336,0),1,5,80)
+            for y in range(441,768,28):
+                grid('metal',(0,y,392),(256,0,0),(0,5,0),4,1,98)
+            grid('back',(-150,250,615),(590,0,0),(0,680,0),5,5,180)
+        if page==6:
+            grid('floor',(-352,1408,128),(992,0,0),(0,-640,0),10,7,140)
+            grid('windows',(-352,1408,640),(992,0,0),(0,0,-512),9,4,189)
+            grid('roof',(-352,768,628),(992,0,0),(0,640,0),8,4,144)
+            for x in (-256,0,256,512):
+                grid('pillar',(x-48,895,528),(96,0,0),(0,0,-400),2,4,128)
+        if page==7:
+            for x,w,z,h in ((0,36,400,288),(216,40,400,288),(36,180,400,80)):
+                grid('arch',(x,764,z),(w,0,0),(0,0,-h),max(1,w//34),max(1,h//36),166,
+                     (x/256,(400-z)/288,(x+w)/256,(400-z+h)/288))
+            for x,w in ((-352,352),(256,384)):
+                grid('front',(x,768,640),(w,0,0),(0,0,-512),4,5,155)
+            for key,x in (('exit',-352),('end',640)):
+                grid(key,(x,768,640),(0,640,0),(0,0,-512),5,5,126)
+        parts.append(block(0,page,0,END,v,f,bytes(24),1,texture(atlas),0))
+
+    # Bake the moving door separately from the fixed arch. Leave its hatch open.
+    p,uv,faces,mats = scene.mesh(3240)
+    room.level = scene
+    room.actors = {9000:(3240,p[faces],uv[faces],mats)}
+    room.diffuse = {1700:3263,1701:3265}
+    image = room.project('gate',(128,120),(-179,25,202),(179,0,0),(0,0,-202),
+                         (0,-50,0),actors=(9000,),gain=1.34)
+    names = ['gate']
+    v,f = bytearray(),bytearray()
+    for x,w,z,h in ((-178,178,201,51),(-178,178,131,131),(-178,66,150,19),
+                    (-68,68,150,19),(-112,44,150,19)):
+        hatch = x==-112
+        grid('gate',(x,-4 if hatch else 4,z),(w,0,0),(0,0,-h),max(1,w//32),max(1,h//34),
+             146,(.15,.5,.45,.62) if hatch else ((x+178)/178,(201-z)/201,(x+w+178)/178,(201-z+h)/201),int(hatch))
+    times = np.arange(0,END,2)/intro.FPS
+    xyz,r = intro.transform(scene,1621,1680,times)
+    r = r @ np.diag([1.03,1.,1.04])
+    shift = intro.curve(scene,1681,0,times)
+    hatch = xyz-np.einsum('fij,fj->fi',r,shift)
+    poses = pose_bytes(np.stack([xyz,hatch],axis=1),np.stack([r,r],axis=1))
+    parts.append(block(8,4,0,END,v,f,poses,2,texture(image[:,:,:3])))
+    return parts
+
+
+def packet():
+    intro.verify()
+    scene = intro.Level(package=wretch.SCENE,checksum=wretch.SCENE_HASH)
+    xyz,basis = camera_path(scene,np.arange(END)/intro.FPS)
+    camera = pose_bytes(xyz,basis.transpose(0,2,1))
+    parts = scenery(scene)+cast(scene)
+    if [HEADER.unpack_from(p)[2] for p in parts]!=sorted(
+            (HEADER.unpack_from(p)[2] for p in parts),reverse=True):
+        raise ValueError('Scene blocks must be stacked in lifetime order')
+    data = camera+b''.join(parts)
+    raw = struct.pack('<4sIHH',b'CIN1',12+len(data),END,len(parts))+data
+    print('Opening data:',len(raw))
+    if len(raw)+32768>gears.INTRO_BYTES:
+        raise ValueError('Not enough space for the scene and its scratch buffer')
+    return raw.ljust(gears.INTRO_BYTES,b'\0')

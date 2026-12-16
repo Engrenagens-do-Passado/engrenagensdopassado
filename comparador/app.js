@@ -747,13 +747,14 @@ $('referenceChoice').onchange=()=>{
   location.hash=value==='obs'?'#features':'#features/'+value
 }
 $('takeChoice').onchange=featureTake
-const groups={wretch:'Wretch',walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
+const groups={intro:'Abertura da prisão',wretch:'Wretch',walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
 const namesOfTakes={marcus:'Marcus · 7 animações',clean:'Marcus · Sem HUD',idle:'Em repouso',walk:'Caminhada',
   run:'Corrida',roadie:'Corrida baixa',kick:'Chute',rise:'Levantar',headset:'Comunicador',
   title:'Título',campaign:'Campanha',newgame:'Novo jogo',difficulty:'Dificuldade',loading:'Carregamento',menu:'Menu',dev8:'Movimento e cobertura'}
 function takeName(item) {
   const [group,file]=item.key.split('/')
   const name=file.slice(17,-17)
+  if(group==='intro')return 'Abertura da prisão · PS1'+(name.endsWith('-clean')?' · Sem painel':'')
   if(group==='wretch')return 'Wretch · Abertura da prisão'+(name.endsWith('-clean')?' · Sem painel':'')
   if(group==='obs')return ({
     'obs-pc':'Gears para PC · Gravação do OBS',
@@ -856,7 +857,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(wretch|marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(intro-opening|wretch|marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)

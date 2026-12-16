@@ -9,6 +9,7 @@ GAME_EXE = '968b7fa90f8579fed97d81d9dac7073fbe1cfabe519fb2af1f77fc499c01279e'
 SLOT = b'ENG:GEARS:V2'
 TILE_BYTES = 32*32*2
 MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
+INTRO_BYTES = 3*1024*1024
 MARCUS_BYTES = 1024*1024
 ROOM_BYTES = 160*1024
 DOM_BYTES = 64*1024
@@ -87,7 +88,11 @@ def require_game():
         package(root, name)
 
 
-def payload_size(menu, marcus=False, obs=False):
+def payload_size(menu, marcus=False, obs=False, intro=False):
+    if intro:
+        if not marcus or obs or menu:
+            raise ValueError('Select the standalone introduction')
+        return TILE_BYTES+INTRO_BYTES
     if obs and not marcus:
         raise ValueError('OBS requires the walk profile')
     if menu and marcus:
@@ -95,23 +100,23 @@ def payload_size(menu, marcus=False, obs=False):
     return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (ROOM_BYTES+DOM_BYTES+OBS_BYTES if obs else 0)
 
 
-def blank_slot(menu, marcus=False, obs=False):
-    size = payload_size(menu, marcus, obs)
+def blank_slot(menu, marcus=False, obs=False, intro=False):
+    size = payload_size(menu, marcus, obs, intro)
     return struct.pack('<12sI', SLOT, size) + bytes(size)
 
 
-def check_template(template, menu, marcus=False, obs=False):
-    blank = blank_slot(menu, marcus, obs)
+def check_template(template, menu, marcus=False, obs=False, intro=False):
+    blank = blank_slot(menu, marcus, obs, intro)
     if template.count(SLOT) != 1 or blank not in template:
         raise ValueError('Expected one empty Gears of War slot. Rebuild this profile.')
     return blank
 
 
-def session_image(template, layers, menu, marcus=False, obs=False):
-    blank = check_template(template, menu, marcus, obs)
-    if len(layers) != payload_size(menu,marcus,obs) or layers[:2] == b'\0\0':
+def session_image(template, layers, menu, marcus=False, obs=False, intro=False):
+    blank = check_template(template, menu, marcus, obs, intro)
+    if len(layers) != payload_size(menu,marcus,obs,intro) or layers[:2] == b'\0\0':
         raise ValueError('Missing or incomplete Gears of War PC data')
-    if marcus and layers[TILE_BYTES:TILE_BYTES+4] != b'MRC1':
+    if marcus and layers[TILE_BYTES:TILE_BYTES+4] != (b'CIN1' if intro else b'MRC1'):
         raise ValueError('Missing Marcus viewer data')
     if obs and layers[TILE_BYTES+MARCUS_BYTES:TILE_BYTES+MARCUS_BYTES+4] != b'S01A':
         raise ValueError('Missing S01 room')
@@ -164,8 +169,9 @@ if __name__ == '__main__':
     parser.add_argument('--check-template', type=Path)
     parser.add_argument('--menu', action='store_true')
     parser.add_argument('--marcus', action='store_true')
+    parser.add_argument('--intro', action='store_true')
     parser.add_argument('--obs', action='store_true')
     args = parser.parse_args()
     require_game()
     if args.check_template:
-        check_template(args.check_template.read_bytes(),args.menu,args.marcus,args.obs)
+        check_template(args.check_template.read_bytes(),args.menu,args.marcus,args.obs,args.intro)

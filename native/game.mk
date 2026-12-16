@@ -9,6 +9,10 @@ LDFLAGS += -Wl,--defsym=RAM_SIZE=0x800000
 override EXTRA_LDSCRIPT = game/native/dev8.ld
 endif
 include Makefile
+ifeq ($(INTRO),1)
+$(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_INTRO=1
+$(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc
+endif
 # The platform's frame overlay formats 64-bit HSync totals on the R3000A.
 LIBRARIES += $(shell $(CC) -print-libgcc-file-name)
 ifeq ($(OBS),1)

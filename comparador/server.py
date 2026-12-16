@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
 FOOTAGE = Path.home()/'dev/helprojs/engrenagens/footage'
-TAKE = re.compile(r'(?:dev8|retail|marcus|wretch|lancer|walk|menu|raw|cuts|preview|obs)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
+TAKE = re.compile(r'(?:dev8|retail|marcus|intro|wretch|lancer|walk|menu|raw|cuts|preview|obs)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
 STATE = ROOT / 'data/targets.json'
 LOCK = threading.Lock()
 

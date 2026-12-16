@@ -1,4 +1,4 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02,[switch]$Fast,[switch]$Wretch)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02,[switch]$Fast,[switch]$Wretch,[switch]$Intro)
 $ErrorActionPreference='Stop'
 function Invoke-EngrenagensFootageSync {
     # Profiles can record concurrently. Only one copy process should inspect
@@ -29,11 +29,16 @@ if($Room){
 }
 if($Cpu100){$Obs=$true}
 if(!$PSBoundParameters.ContainsKey('Fast') -and !$Play -and ($Obs -or $Room)){$Fast=$true}
-if($Fast -and ($Play -or !($Obs -or $Room -or $Wretch))){throw 'Use -Fast com um replay OBS ou percurso automatico da prisao.'}
+if($Fast -and ($Play -or !($Obs -or $Room -or $Wretch -or $Intro))){throw 'Use -Fast com um replay OBS ou percurso automatico da prisao.'}
 if($Aim -and ($Run -or $Play -or $Obs -or $Match)){throw 'Use -Aim sozinho.'}
 if($Run -and ($Play -or $Obs -or $Match)){throw 'Use -Run sozinho.'}
 if($Run -or $Aim){$Walk=$true}
-if($CleanOnly -and !$Obs){throw 'Use -CleanOnly com -Obs.'}
+if($CleanOnly -and !$Obs -and !$Intro){throw 'Use -CleanOnly com -Obs ou -Intro.'}
+if($Intro){
+    if($Marcus -or $Lancer -or $Walk -or $Wretch -or $Obs -or $Room -or $Play){throw 'Use -Intro sozinho.'}
+    $Marcus=$true
+    $Fast=$true
+}
 if($Obs -and ($Play -or $Match)){throw 'Use -Obs sozinho.'}
 if($Obs){$Walk=$true}
 if($Play -and $Match){throw 'Escolha -Play ou -Match.'}
@@ -59,6 +64,7 @@ if(!$Retail){
     if($Obs){$profileName='obs'}
     if($Room){$profileName='room'}
     if($Dom){$profileName='dom'}
+    if($Intro){$profileName='intro'}
     if($Wretch){$profileName='wretch'}
     if($S02){$profileName='s02'}
     if($Cpu100){$profileName='obs1x'}
@@ -98,6 +104,11 @@ if(!$Retail){
     if($Marcus){
         $flag='--dev8 --marcus --video'
         $files='marcus.mp4','idle.png','walk.png','run.png','roadie.png','kick.png','rise.png','headset.png'
+        if($Intro){
+            $flag+=' --intro'
+            $files='opening.mp4'
+            if($CleanOnly){$flag+=' --clean-only'; $files='opening-clean.mp4'}
+        }
         if($Wretch){$flag+=' --wretch'; $files='wretch.mp4','clean.mp4'}
     }
     if($Walk){
@@ -139,6 +150,7 @@ try {
     if($Fast){$launchArgs+='--fast'}
     if($Menu){$launchArgs+='--menu'}
     if($Marcus){$launchArgs+='--marcus'}
+    if($Intro){$launchArgs+='--intro'}
     if($Wretch){$launchArgs+='--wretch'}
     if($Lancer){$launchArgs+='--lancer'}
     if($Walk){$launchArgs+='--walk'}
@@ -173,6 +185,7 @@ if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
 }
 if(!$Retail){
     $pattern=if($Walk){'ENG_STATS|ENG_WALK peak'}else{'ENG_DEV8|CPU clock speed is set'}
+    if($Intro){$pattern='ENG_INTRO|ENG_RELEASE|ENG_REUSE'}
     Get-Content "$b\emulator.log" | Select-String $pattern | ForEach-Object { $_.Line } | Select-Object -Last 9
 }
 foreach($file in $files){

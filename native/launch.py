@@ -25,7 +25,11 @@ def main():
     menu = '--menu' in flags
     marcus = '--marcus' in flags
     layers = cover_tile() + (runtime_layers() if menu else b'')
-    if marcus:
+    intro = '--intro' in flags
+    if intro:
+        from intro_ps1 import packet
+        layers += packet()
+    elif marcus:
         if '--wretch' in flags:
             from wretch import viewer_data
             layers += viewer_data()
@@ -55,7 +59,7 @@ def main():
         else:
             from obs import prepare
             layers+=prepare(cpu100='--cpu100' in flags, passage=mode==6)
-    if len(layers) != payload_size(menu,marcus,room or '--obs' in flags):
+    if len(layers) != payload_size(menu,marcus,room or '--obs' in flags,intro):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode
 

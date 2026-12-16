@@ -37,7 +37,7 @@ def detail_for_distance(distance, medium=400, far=800):
     return LODS[int(distance >= medium) + int(distance >= far)]
 
 
-def simplify_body(pos, faces, target=384, focus=(0., 8., 149.)):
+def simplify_body(pos, faces, target=384, focus=(0., 8., 149.), *, closeup=False):
     """Return welded positions and triangles in the source coordinate system."""
     import open3d as o3
 
@@ -48,7 +48,7 @@ def simplify_body(pos, faces, target=384, focus=(0., 8., 149.)):
     anchor = np.asarray(focus)
     def scale(radius):
         return 1 + 1.2/(1+(radius/15)**2)
-    if target <= 512:
+    if target <= 512 or closeup:
         offset = pos-anchor
         pos = anchor+offset*scale(np.linalg.norm(offset, axis=1, keepdims=True))
     # Collapse across duplicated UV seams to keep the joints watertight.
@@ -77,7 +77,7 @@ def simplify_body(pos, faces, target=384, focus=(0., 8., 149.)):
         extra, more, _ = collapse(target + int(removed))
         if len(tri) < len(more) <= target:
             points, tri = extra, more
-    if target <= 512:
+    if target <= 512 or closeup:
         direction = points-anchor
         size = np.linalg.norm(direction, axis=1, keepdims=True)
         radii = np.linspace(0, 240, 8192)

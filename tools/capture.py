@@ -18,7 +18,8 @@ s02="--s02" in sys.argv
 cpu100="--cpu100" in sys.argv
 fast="--fast" in sys.argv
 wretch="--wretch" in sys.argv
-if fast and (play or not (wretch or (walk and (obs or room))) or not dev8 or '--video' not in sys.argv):
+intro="--intro" in sys.argv
+if fast and (play or not (intro or wretch or (walk and (obs or room))) or not dev8 or '--video' not in sys.argv):
     raise RuntimeError('Unlimited capture requires an autonomous replay or tour')
 if cpu100 and not (obs and marcus and walk and dev8):
     raise RuntimeError('CPU comparison requires the OBS scene')
@@ -205,8 +206,8 @@ def finish_internal(clip,start,hold):
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
-    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs or room)+1)
-    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs or room))
+    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs or room,intro)+1)
+    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs or room,intro))
     proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
@@ -220,7 +221,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                           and (cpu100 or 'CPU clock speed is set to 400% (4 / 1)' in runtime))
                 if (verified
                         and 'ENG_GEARS ready=1' in runtime
-                        and (not marcus or 'ENG_MARCUS ready=1' in runtime)
+                        and (not marcus or ('ENG_INTRO ready=1' if intro else 'ENG_MARCUS ready=1') in runtime)
                         and (not menu or 'ENG_MENU ready=1' in runtime)):
                     break
                 time.sleep(.2)
@@ -262,7 +263,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             raise RuntimeError('Missing second prison room')
         if wretch and 'ENG_WRETCH ready=1 clips=5' not in log_text:
             raise RuntimeError('Rebuild the character viewer with -Marcus')
-        if marcus and not walk and not wretch:
+        if marcus and not walk and not intro and not wretch:
             snap('model')
         if '--video' in sys.argv:
             if fast:
@@ -280,6 +281,17 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 if play:
                     from walk_window import show
                     show(window,key,proc)
+                elif intro:
+                    time.sleep(.2)
+                    hold('zt' if '--clean-only' in sys.argv else 't',.18)
+                    start=time.monotonic()
+                    while True:
+                        status=Path('emulator.log').read_text(errors='replace')
+                        if 'ENG_INTRO end hud=' in status:break
+                        if proc.poll() is not None or time.monotonic()-start>110 or 'Abort at ' in status:
+                            raise RuntimeError('Incomplete opening')
+                        time.sleep(.05)
+                    time.sleep(.36)
                 elif room or wretch:
                     begins=[]
                     ending='ENG_WRETCH end ' if wretch else 'ENG_TOUR end '
@@ -491,7 +503,7 @@ if marcus:
     runtime=Path('emulator.log').read_text(errors='replace')
     clips=[int(n) for n in re.findall(r'ENG_MARCUS clip=(\d+)',runtime)]
     metrics=re.findall(r'ENG_MARCUS seq=(\d+) frame=(\d+) fps10=(\d+) drawn=(\d+) peak=(\d+) dropped=(\d+)',runtime)
-    if not walk and not wretch and (clips!=list(range(1,7))+list(range(7)) or not metrics):
+    if not walk and not intro and not wretch and (clips!=list(range(1,7))+list(range(7)) or not metrics):
         raise RuntimeError('Unexpected Marcus playback, inspect emulator.log')
     def extract(name,start,duration):
         sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
@@ -513,6 +525,17 @@ if marcus:
     shots=[]
     if play:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+    elif intro:
+        clean='--clean-only' in sys.argv
+        records=re.findall(r'ENG_INTRO end hud=(\d) ticks=(\d+) peak=(\d+) dropped=(\d+)',runtime)
+        if (len(records)!=1 or records[0][:2]!=(str(int(not clean)),'1724') or
+                int(records[0][2])<100 or records[0][3]!='0' or
+                'ENG_RELEASE model=Marcus_NoArmor tick=1076 ' not in runtime or
+                'ENG_REUSE page=1 model=Marcus ' not in runtime or
+                'ENG_INTRO closed available=3145728' not in runtime):
+            raise RuntimeError('Incomplete opening, memory handoff or dropped geometry')
+        names=('opening-clean' if clean else 'opening',)
+        target_frames=3448
     elif wretch:
         records=re.findall(r'ENG_WRETCH end hud=(\d) ticks=(\d+) peak=(\d+) dropped=(\d+)',runtime)
         print('Wretch preview',records,flush=True)
@@ -559,7 +582,7 @@ if marcus:
             names=[stem+('-clean' if name=='clean' else '') for name in obs_names]
         elif cpu100:
             names=['cpu100' if name=='replay' else 'cpu100-clean' for name in obs_names]
-    if obs or wretch or (fast and room):
+    if obs or intro or wretch or (fast and room):
         pixels=sp.check_output(['ffmpeg','-v','error','-i','test.mp4','-vf','fps=60,crop=12:12:48:48,scale=1:1',
             '-pix_fmt','rgb24','-f','rawvideo','-'])
         pulses=[]

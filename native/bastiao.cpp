@@ -147,6 +147,7 @@ void number(int x,int y,int n,int color,int digits=2){
 }
 // Same HSync time base, sample format and cached packets as Ps1AuthoredScene.
 namespace metrics {
+unsigned reusableBytes=0;
 Ps1RuntimeClock clock;
 #if defined(ENG_DEMO_PANEL)
 Ps1FrameOverlayText text;
@@ -198,7 +199,7 @@ void finish(uint64_t frameStart,uint64_t updateEnd){
     asm volatile("move %0, $sp" : "=r"(sp));
     unsigned heap=reinterpret_cast<unsigned>(psyqo_heap_end());
     if(!heap)heap=reinterpret_cast<unsigned>(&__heap_start);
-    const unsigned resident=heap-0x80010000u;
+    const unsigned resident=heap-0x80010000u-reusableBytes;
     const unsigned kib=(resident+(reinterpret_cast<unsigned>(&__ram_top)-sp)+1023)/1024;
 #if defined(ENG_DEMO_PANEL)
     check(TryFormatFrameOverlayText({frames,elapsed,updateUs,drawUs,kib},text));
@@ -564,7 +565,11 @@ void hud(){
 #include "dev8.inc"
 #endif
 #if defined(ENG_MARCUS)
+#if defined(ENG_INTRO)
+#include "intro.inc"
+#else
 #include "marcus.inc"
+#endif
 #endif
 void draw(){
     used=0;
@@ -699,11 +704,11 @@ class Level final: public psyqo::Scene {
         const auto updateEnd=metrics::now();
         ctx=&buffers[gpu().getParity()&1];
         check(ctx->Begin(++seq,Ps1FrameContext::TriangleCapacity,&packetBudget));
-#if defined(ENG_OBS)
+#if defined(ENG_OBS) || defined(ENG_INTRO)
         marcus::yard::room::begin(gpu());
 #endif
         draw();
-#if defined(ENG_OBS)
+#if defined(ENG_OBS) || defined(ENG_INTRO)
         marcus::yard::room::submit(gpu());
 #endif
         if((unsigned)used>maxPackets)maxPackets=used;

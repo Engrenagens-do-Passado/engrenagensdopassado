@@ -31,7 +31,9 @@ alignas(16) volatile uint32_t probe;
 bool independentBanks() {
     volatile uint32_t* bank[4];
     uint32_t saved[4];
-    const auto base = reinterpret_cast<uintptr_t>(&probe);
+    // Large archives can put BSS in the second bank. Start at the same
+    // offset in bank zero and restore all four words before resuming.
+    const auto base = reinterpret_cast<uintptr_t>(&probe) & ~uintptr_t(0x600000u);
     for (unsigned i = 0; i < 4; ++i) {
         bank[i] = reinterpret_cast<volatile uint32_t*>(base + i * 0x200000u);
         saved[i] = *bank[i];
