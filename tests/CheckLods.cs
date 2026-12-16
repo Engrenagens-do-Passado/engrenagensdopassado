@@ -14,6 +14,7 @@ var references = new HashSet<string>();
 string[] paths = null;
 int vertices = 0;
 int modelCount = 0;
+int clipCount = 0;
 while (true) {
     int size = input.ReadInt32();
     if (size == 0) break;
@@ -26,10 +27,14 @@ while (true) {
         // This extension has a dedicated packaged reader and no stored identity.
         using var played = HierarchyAnimationClipReader.Deserialize(
             new MemoryStream(AssetSerializer.SerializeToBytes(clip), false));
-        paths = played.Tracks.Select(track => track.TargetPath).ToArray();
+        var channels = played.Tracks.Select(track => track.TargetPath).ToArray();
+        if (paths != null && !paths.SequenceEqual(channels))
+            throw new InvalidDataException("Animation channels do not share a skeleton");
+        paths = channels;
+        clipCount++;
         if (played.Duration <= 0 || paths.Length == 0 || paths.Distinct().Count() != paths.Length)
             throw new InvalidDataException("Invalid hierarchy animation");
-        Console.WriteLine($"Idle clip with {paths.Length} joint tracks, {played.Duration:F3} seconds");
+        Console.WriteLine($"Clip with {paths.Length} joint tracks, {played.Duration:F3} seconds");
         continue;
     }
     if (!ids.Add(editor.Id) || editor.RuntimeAssetId != RuntimeAssetIdGenerator.Generate(editor.Id))
@@ -74,10 +79,15 @@ while (true) {
         using var doc = JsonDocument.Parse(skin.Text);
         var root = doc.RootElement;
         references.Add(root.GetProperty("model").GetString());
-        var attachment = root.GetProperty("attachment");
-        references.Add(attachment.GetProperty("model").GetString());
+        if (root.TryGetProperty("attachment", out var attachment)) {
+            references.Add(attachment.GetProperty("model").GetString());
+            if (paths == null || !paths.Contains(attachment.GetProperty("joint").GetString()))
+                throw new InvalidDataException("Missing attachment joint");
+        } else if (root.GetProperty("clips").EnumerateObject().Count() != clipCount ||
+                   root.GetProperty("boneNames").GetArrayLength() != paths?.Length) {
+            throw new InvalidDataException("Missing cinematic channels");
+        }
         if (paths == null || !paths.SequenceEqual(root.GetProperty("paths").EnumerateArray().Select(x => x.GetString())) ||
-            !paths.Contains(attachment.GetProperty("joint").GetString()) ||
             root.GetProperty("inverseBind").GetArrayLength() != paths.Length ||
             root.GetProperty("joints").GetArrayLength() != vertices ||
             root.GetProperty("weights").GetArrayLength() != vertices)
@@ -86,5 +96,5 @@ while (true) {
 }
 if (modelCount == 0 || !references.IsSubsetOf(ids))
     throw new InvalidDataException("Missing model, material or diffuse texture");
-Console.WriteLine($"Helengine validated {ids.Count + (paths == null ? 0 : 1)} assets in memory.");
+Console.WriteLine($"Helengine validated {ids.Count + clipCount} assets in memory.");
 #endif

@@ -26,8 +26,12 @@ def main():
     marcus = '--marcus' in flags
     layers = cover_tile() + (runtime_layers() if menu else b'')
     if marcus:
-        from marcus import viewer_data
-        layers += viewer_data('--lancer' in flags, '--walk' in flags)
+        if '--wretch' in flags:
+            from wretch import viewer_data
+            layers += viewer_data()
+        else:
+            from marcus import viewer_data
+            layers += viewer_data('--lancer' in flags, '--walk' in flags)
         if '--match' in flags:
             replay=replay_bytes()
             if any(layers[-len(replay):]):
@@ -41,7 +45,11 @@ def main():
         mode = 3 if '--dom' in flags else 2 if '--play' in flags else 1 if room else 0
         if '--s02' in flags:
             mode = 6 if '--obs' in flags else 5 if '--play' in flags else 4
-        layers += room_data(mode) + dom_data()
+        sector = room_data(mode)
+        if room and '--fast' in flags:
+            # Request start/end frame markers on automatic camera tours.
+            sector = sector[:18]+b'\x01'+sector[19:]
+        layers += sector + dom_data()
         if room:
             layers += bytes(OBS_BYTES)
         else:

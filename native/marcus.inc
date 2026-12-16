@@ -6,6 +6,7 @@ struct Header {
     uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer;
     uint8_t upperBegin, upperEnd;
     bool walking()const{return upperEnd!=0;}
+    bool wretch()const{return clips==5 && !walking() && !lancer;}
 };
 struct Vec { int16_t x,y,z; };  // 1/64 of a mesh unit.
 struct Skin { Vec a,b; uint8_t first,second,mix; int8_t nx,ny,nz; uint8_t pad[2]; };
@@ -19,6 +20,7 @@ const Pose* animation;
 struct Projected { int x,y,z; psyqo::Color color; };
 Projected viewPoints[600];
 const char* const names[]={"IDLE","WALK","RUN","ROADIE RUN","KICK","GET UP","HEADSET"};
+const char* const creatureNames[]={"RUN A","SWIPE","PRISON A","PRISON B","CLIMB TURN"};
 int clip=0, step=0, angle=36, zoom=0, elevation=0, previousButtons=0;
 bool spin=false, paused=false, info=true;
 unsigned drawn=0, maximum=0, dropped=0;
@@ -29,6 +31,19 @@ const Axes* replay=nullptr;
 int route=0, cursor=-1;
 unsigned padHash=0;
 bool pulse=false;
+// Eight ticks of cyan mark either side of a take in the raw capture.
+// Retime and trim at these emulated frames, regardless of host speed.
+struct Take {
+    int time=-1;
+    bool advance(int edge,int length){
+        if(edge&Siege::Square)info=!info;
+        if(edge&Siege::Triangle)time=0;
+        else if(time<0 || time>=length+16)return false;
+        else ++time;
+        pulse=time<8 || (time>=length+8 && time<length+16);
+        return time==length+8;
+    }
+} take;
 int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
 #include "courtyard.inc"
 void effectsTick();
@@ -55,13 +70,13 @@ void prisonStart(){
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
-          header->clips==7 && header->joints>0 && header->joints<=108);
+          (header->clips==7 || header->wretch()) && header->joints>0 && header->joints<=108);
     constexpr int locomotionFrames[]={50,40,40,40,40,16,4*20+10+4*8};
     unsigned total=0;
     for(int i=0;i<header->clips;i++){
         int n=header->lengths[i];
         check(n>0 && (!header->walking() || n==locomotionFrames[i]));
-        total+=n;
+        total+=header->wretch()?(n+1)/2:n;
     }
     check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
         +header->faces*sizeof(Face)+total*header->joints*sizeof(Pose)<=block.Length);
@@ -123,16 +138,45 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     gpu.uploadToVRAM(shadeMap,psyqo::Rect{576,0,64,64});
     ramsyscall_printf("ENG_MARCUS ready=1 verts=%u triangles=%u joints=%u poses=%u\n",
         header->vertices,header->faces,header->joints,header->poses);
+    if(header->wretch())ramsyscall_printf("ENG_WRETCH ready=1 clips=%u\n",header->clips);
+}
+void creatureTick(int edge){
+    // Four running strides followed by the four one-shot sequences.
+    int length=3*header->lengths[0];
+    for(int i=0;i<header->clips;++i)length+=header->lengths[i];
+    if(take.advance(edge,length))
+        ramsyscall_printf("ENG_WRETCH end hud=%d ticks=%d peak=%u dropped=%u\n",int(info),length,maximum,dropped);
+    int f=clamp(take.time-8,0,length-1);
+    int run=header->lengths[0];
+    if(f<4*run)f%=run;
+    else f-=3*run;
+    clip=0;
+    while(f>=header->lengths[clip])f-=header->lengths[clip++];
+    step=f;
+    // Look up at the two prison clips from the cell side of the grate.
+    constexpr int start[]={150,27,-115,-340,160}, end[]={20,27,-220,-200,230};
+    constexpr int low[]={28,37,171,165,63}, high[]={45,37,222,114,100};
+    int phase=(clip?step:clamp(take.time-8,0,4*run-1))*256/(clip?header->lengths[clip]:4*run);
+    angle=blend(start[clip],end[clip],phase)&1023;
+    elevation=blend(low[clip],high[clip],phase);
 }
 void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
+    if(header->wretch()){creatureTick(edge);return;}
 #if defined(ENG_OBS)
     if(yard::room::touring()){
         using namespace yard::room;
-        if(edge&Siege::Square)info=!info;
-        if(edge&Siege::Triangle)tour=0;
-        if(tour>=0 && tour<600 && ++tour==600)
+        bool ended;
+        if(markTour){
+            ended=take.advance(edge,600);
+            tour=clamp(take.time-8,0,600);
+        }else{
+            if(edge&Siege::Square)info=!info;
+            if(edge&Siege::Triangle)tour=0;
+            ended=tour>=0 && tour<600 && ++tour==600;
+        }
+        if(ended)
             ramsyscall_printf("ENG_TOUR end hud=%d peak=%u dropped=%u\n",int(info),yard::peak,dropped);
         return;
     }
@@ -397,14 +441,20 @@ void render(){
         yard::triangles=0;
         yard::room::camera();
         yard::room::render();
-        if(yard::room::mode==3)dom::draw(yard::room::tour);
+        if(yard::room::mode==3)dom::draw(clamp(yard::room::tour,0,600));
+        if(pulse)rect(16,24,24,24,0x00ffff,1);
         return;
     }
 #endif
-    int frame=step;
-    for(int n=0;n<clip;++n)frame+=header->lengths[n];
+    const bool creature=header->wretch();
+    int frame=creature?step/2:step;
+    for(int n=0;n<clip;++n)frame+=creature?(header->lengths[n]+1)/2:header->lengths[n];
     const bool walking=header->walking();
     const Pose* joints=walking?locomotionPose():animation+frame*header->joints;
+    if(creature && (step&1) && step+1<header->lengths[clip]){
+        for(int j=0;j<header->joints;++j)mixPose(current[j],joints[j],joints[j+header->joints],128);
+        joints=current;
+    }
 #if defined(ENG_OBS)
     yard::setup(true);
 #else
@@ -415,8 +465,10 @@ void render(){
     const int s=walking?-motion.Wave(viewYaw):sine(angle);
     // Bound the complete silhouette across the turntable, including raised poses.
     constexpr int lens[]={410,410,410,410,355,370,382};
-    const int focal=lens[clip]+zoom;
-    const int height=(clip==6?80:78)+elevation;
+    constexpr int creatureLens[]={535,504,496,560,465};
+    const int focal=creature?creatureLens[clip]:lens[clip]+zoom;
+    const int height=creature?78:(clip==6?80:78)+elevation;
+    const int pitchC=creature?sine(elevation+256):1024,pitchS=creature?sine(elevation):0;
     for(int i=0;i<header->vertices;++i){
         const Skin& v=vertices[i];
         const Pose& m=joints[v.first];
@@ -425,13 +477,24 @@ void render(){
             Vec q=pose(joints[v.second],v.b);
             p={int16_t(blend(p.x,q.x,v.mix)),int16_t(blend(p.y,q.y,v.mix)),int16_t(blend(p.z,q.z,v.mix))};
         }
-        const int side=(p.x*c-p.y*s)>>10, forward=(p.x*s+p.y*c)>>10;
+        const int side=(p.x*c-p.y*s)>>10;
+        int forward=(p.x*s+p.y*c)>>10;
+        if(creature){
+            int up=p.z-height*64;
+            p.z=int16_t(height*64+((up*pitchC+forward*pitchS)>>10));
+            forward=(forward*pitchC-up*pitchS)>>10;
+        }
         int depth=365*64-forward;
         const Vec dir{v.nx,v.ny,v.nz};
         const Vec n{int16_t(component(m.r,dir,0)),int16_t(component(m.r+3,dir,0)),
                     int16_t(component(m.r+6,dir,0))};
         int right=(n.x*c-n.y*s)>>10, front=(n.x*s+n.y*c)>>10;
         int key=clamp(114+((n.z*5+right*4+front*3)>>4),64,193);
+        if(creature){
+            int up=(n.z*pitchC+front*pitchS)>>10;
+            front=(front*pitchC-n.z*pitchS)>>10;
+            key=clamp(120+((up*5+right*4+front*4)>>4),65,198);
+        }
         int rim=clamp(88-front,0,90);
         auto& dst=viewPoints[i];
         if(walking){
@@ -504,9 +567,10 @@ void render(){
         check(ctx->Insert(*frag,255));
     }
     used=drawn+2;
-    if(info){
-        label(14,59,header->lancer?"MARCUS + LANCER":"MARCUS",0xf2eee7);
-        label(14,70,names[clip],0x9fc3d1);
+    if(pulse)rect(16,24,24,24,0x00ffff,1);
+    if(info && !pulse){
+        label(14,59,creature?"WRETCH":header->lancer?"MARCUS + LANCER":"MARCUS",0xf2eee7);
+        label(14,70,creature?creatureNames[clip]:names[clip],0x9fc3d1);
         number(14,218,header->faces,0xb5c2cb,3);label(38,218,"TRI",0xb5c2cb);
         if(paused)label(262,218,"PAUSED",0xb5c2cb);
     }

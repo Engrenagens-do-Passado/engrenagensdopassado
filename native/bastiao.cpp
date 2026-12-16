@@ -51,6 +51,7 @@ const uint8_t* asset(const char* name){
     return item.Data;
 }
 unsigned seq=0,previous=0,acc=0,peak=0,slow=0;
+unsigned replayTick=0;
 int pending=0;
 unsigned rate10=0,worst=0,spike=0,maxPackets=0;
 Sample input(){
@@ -211,8 +212,8 @@ void finish(uint64_t frameStart,uint64_t updateEnd){
 #if defined(ENG_DEMO_PANEL)
     dirty[0]=dirty[1]=true;
 #endif
-    ramsyscall_printf("ENG_STATS fps10=%u ram_kib=%u resident=%u extra=%u update_us=%u draw_us=%u\n",
-        rate10,kib,resident,packetBudget.Bytes(),unsigned(updateUs/frames),unsigned(drawUs/frames));
+    ramsyscall_printf("ENG_STATS fps10=%u ram_kib=%u resident=%u extra=%u update_us=%u draw_us=%u replay_tick=%u\n",
+        rate10,kib,resident,packetBudget.Bytes(),unsigned(updateUs/frames),unsigned(drawUs/frames),replayTick);
     startUs=end;
     updateUs=drawUs=frames=0;
 }

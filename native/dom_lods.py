@@ -37,7 +37,7 @@ def detail_for_distance(distance, medium=400, far=800):
     return LODS[int(distance >= medium) + int(distance >= far)]
 
 
-def simplify_body(pos, faces, target=384):
+def simplify_body(pos, faces, target=384, focus=(0., 8., 149.)):
     """Return welded positions and triangles in the source coordinate system."""
     import open3d as o3
 
@@ -45,7 +45,7 @@ def simplify_body(pos, faces, target=384):
         raise ValueError('Triangle budget must be positive')
     # Weight quadric error towards the face in the coarsest variants.
     # The radial map is monotonic. Undo it before sampling UVs or skin weights.
-    anchor = np.array([0., 8., 149.])
+    anchor = np.asarray(focus)
     def scale(radius):
         return 1 + 1.2/(1+(radius/15)**2)
     if target <= 512:
@@ -95,7 +95,7 @@ class Skeleton:
     translations: np.ndarray
     rotations: np.ndarray
 
-    def idle_clip(self):
+    def clip(self, loop=True):
         """The runtime hierarchy player expects parent-local keys in XYZW order."""
         t, r = self.translations.copy(), self.rotations.copy()
         for joint, parent in enumerate(self.parents[1:], 1):
@@ -103,7 +103,10 @@ class Skeleton:
             t[:, joint] = np.einsum('fij,fj->fi', inv, t[:, joint]-self.translations[:, parent])
             r[:, joint] = inv @ r[:, joint]
         q = Rotation.from_matrix(r.reshape(-1, 3, 3)).as_quat().reshape(*t.shape[:2], 4)
-        return hierarchy_clip(self.paths, t, q, 30)
+        return hierarchy_clip(self.paths, t, q, 30, loop=loop)
+
+    def idle_clip(self):
+        return self.clip()
 
 
 def _skeleton(rig, idle):
@@ -113,7 +116,7 @@ def _skeleton(rig, idle):
     t, r = local_t.copy(), local_r.copy()
     for joint, parent in enumerate(parents[1:], 1):
         if not 0 <= parent < joint:
-            raise ValueError('Expected Dom joints in parent-first order')
+            raise ValueError('Expected joints in parent-first order')
         paths.append(f'{paths[parent]}/joint_{joint}')
         t[joint] = r[parent] @ t[joint] + t[parent]
         r[joint] = r[parent] @ r[joint]
@@ -125,13 +128,27 @@ def _skeleton(rig, idle):
 
 
 @dataclass(frozen=True)
-class BodyLod:
+class SkinnedLod:
     detail: Detail
     model: Model
     texture: np.ndarray
     skeleton: Skeleton
     joints: np.ndarray
     weights: np.ndarray
+
+    def posed_positions(self, frame, skeleton=None):
+        """Reference linear blend skinning at a single tick."""
+        rig = skeleton or self.skeleton
+        inverse = rig.inverse_bind[self.joints]
+        local = np.einsum('nkij,nj->nki', inverse[:, :, :, :3], self.model.positions)
+        local += inverse[:, :, :, 3]
+        world = np.einsum('nkij,nkj->nki', rig.rotations[frame, self.joints], local)
+        world += rig.translations[frame, self.joints]
+        return np.einsum('nk,nki->ni', self.weights, world)
+
+
+@dataclass(frozen=True)
+class BodyLod(SkinnedLod):
     accessory: Model
     accessory_texture: np.ndarray
 
@@ -139,16 +156,6 @@ class BodyLod:
         rig = self.skeleton
         return (self.accessory.positions @ rig.rotations[frame,HAND_ATTACHMENT].T
                 + rig.translations[frame,HAND_ATTACHMENT])
-
-    def posed_positions(self, frame):
-        """Reference linear blend skinning of the in-memory model at one idle tick."""
-        rig = self.skeleton
-        inverse = rig.inverse_bind[self.joints]
-        local = np.einsum('nkij,nj->nki', inverse[:, :, :, :3], self.model.positions)
-        local += inverse[:, :, :, 3]
-        world = np.einsum('nkij,nkj->nki', rig.rotations[frame, self.joints], local)
-        world += rig.translations[frame, self.joints]
-        return np.einsum('nk,nki->ni', self.weights, world)
 
     def assets(self):
         """Yield one standalone variant and its bindings using HELE containers.
@@ -226,7 +233,7 @@ def _normals(points, triangles):
         np.add.at(normals, indices, cross)
     length = np.linalg.norm(normals, axis=1, keepdims=True)
     if (length < 1e-9).any():
-        raise ValueError('Dom body contains an unused or degenerate vertex')
+        raise ValueError('Body contains an unused or degenerate vertex')
     return normals/length
 
 
@@ -256,21 +263,28 @@ def _accessory(source, detail):
 def dom_lods(details=LODS):
     """Load the PC package once per request and convert only selected levels."""
     from dom import source, idle
-    from marcus import surface_scene, prop_mesh
+    from marcus import prop_mesh
 
     # source() validates the local installation and both PC package hashes.
     pos, faces, uv, bones, weights, rig, pixels = source()
     skeleton = _skeleton(rig, idle(rig))
     prop = prop_mesh()
+    for parts in body_variants((pos, faces, uv, bones, weights), pixels, skeleton, details):
+        yield BodyLod(*parts, *_accessory(prop, parts[0]))
+
+
+def body_variants(body, pixels, skeleton, details, focus=(0., 8., 149.), source_normals=None):
+    from marcus import surface_scene
+    pos, faces, uv, bones, weights = body
     if (bones.shape != (len(pos), 4) or bones.shape != weights.shape or
             bones.max() >= len(skeleton.parents) or not np.all(weights.sum(axis=1) == 255)):
-        raise ValueError('Invalid Dom vertex influences')
+        raise ValueError('Invalid vertex influences')
     scene = None
     for detail in details:
         if detail.triangles is None:
             actual, refs = np.unique(faces, return_inverse=True)
             points, triangles = pos[actual], refs.reshape(-1, 3)
-            normals = _normals(points, triangles)
+            normals = _normals(points, triangles) if source_normals is None else source_normals[actual]
             coords, joints, values = uv[actual], bones[actual], weights[actual].astype(np.float32)/255
             image = Image.fromarray(pixels)
             image.thumbnail((detail.texture_size, detail.texture_size), Image.Resampling.LANCZOS)
@@ -278,7 +292,7 @@ def dom_lods(details=LODS):
         else:
             if scene is None:
                 scene = surface_scene(pos, faces)
-            points, triangles = simplify_body(pos, faces, detail.triangles)
+            points, triangles = simplify_body(pos, faces, detail.triangles, focus)
             normals = _normals(points, triangles)
             joints, values = _skin(points, scene, faces, bones, weights, len(skeleton.parents))
             rgb, coords = _atlas(points, triangles, scene, faces, uv, pixels, detail.texture_size)
@@ -291,4 +305,4 @@ def dom_lods(details=LODS):
         indices = triangles.ravel().astype(np.uint16 if len(points) <= 65536 else np.uint32)
         model = Model(points.astype(np.float32) @ AXES.T, normals.astype(np.float32) @ AXES.T,
                       coords.astype(np.float32), indices, (Submesh('body', 0, indices.size),))
-        yield BodyLod(detail, model, rgba, skeleton, joints, values, *_accessory(prop, detail))
+        yield detail, model, rgba, skeleton, joints, values

@@ -16,6 +16,10 @@ room="--room" in sys.argv
 dom="--dom" in sys.argv
 s02="--s02" in sys.argv
 cpu100="--cpu100" in sys.argv
+fast="--fast" in sys.argv
+wretch="--wretch" in sys.argv
+if fast and (play or not (wretch or (walk and (obs or room))) or not dev8 or '--video' not in sys.argv):
+    raise RuntimeError('Unlimited capture requires an autonomous replay or tour')
 if cpu100 and not (obs and marcus and walk and dev8):
     raise RuntimeError('CPU comparison requires the OBS scene')
 overclock=dev8 and not cpu100
@@ -45,6 +49,7 @@ ConfirmPowerOff = false
 PauseOnFocusLoss = false
 SaveStateOnExit = false
 EnableDiscordPresence = false
+EmulationSpeed = {0.0 if fast else 1.0}
 
 [AutoUpdater]
 CheckAtStartup = false
@@ -76,7 +81,7 @@ AspectRatio = 4:3
 CropMode = Overscan
 
 [Audio]
-Backend = {'SDL' if '--video' in sys.argv else 'Null'}
+Backend = {'SDL' if '--video' in sys.argv and not fast else 'Null'}
 
 [Logging]
 LogToConsole = true
@@ -114,6 +119,22 @@ R1 = Keyboard/R
 L2 = Keyboard/J
 R2 = Keyboard/K
 """)
+if fast:
+    with (cfg/'settings.ini').open('a') as bindings:
+        bindings.write(f"""
+[MediaCapture]
+Backend = FFmpeg
+VideoContainer = mp4
+VideoCodec = libopenh264
+VideoBitrate = 16000
+VideoAutoSize = false
+VideoWidth = 640
+VideoHeight = 480
+[Folders]
+Videos = {base}
+[Hotkeys]
+ToggleVideoCapture = Keyboard/F8
+""")
 if play:
     # DuckStation supports multiple bindings for each half-axis.
     with (cfg/'settings.ini').open('a') as bindings:
@@ -148,6 +169,39 @@ def key(name,state):
     x.XFlush(display)
 def snap(name):
     sp.run(['ffmpeg','-loglevel','error','-y','-f','x11grab','-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],'-frames:v','1',name+'.png'],check=True)
+
+def internal_video(proc,hold):
+    # Record the emulated display directly. Sampling X11 at 60 Hz here
+    # would permanently lose frames as soon as emulation runs ahead.
+    previous=set(base.glob('*.mp4'))
+    hold(['F8'],.04)
+    for _ in range(100):
+        clips=set(base.glob('*.mp4'))-previous
+        if clips or proc.poll() is not None:break
+        if 'Failed to create media capture' in Path('emulator.log').read_text(errors='replace'):
+            raise RuntimeError('DuckStation could not start the video encoder, see emulator.log')
+        time.sleep(.04)
+    if len(clips)!=1:
+        raise RuntimeError('DuckStation did not start internal MP4 capture')
+    return clips.pop(),time.monotonic()
+
+def finish_internal(clip,start,hold):
+    hold(['F8'],.04)
+    elapsed=time.monotonic()-start
+    for _ in range(80):
+        result=sp.run(['ffprobe','-v','quiet','-select_streams','v:0','-show_entries',
+                       'stream=width,height,duration,nb_frames','-of','csv=p=0',str(clip)],
+                      capture_output=True,text=True)
+        if result.returncode==0 and result.stdout.strip():break
+        time.sleep(.08)
+    else:
+        raise RuntimeError('DuckStation did not finalize its MP4')
+    width,height,duration,frames=result.stdout.strip().split(',')
+    clip.replace(base/'test.mp4')
+    print(f'ENG_CAPTURE unlimited wall={elapsed:.3f}s video={duration}s frames={frames} '
+          f'speed={float(duration)/elapsed:.2f}x size={width}x{height}',flush=True)
+    if (width,height)!=('640','480') or not 58<float(frames)/float(duration)<61:
+        raise RuntimeError('Unexpected internal video format')
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
@@ -194,7 +248,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
         time.sleep(1.45 if dev8 else .35)
         # Warnings can outlive normal OSD messages. Wait outside the recording.
         log_text=Path('emulator.log').read_text(errors='replace')
-        if 'OSD [UnsafeCfgWarn]' in log_text:
+        if not fast and 'OSD [UnsafeCfgWarn]' in log_text:
             time.sleep(11)
         if walk and 'ENG_WALK ready=1' not in log_text:
             raise RuntimeError('Rebuild the PS1 template with -Walk')
@@ -206,32 +260,41 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             raise RuntimeError('Rebuild the S01 room with -Obs')
         if s02 and 'ENG_S02 first=' not in log_text:
             raise RuntimeError('Missing second prison room')
-        if marcus and not walk:
+        if wretch and 'ENG_WRETCH ready=1 clips=5' not in log_text:
+            raise RuntimeError('Rebuild the character viewer with -Marcus')
+        if marcus and not walk and not wretch:
             snap('model')
         if '--video' in sys.argv:
-            offset=(base/'game.raw').stat().st_size/(44100*4)
-            video=sp.Popen(['ffmpeg','-loglevel','error','-y','-f','x11grab','-framerate','60' if dev8 else '30',
-                '-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],
-                '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-preset','ultrafast','-crf','15',
-                '-movflags','+faststart','test.mp4'],stdin=sp.PIPE)
+            if fast:
+                if obs and 'replay_tick=' not in log_text:raise RuntimeError('Rebuild -Obs for unlimited capture')
+                log.write('ENG_CAPTURE unlimited\n')
+                log.flush()
+                clip,record_start=internal_video(proc,hold)
+            else:
+                offset=(base/'game.raw').stat().st_size/(44100*4)
+                video=sp.Popen(['ffmpeg','-loglevel','error','-y','-f','x11grab','-framerate','60' if dev8 else '30',
+                    '-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],
+                    '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-preset','ultrafast','-crf','15',
+                    '-movflags','+faststart','test.mp4'],stdin=sp.PIPE)
             try:
                 if play:
                     from walk_window import show
                     show(window,key,proc)
-                elif room:
+                elif room or wretch:
                     begins=[]
+                    ending='ENG_WRETCH end ' if wretch else 'ENG_TOUR end '
                     start=time.monotonic()
-                    time.sleep(.7)
+                    time.sleep(.15 if fast else .7)
                     for i,buttons in enumerate(('t','zt')):
                         begins.append(time.monotonic()-start)
                         hold(buttons,.18)
-                        while Path('emulator.log').read_text(errors='replace').count('ENG_TOUR end ')<=i:
+                        while Path('emulator.log').read_text(errors='replace').count(ending)<=i:
                             if proc.poll() is not None or time.monotonic()-start-begins[-1]>26:
-                                raise RuntimeError('Incomplete S01 tour')
-                            time.sleep(.15)
-                        time.sleep(.7)
+                                raise RuntimeError('Incomplete character or prison tour')
+                            time.sleep(.03 if fast else .15)
+                        time.sleep(.34 if fast else .7)
                 elif obs:
-                    time.sleep(.65)
+                    time.sleep(.15 if fast else .65)
                     for index,name in enumerate(obs_names):
                         hold('zt' if name=='clean' else 't',.18)
                         start=time.monotonic()
@@ -242,8 +305,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                                 raise RuntimeError('Incomplete OBS playback')
                             if time.monotonic()-start>7 and status.count('ENG_OBS tick=0 ')<=index:
                                 raise RuntimeError('OBS session did not start')
-                            time.sleep(.3)
-                        time.sleep(.9)
+                            time.sleep(.03 if fast else .3)
+                        time.sleep(.34 if fast else .9)
                 elif match_inputs:
                     time.sleep(.6)
                     for button in ('t','x','zt','x'):
@@ -375,7 +438,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                     snap('pausa')
                     time.sleep(.6)
             finally:
-                video.communicate(input=b'q',timeout=10)
+                if fast:finish_internal(clip,record_start,hold)
+                else:video.communicate(input=b'q',timeout=10)
         elif '--preview' in sys.argv:
             # Wait for DuckStation's development RAM and clock warning to expire.
             time.sleep(12)
@@ -427,7 +491,7 @@ if marcus:
     runtime=Path('emulator.log').read_text(errors='replace')
     clips=[int(n) for n in re.findall(r'ENG_MARCUS clip=(\d+)',runtime)]
     metrics=re.findall(r'ENG_MARCUS seq=(\d+) frame=(\d+) fps10=(\d+) drawn=(\d+) peak=(\d+) dropped=(\d+)',runtime)
-    if not walk and (clips!=list(range(1,7))+list(range(7)) or not metrics):
+    if not walk and not wretch and (clips!=list(range(1,7))+list(range(7)) or not metrics):
         raise RuntimeError('Unexpected Marcus playback, inspect emulator.log')
     def extract(name,start,duration):
         sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
@@ -449,6 +513,14 @@ if marcus:
     shots=[]
     if play:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+    elif wretch:
+        records=re.findall(r'ENG_WRETCH end hud=(\d) ticks=(\d+) peak=(\d+) dropped=(\d+)',runtime)
+        print('Wretch preview',records,flush=True)
+        if ([r[0] for r in records]!=['1','0'] or
+                any(ticks!='648' or int(peak)<100 or drops!='0' for _,ticks,peak,drops in records)):
+            raise RuntimeError('Incomplete Wretch preview or dropped geometry')
+        names=('wretch','clean')
+        target_frames=1296
     elif room:
         results=re.findall(r'ENG_TOUR end hud=(\d) peak=(\d+) dropped=(\d+)',runtime)
         print('S02 tour' if s02 else 'S01 tour',results)
@@ -459,8 +531,10 @@ if marcus:
         names=('dom','dom-clean') if dom else ('prison','prison-clean')
         if s02:
             names=('passage','passage-clean')
-        for name,start in zip(names,begins):
-            extract(name,start,20.05)
+        if not fast:
+            for name,start in zip(names,begins):
+                extract(name,start,20.05)
+        target_frames=1200
     elif obs:
         if 'ENG_DOM tick=' not in runtime:
             raise RuntimeError('No visible Dom animation in S01')
@@ -479,6 +553,13 @@ if marcus:
             if len(stops)!=len(rows) or any(not (512*64<int(x)<844*64 and 36*64<=int(z)<=188*64)
                                             for x,z in stops):
                 raise RuntimeError('Marcus did not enter S02')
+        names=obs_names
+        if s02:
+            stem='passage100' if cpu100 else 'passage400'
+            names=[stem+('-clean' if name=='clean' else '') for name in obs_names]
+        elif cpu100:
+            names=['cpu100' if name=='replay' else 'cpu100-clean' for name in obs_names]
+    if obs or wretch or (fast and room):
         pixels=sp.check_output(['ffmpeg','-v','error','-i','test.mp4','-vf','fps=60,crop=12:12:48:48,scale=1:1',
             '-pix_fmt','rgb24','-f','rawvideo','-'])
         pulses=[]
@@ -487,18 +568,21 @@ if marcus:
                 if not pulses or i>pulses[-1][1]+3:pulses.append([i,i+1])
                 else:pulses[-1][1]=i+1
         pulses=[v for v in pulses if v[1]-v[0]>=6]
-        print('OBS time ranges',pulses,flush=True)
-        if len(pulses)!=2*len(obs_names):raise RuntimeError('Missing replay time boundaries')
-        for i,name in enumerate(obs_names):
+        print('Capture time ranges',pulses,flush=True)
+        if len(pulses)!=2*len(names):raise RuntimeError('Missing replay time boundaries')
+        for i,name in enumerate(names):
             first,last=pulses[2*i][1],pulses[2*i+1][0]
-            if abs(last-first-target_frames)>180:raise RuntimeError('Unexpected PS1 duration')
-            filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*{target_frames}/{last-first},'
+            if abs(last-first-target_frames)>(max(15,target_frames//80) if fast else 180):
+                raise RuntimeError('Unexpected PS1 duration')
+            # Count from frame zero on the same 60 Hz grid as the detector.
+            # Seeking first can round across the final marker at 59.817 Hz.
+            filters=(f'fps=60,trim=start_frame={first}:end_frame={last},setpts=(PTS-STARTPTS)*{target_frames}/{last-first},'
                      'fps=60,tpad=stop_mode=clone:stop_duration=0.12,setsar=1')
-            if s02:name=('passage100' if cpu100 else 'passage400')+('-clean' if name=='clean' else '')
-            elif cpu100:name='cpu100' if name=='replay' else 'cpu100-clean'
-            sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-an','-vf',filters,
+            sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-an','-vf',filters,
                     '-frames:v',str(target_frames),'-c:v','libx264','-preset','veryfast','-crf','12',
                     '-threads','3','-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
+    elif room or play:
+        pass
     elif match_inputs:
         expected=[]
         for route in range(2):

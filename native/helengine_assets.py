@@ -31,8 +31,8 @@ def text_asset(asset_id, text):
     return _header(asset_id, 4) + _string(text)
 
 
-def hierarchy_clip(paths, translations, quaternions, hz):
-    """HierarchyAnimationClipReader layout v1. Loop back over the final tick.
+def hierarchy_clip(paths, translations, quaternions, hz, loop=True):
+    """HierarchyAnimationClipReader layout v1. Hold the last key for one-shots.
 
     The animation extension begins directly with its layout byte. It has no
     asset identity in the payload. Times are doubles, transforms are float32.
@@ -52,7 +52,7 @@ def hierarchy_clip(paths, translations, quaternions, hz):
             values = channel[:, joint].astype('<f4', copy=False)
             data.extend(times)
             data.extend(values.tobytes())
-            data.extend(values[0].tobytes())
+            data.extend(values[0 if loop else -1].tobytes())
         data.extend(pack('<i', 0))  # No scale keys.
     return bytes(data)
 

@@ -115,11 +115,25 @@ Compile uma vez com `.\ps1.ps1 -Obs`. Execute `.\capture.ps1 -Obs` para gravar a
 
 O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito do mouse aciona [Mira L2](http://192.168.15.12:8794/#features@6096) e o esquerdo aciona [Disparo R2](http://192.168.15.12:8794/#features@6412). O ganho do mouse e o enquadramento são aproximações. A colisão usa os limites simplificados da sala.
 
+### Captura acelerada
+
+Os replays automáticos do OBS, os percursos da prisão e a prévia do Wretch gravam com a velocidade de emulação livre no DuckStation isolado do Linux. A CPU virtual continua em 400% ou 100% conforme o perfil. O gravador interno usa OpenH264 e recebe os quadros do jogo no relógio emulado. A taxa de gravação depende do servidor. A linha `ENG_CAPTURE unlimited` informa os segundos reais, a duração bruta do vídeo e o ganho de velocidade antes da conversão e do arquivamento.
+
+O vídeo bruto inclui marcas de início e fim desenhadas pelo PS1. O recorte publicado usa essas marcas e sai a 640 × 480 e 60 fps. Os dados de desempenho usam `replay_tick` no relógio de simulação de 30 Hz. Para gravar um replay ou percurso em tempo real, use por exemplo `.\capture.ps1 -S02 -Obs -Fast:$false`. O jogo interativo com `-Play` e as sequências que dependem do tempo das teclas do host continuam em tempo real.
+
 ### Painel de desempenho
 
 O PS1 usa o mesmo `Ps1PerformancePanel` do Demo Disc, no canto superior esquerdo. Em versões da plataforma anteriores a `rendering/Ps1PerformancePanel.hpp`, o jogo desenha os mesmos dados com sua própria fonte. FPS e RAM em KiB ocupam as duas primeiras linhas. A RAM inclui o espaço até o limite alcançado pelo heap e a pilha em uso. Exclui as áreas do sistema, a VRAM e a RAM de áudio.
 
 A terceira linha mostra **Update | Draw**, em ms de CPU por quadro. Update mede leitura dos comandos e simulação. Draw inclui animação, preparação e envio da cena. O painel atualiza a cada meio segundo usando o contador HSync do PS1, com resolução de 64 µs. A simulação roda a 30 Hz. A média de Update pode aparecer como 0,0 ms por arredondamento. O log `ENG_STATS` também informa as médias em microssegundos.
+
+## Wretches da abertura
+
+[Veja a prévia com o painel](http://192.168.15.12:8794/#footage/wretch/20261216-140635Z-wretch-9f126b5fee30.mp4) ou [abra a versão limpa](http://192.168.15.12:8794/#footage/wretch/20261216-140636Z-wretch-clean-a40f17f5359b.mp4). Para repetir, compile com `.\ps1.ps1 -Marcus` e execute `.\capture.ps1 -Wretch`. O lançador reutiliza o visualizador de personagens e exige a instalação do Gears. O PS1 de desenvolvimento usa 8 MiB e CPU a 400%.
+
+Em `SP_Prison_Cine_Start.war`, os grupos de Matinee `Wretch02` e `Wretch04` compartilham a malha `Locust_Wretch`. O conversor lê os 69 ossos, os 65 canais animados, os tempos, recortes e velocidades de cada grupo. Confere a geometria com `Geist_Wretch.upk` e lê dali a textura `Locust_Wretch_CP_Tex`. `wretch_lods()` em `native/wretch.py` gera os três níveis HELE em memória com 10.292, 1.536 e 512 triângulos. Cada nível inclui os cinco clipes com o deslocamento da raiz. Use `.\verify.ps1 -Room` para conferir os leitores da Helengine e as poses.
+
+O vídeo mostra um Wretch isolado por 21,6 segundos. A câmera acompanha o modelo e olha para cima durante as duas animações da cela. A montagem usa quatro passadas de `run_a`, seguidas por `Swipe`, `Prison_A`, `Prison_B` e `climb_turn180`. O PS1 interpola 295 poses e deforma 246 vértices com 56 ossos ativos e até duas influências por vértice. O posicionamento das duas criaturas sobre a grade e a câmera original ainda precisam de integração.
 
 ## Visualizador de animações do Marcus
 

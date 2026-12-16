@@ -55,6 +55,6 @@ void tick(int edge){
     effectsTick();
     if(frame%300==0 || frame==first || frame==last || (motion.RecordedPassage && frame%30==0))
         ramsyscall_printf("ENG_OBS tick=%d yaw=%d pitch=%d x=%d z=%d\n",frame,motion.Yaw,motion.Pitch,motion.X,motion.Z);
-    ++frame;
+    replayTick=++frame;
 }
 }

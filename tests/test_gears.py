@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'native'))
 import gears
 import launch
 import obs
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import obs_metrics
 
 
 class InstallTest(unittest.TestCase):
@@ -43,6 +45,21 @@ class InstallTest(unittest.TestCase):
 
 
 class SessionTest(unittest.TestCase):
+    def test_capture_metrics_follow_simulation_not_host_speed(self):
+        log = """ENG_CAPTURE unlimited
+ENG_ROOM source=123 triangles=123 patches=8 mode=6
+[   1.0] ENG_OBS tick=0 yaw=0
+[   1.1] ENG_STATS fps10=581 ram_kib=1700 update_us=44 draw_us=1234 replay_tick=90
+[   2.7] ENG_STATS fps10=560 ram_kib=1700 update_us=51 draw_us=1345 replay_tick=600
+[   3.0] ENG_OBS end hud=1 ticks=900 hash=565 dropped=0
+"""
+        self.assertEqual(obs_metrics.windows(log)['1']['samples'],
+                         [[3000,581,1700,44,1234],[20000,560,1700,51,1345]])
+        legacy = log.replace(' replay_tick=90','').replace(' replay_tick=600','')
+        with self.assertRaises(ValueError):
+            obs_metrics.windows(legacy)
+        self.assertEqual(obs_metrics.windows(legacy.split('\n',1)[1])['1']['samples'][0][0],1500)
+
     def test_obs_gameplay_clock_and_mouse(self):
         def sample(ms, x=0, y=0, dx=0, dy=0, **keys):
             return dict(ms=ms,move_x=x,move_y=y,mouse_dx=dx,mouse_dy=dy,

@@ -11,6 +11,7 @@ const Patch* surfaces;
 unsigned count,seam;
 unsigned layer;
 int mode, tour=-1;
+bool markTour;
 bool touring(){return mode==1 || mode==3 || mode==4;}
 struct Grid { Point points[13*9]; unsigned mask[13*9]; };
 Grid grid;
@@ -40,6 +41,7 @@ void load(psyqo::GPU& gpu,const uint8_t* data){
     count=head[1];
     mode=data[16];
     seam=data[17];
+    markTour=touring() && data[18]!=0;
     check(head[0]==0x41313053 && count>0 && count<=128 && mode<=6 && seam<count);
     check((seam!=0)==(mode==2 || mode>=4));
     const auto* pixels=reinterpret_cast<const uint16_t*>(data+32);

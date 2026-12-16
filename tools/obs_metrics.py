@@ -22,15 +22,23 @@ def windows(log):
             start, samples = now, []
         elif start is not None and event.startswith('ENG_STATS '):
             values = dict(re.findall(r'(\w+)=(\d+)', event))
-            samples.append([now, *(int(values[k]) for k in ('fps10','ram_kib','update_us','draw_us'))])
+            tick = int(values.get('replay_tick', -1))
+            samples.append([now, *(int(values[k]) for k in ('fps10','ram_kib','update_us','draw_us')),tick])
         elif start is not None and event.startswith('ENG_OBS end '):
             match = re.fullmatch(rf'ENG_OBS end hud=([01]) ticks={ticks} hash=(\d+) dropped=0', event.strip())
             if not match or now<=start or not samples:
                 raise ValueError('Incomplete OBS performance data')
-            # Use the same two boundary markers as the video cut. Each value
-            # becomes visible at the end of the window, just like the overlay.
+            # Unlimited emulation varies with scene complexity. The PS1's
+            # simulation tick remains independent of encoder and host speed.
             for sample in samples:
-                sample[0] = round((sample[0]-start)*duration/(now-start))
+                tick = sample.pop()
+                if not 0 < tick <= ticks:
+                    if tick != -1 or 'ENG_CAPTURE unlimited' in log:
+                        raise ValueError('Missing PS1 simulation clock')
+                    # Historical real-time captures only have host timestamps.
+                    sample[0] = round((sample[0]-start)*duration/(now-start))
+                else:
+                    sample[0] = round(tick*duration/ticks)
             rows[match[1]] = dict(track=match[2], scene=scene, samples=samples)
             start = None
     if not rows or start is not None:
