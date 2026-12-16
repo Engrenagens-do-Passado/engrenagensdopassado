@@ -132,7 +132,7 @@ bool frame(int dropped){
     }
     return true;
 }
-bool run(Nintendo64SoundBank<8>& sound,const Nintendo64Controllers& pads){
+bool run(SoundBank& sound,const Nintendo64Controllers& pads){
     const auto* header=reinterpret_cast<const uint32_t*>(menuData);
     if(std::memcmp(menuData,"MNU1",4) || header[1]!=sizeof(menuData)-512 || header[2]!=512 || header[3]>1)
         return false;

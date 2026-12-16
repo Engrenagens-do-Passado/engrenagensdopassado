@@ -30,6 +30,27 @@ def opening_points(menu, duration, ticks, rate):
     return points + [[origin+ticks/rate,duration]]
 
 
+def gameplay_points(game, duration):
+    """Anchor the actual N64 frames to the control log and omit the encoder tail."""
+    shots = game['shots']
+    ticks = game['ticks']
+    # The 2064-tick recording has a final interval of 24 ticks. Preserve
+    # the original camera checkpoint and its 1260-tick clock as well.
+    if (ticks not in (1260,2064) or game['presented']+game['dropped']!=ticks or
+            len(shots)!=(ticks+29)//30+1 or shots[-1][0]!=ticks or
+            any(not 0<=t-30*i<=3 for i,(t,_) in enumerate(shots[:-1])) or
+            abs(shots[0][1]-game['transition']-124/60)>.45 or
+            not -.06 <= duration-shots[-1][1] <= .5):
+        raise ValueError('Missing N64 gameplay recording boundaries')
+    points = []
+    for tick,stamp in shots:
+        x = (4985+tick*2)/60
+        if points and (stamp<=points[-1][1] or abs((stamp-points[-1][1])-(x-points[-1][0]))>.35):
+            raise ValueError('Unexpected gameplay clock jump')
+        points.append([x, min(duration,stamp)])
+    return points
+
+
 def publish(group, report):
     if not re.fullmatch('[a-z0-9]+', group):
         raise ValueError('Invalid archive group')
@@ -67,7 +88,9 @@ def publish(group, report):
         # Original PC title, campaign, single player, difficulty, loading, prison.
         clock = [[463/60,0]] + [[frame/60,seconds] for frame,seconds in
                  zip((630,710,830,1158,1567),times[1:])]
-        points = opening_points(report['menu'], duration, report['ticks'], report['hz'])
+        game = report.get('gameplay')
+        points = opening_points(report['menu'], game['transition'] if game else duration,
+                                report['ticks'], report['hz'])
         if 'shots' in report['menu']:
             # The first measured pose follows loading. Keep the eight PC
             # frames between the loading edge and the first sound at 1x.
@@ -75,6 +98,8 @@ def publish(group, report):
             if clock[-1][1] <= clock[-2][1]:
                 raise ValueError('N64 loading transition out of order')
         clock += points
+        if game:
+            clock += gameplay_points(game,duration)
     if segment == 'studios':
         if (not report['video'].startswith('studios-') or (first,end)!=(612,1500)
                 or not 0 < report['second'] < duration or run['ticks']!=355):
@@ -101,6 +126,10 @@ def publish(group, report):
         item['streaming'] = dict(memory=run['memory'])
     if 'menu' in report:
         item['menu'] = report['menu']
+    if 'gameplay' in report:
+        game = report['gameplay']
+        item.update(until='o retorno da câmera', segment='campaign', preview=False,
+                    gameplay={k:v for k,v in game.items() if k!='shots'})
     path = data/('metrics-'+digest[:12]+'.json')
     if path.exists():
         if json.loads(path.read_text()) != item:
@@ -118,7 +147,7 @@ if __name__=='__main__':
         report = json.loads(Path(manifest).read_text(encoding='utf8'))
         # Only send publishing metadata. The archive keeps the complete log locally.
         report = {k:report[k] for k in ('segment','run','ticks','hz','video','referenceFrames','menu',
-                  'emulator','cpu','second') if k in report}
+                  'emulator','cpu','second','gameplay') if k in report}
         command = shlex.join(['python3','-B','-',group,json.dumps(report)])
         subprocess.run(['ssh','-T','-o','BatchMode=yes','--',host,command],
                        input=Path(__file__).read_bytes(),check=True)

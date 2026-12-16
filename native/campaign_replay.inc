@@ -135,7 +135,11 @@ bool actor(Sink& sink,const Actor& a,const Pose* poseSet,Point anchor,int facing
         const auto& f=a.indices[i];
         Point x=points[f.a],y=points[f.b],z=points[f.c];
         if(reject(x)&reject(y)&reject(z))continue;
+#ifdef ENG_TEXTURED_REPLAY
+        if(!sink.skin(&a==&companion,i,x,y,z))return false;
+#else
         if(!sink.triangle(x,y,z,f.rgb))return false;
+#endif
         submitted++;
     }
     return true;
@@ -149,11 +153,19 @@ bool room(Sink& sink,int sector){
         const auto& p=*reinterpret_cast<const Patch*>(src);
         const auto* rgb=src+sizeof(Patch);
         src=rgb+((3*p.cols*p.rows+1)&~1);
+#ifdef ENG_TEXTURED_REPLAY
+        if(!sink.active(sector,i))continue;
+#endif
         const Point a=world(p.a[0],p.a[1],p.a[2]),c=world(p.c[0],p.c[1],p.c[2]);
         Point b=world(p.b[0],p.b[1],p.b[2]);
         if(p.hinged && motion.DoorTicks)b=yard::hingedCorner(p.a[0],p.a[2],p.b[0],p.b[1]);
         const Point d{b.x+c.x-a.x,b.y+c.y-a.y,b.z+c.z-a.z};
         if(reject(a)&reject(b)&reject(c)&reject(d))continue;
+#ifdef ENG_TEXTURED_REPLAY
+        if(!sink.patch(sector,i,a,b,c,d))return false;
+        visible|=1u<<sector;
+        submitted+=2;
+#else
         Point grid[5][5];
         for(int y=0;y<=p.rows;y++)for(int x=0;x<=p.cols;x++){
             auto cell=[&](int i0,int i1,int i2){return i0+(i1-i0)*x/p.cols+(i2-i0)*y/p.rows;};
@@ -167,9 +179,13 @@ bool room(Sink& sink,int sector){
             submitted+=2;
             visible|=1u<<sector;
         }
+#endif
     }
     return true;
 }
+// A port with a localized atlas can overload drawHud for its own frame sink.
+template<class Sink>
+bool drawHud(Sink& sink){return hud::draw(sink);}
 template<class Sink>
 bool drawScene(Sink& sink,int i){
     int s=motion.ViewSin,c=motion.ViewCos;
@@ -191,7 +207,7 @@ bool drawScene(Sink& sink,int i){
     if(!actor(sink,player,locomotionPose(),yard::actor,motion.Facing,0))return false;
     if(before!=submitted)visible|=16;
     motion.ViewSin=s; motion.ViewCos=c;
-    if(!hud::draw(sink) || !sink.finish())return false;
+    if(!drawHud(sink) || !sink.finish())return false;
     ++rendered;
     return true;
 }

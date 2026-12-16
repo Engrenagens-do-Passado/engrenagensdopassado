@@ -10,7 +10,7 @@ Our goal is to bring the entire game to every platform Helengine currently suppo
 
 The campaign generator currently supports PS1 and N64. Both consoles render the prison opening in real time using the same scene timing, camera movement and character poses. The PS1 build continues into the first playable section.
 
-Use [gerar-rom.ps1](gerar-rom.ps1) to build a disc image or cartridge from your own Windows installation of the game. **Keep the original game installed.** The launcher checks it again at startup and loads the required assets into memory. Opening a generated image directly leaves it locked.
+Use [gerar-rom.ps1](gerar-rom.ps1) to build a disc image or cartridge from your own Windows installation of the game. PS1 requires the PC installation at build time. Open the exported CUE with its ISO alongside it. Development profiles and N64 still use the local launcher.
 
 ## Which version of Gears of War works?
 
@@ -48,10 +48,10 @@ The build expects Helengine and the backend for your target under `C:\dev\helwor
 | PlayStation | `helengine-ps1` with the SDK submodules and Docker image specified in its `toolchain.lock.json` |
 | Nintendo 64 | MinGW-w64 g++ with C++20 support, .NET 9 SDK, `helengine` with the C# code generator, `helengine-n64` and its `helengine-n64-build` Docker image |
 
-Run the command for your target. You can build both images on the same machine. Once the tools are installed, building works without a review server.
+For PS1, set $work to your reserved Sweet Storage directory. Run the command for your target. You can build both images on the same machine. Once the tools are installed, building works without a review server.
 
 ```powershell
-.\gerar-rom.ps1 -Gears $game -Plataforma PS1
+.\gerar-rom.ps1 -Gears $game -Plataforma PS1 -WorkRoot $work
 .\gerar-rom.ps1 -Gears $game -Plataforma N64
 ```
 
@@ -59,8 +59,8 @@ Run the command for your target. You can build both images on the same machine. 
 
 | Target | Files under `output\` | Current campaign coverage |
 | --- | --- | --- |
-| PlayStation | `ps1\Engrenagens-Campanha.cue`, `.bin` and `.ps-exe` | 8 MiB development profile. Studio videos, menu, prison opening and the first playable section. Keep the CUE and BIN together. |
-| Nintendo 64 | `n64\Engrenagens-Campanha.z64` | 4 MiB profile. Studio videos, title screen, campaign menu, difficulty selection, prison opening and handoff to live controls with the campaign HUD. The 2,064-input replay remains a separate test. |
+| PlayStation | ps1/Console-2MiB/Engrenagens.cue and .iso | Stock 2 MiB profile. Menu, opening and playable section. Use -Dev8 for the locked development image. |
+| Nintendo 64 | `n64\Engrenagens-Campanha.z64` | 4 MiB profile. Studio videos, menu, prison opening, textured gameplay, dialogue, HUD and live controls. The campaign review follows the Combat route through the ceiling camera and back to player control. |
 
 After building both targets, run `python -B tests/test_gerar_rom.py` to verify path handling, disc hashes, the PlayStation executable and the empty cartridge slots.
 
@@ -115,15 +115,17 @@ The [shared harness](tools/steps_harness.md) checks camera data, mesh geometry, 
 | `.\harness.ps1 -Opening` | Validates the shared scene and writes signatures to `output\harness\opening.json`. |
 | `.\harness.ps1 -Studios` | Builds the N64 cartridge and checks the two studio videos, audio timing and frame counts. |
 | `.\harness.ps1 -Opening -N64` | Runs the full opening in Gopher64 through tick 1,643 at 30 Hz. |
+| `.\harness.ps1 -Campaign -N64 -WorkRoot $work -Video` | Builds and records the menu, opening and first 1,260 gameplay ticks. Requires the local PC input recording identified by `native/door.py`. Omit `-Video` to run the checks without recording. |
 | `.\n64.ps1 -CheckPad` | Runs the campaign through the handoff and checks movement and release through Gopher64 on an isolated X server. Requires the built cartridge and libXtst on the emulator host. |
 | `python -B tools/check_n64_opening.py output/n64/Engrenagens-Campanha.json` | After capture, checks the archived loading icon, frame count and soundtrack against the original game. |
 | `.\harness.ps1 -Opening -N64 -Video` | Records the isolated emulator window and audio, archives the take and indexes the prison segment in the viewer. |
 | `.\harness.ps1` | Checks the 840-tick input replay against the two PlayStation reference runs. |
+| `.\harness.ps1 -FullReplay -WorkRoot $work` | Checks the 2,064 commands and the movement and camera state across DuckStation, Gopher64, Flycast and Dolphin. The PS1 run records the campaign. The other three use silent diagnostic builds with simplified materials. |
 | `.\harness.ps1 -Frame 3482 -Lod 'heater=texture','door=lod2'` | Compares two levels of detail from the same camera position. |
 
 On Nintendo 64, move with the analog stick and look with the C buttons. A runs, B interacts, L walks, Z aims and R fires. Use D-pad up for objectives and down to inspect. At the route prompt, Z selects Combat and R selects Training. Start toggles pause.
 
-In the viewer, open **Campanha** and select a platform. Yellow ranges mark recorded console footage. The PC reference continues through gaps, including the black transition after the N64 opening. The upper-left panel reports measured performance. The upper-right label shows the configured CPU percentage and available memory. Nintendo 64 uses shared video and system memory.
+In the viewer, open **Campanha** and select a platform. Yellow ranges mark recorded console footage. The [N64 ceiling view](http://localhost:8794/?emulator=gopher64#features/steps@7327) follows the recorded D-pad press at frame 7177. The player regains camera control at frame 7423. The PC reference continues after frame 7504. The upper-left panel reports measured performance. The upper-right label shows the configured CPU percentage and available memory. Nintendo 64 uses shared video and system memory.
 
 ## Add another platform
 

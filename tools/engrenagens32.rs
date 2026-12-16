@@ -55,10 +55,16 @@ fn main() {
     let mut audio=unsafe{std::fs::File::from_raw_fd(fd)};
     let mut pixels=vec![0u8;320*240*2];
     let mut frames=0;
+    let mut cycles=0u64;
+    let mut pairs=0u64;
+    let mut until=bus.cycles();
     let end:u32=std::env::var("ENG_TICKS").unwrap().parse().unwrap();
     for frame in 0..(end*3+360) {
         // Do not sample the scheduler's partial-frame wakeups as scanouts.
-        let until=bus.cycles()+bus.vblank_period();
+        let start=bus.cycles();
+        // A CPU block or a CD DMA can cross the deadline. Keep scanout on
+        // the original grid instead of accumulating that overrun every field.
+        until+=bus.vblank_period();
         while bus.cycles()<until {
             cpu.run(&mut bus,2_000_000,until,|_|false).1.unwrap();
         }
@@ -66,12 +72,22 @@ fn main() {
         let pcm=bus.spu.drain_audio();
         let tick=bus.read32(0x81ff_fffc);
         if frame%120==0 {println!("ENG_VB {frame} pc={:08x} state={tick} gp0={}",cpu.pc(),bus.gpu.gp0_write_count());}
-        if tick==0 {assert!(frame<360,"game did not initialize");continue;}
+        if tick==0 {
+            assert!(frame<360,"game did not initialize");
+            until=bus.cycles();
+            continue;
+        }
+        assert!(bus.cycles()-until<bus.vblank_period(),"skipped scanout");
         if tick>end && frames>0 {
             if disc.is_some() { println!("ENG_CD dropped={}",bus.cdrom_dropped_sectors()); }
-            println!("ENG_VIDEO frames={frames}");
+            println!("ENG_VIDEO frames={frames} cycles={cycles} pairs={pairs}");
             return;
         }
+        // Count exact audio clock edges, including partial cycles carried across fields.
+        let period=emulator_core::spu::SAMPLE_CYCLES;
+        assert_eq!(pcm.len() as u64, bus.cycles()/period-start/period);
+        cycles+=bus.cycles()-start;
+        pairs+=pcm.len() as u64;
         let a=bus.gpu.display_area();
         assert_eq!((a.width,a.height),(320,240));
         for y in 0..240 {

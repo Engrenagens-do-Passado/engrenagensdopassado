@@ -23,7 +23,11 @@ void play(Cue cue){
 // its session data and decides when to suspend the score for gameplay.
 namespace music {
 Ps1HvidAudio stream;
+#ifdef ENG_RETAIL_CAMPAIGN
+Ps1DiscStream* disc;
+#else
 const uint8_t* data;
+#endif
 unsigned length, available, cursor, underruns;
 
 void report(const char* state){
@@ -35,6 +39,27 @@ void fill(){
     // Each 256-byte packet resets prediction. Queue the last few whole
     // blocks as a short packet, then immediately wrap to the first packet.
     unsigned free=stream.FreeBytes()&~255u;
+#ifdef ENG_RETAIL_CAMPAIGN
+    // The CD ring is aligned to the song. A chunk never crosses the end of
+    // that ring. Queue completes its SPU DMA before returning the CD bytes.
+    while(free && disc && disc->Available()){
+        unsigned count=length-cursor;
+        if(count>free)count=free;
+        if(count>disc->Available())count=disc->Available()&~255u;
+        const unsigned boundary=2048-(cursor&2047);
+        if(count>boundary)count=boundary;
+        if(!count)return;
+        check(disc->ReadContiguous(count,[&](const uint8_t* p){return stream.Queue(p,count);}));
+        cursor+=count;
+        if(cursor==length){
+            check(disc->Seek(0));
+            cursor=0;
+            report("loop_queued");
+            return;
+        }
+        free=(free-count)&~255u;
+    }
+#else
     while(free && cursor<available){
         unsigned count=length-cursor;
         if(count>free)count=free;
@@ -48,15 +73,21 @@ void fill(){
         }
         free=(free-count)&~255u;
     }
+#endif
 }
 
 void volume(int level){
     stream.SetVolume(unsigned(level)*0x500);
 }
 
+#ifdef ENG_RETAIL_CAMPAIGN
+void start(Ps1DiscStream& source,unsigned bytes,int level){
+    disc=&source;
+#else
 void start(const uint8_t* source,unsigned bytes,int level){
-    check(bytes>=Ps1HvidAudio::RingBytes && !(bytes&15));
     data=source;
+#endif
+    check(bytes>=Ps1HvidAudio::RingBytes && !(bytes&15));
     available=length=bytes;
     cursor=underruns=0;
     check(stream.Open());
@@ -76,6 +107,7 @@ void tick(){
     }
 }
 
+#ifndef ENG_RETAIL_CAMPAIGN
 void pause(){
     stream.Pause();
     report("pause");
@@ -86,4 +118,5 @@ void resume(){
     check(stream.Play());
     report("resume");
 }
+#endif
 }

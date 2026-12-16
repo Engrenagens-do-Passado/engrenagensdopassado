@@ -10,15 +10,21 @@ ifeq ($(CAMPAIGN),1)
 N64_ROM_TITLE := "Engrenagens Campaign"
 GAME := /game/native/n64_opening.cpp
 $(HOST): CXXFLAGS += -I/out/generated -std=gnu++20
+ifeq ($(FULL_CAMPAIGN),1)
+$(HOST): CXXFLAGS += -DENG_N64_FULL_CAMPAIGN=1
+endif
 $(HOST): generated/CampaignOpening.cpp generated/CampaignPanel.cpp
 $(HOST): generated/CampaignMenu.cpp generated/CampaignFlow.cpp /game/native/n64_menu.inc /game/native/menu_rows.inc
 $(BUILD_DIR)/engrenagens.dfs: filesystem/menu.bin filesystem/score.wav64 $(wildcard filesystem/cue*.wav64)
 $(BUILD_DIR)/engrenagens.dfs: filesystem/stage.bin filesystem/poses.bin filesystem/opening.wav64
 $(HOST): /game/native/n64_play.inc /game/native/n64_pad.inc /game/native/n64_frame.inc
-$(BUILD_DIR)/engrenagens.dfs: filesystem/play.bin filesystem/font.bin
+$(HOST): /game/native/n64_hud.inc /game/native/n64_materials.inc
+$(BUILD_DIR)/engrenagens.dfs: filesystem/play.bin filesystem/hud.bin $(wildcard filesystem/play*.wav64)
+$(HOST): $(wildcard /game/native/campaign_*.inc /game/native/steps_*.inc /game/native/replay_*.inc)
+$(HOST): $(wildcard /game/codebase/Campaign*.cs) /game/native/obs_motion.inc /game/native/path_motion.inc
 $(BUILD_DIR)/engrenagens.dfs: filesystem/EPIC.HVD filesystem/MGS.HVD
 $(HOST): /engine/src/platform/n64/Nintendo64Movie.hpp /engine/src/platform/n64/Nintendo64Hvid.hpp
-$(BUILD_DIR)/engrenagens.elf: $(PLATFORM)/Nintendo64Renderer.o
+$(BUILD_DIR)/engrenagens.elf: $(PLATFORM)/Nintendo64Renderer.o $(PLATFORM)/Nintendo64VertexPacking.o
 else
 $(BUILD_DIR)/engrenagens.dfs: filesystem/steps.bin
 endif

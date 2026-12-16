@@ -49,7 +49,7 @@ def preserve(source, target, checksum):
         raise ValueError(f'Archive mismatch: {target}')
 
 
-def inventory():
+def inventory(session=None):
     root = Path.home()/REMOTE
     build = Path.home()/BUILD
     # Scan only the dedicated game outputs, never the longplay or unpacked resources.
@@ -64,14 +64,21 @@ def inventory():
                ('walk',build/'oxide32'),('walk',build/'oxide32-steps'),('walk',build/'oxide32-steps1x'),
                ('walk',build/'oxide32-stream'),
                ('walk',build/'oxide32-compact'),('walk',build/'oxide32-compact1x'),
+               ('walk',build/'oxide32-compact-stream'),('walk',build/'oxide32-compact1x-stream'),
                ('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
                ('obs',build/'cross'),('obs',build/'cross1x'),
                ('obs',build/'steps'),('obs',build/'steps1x'),
                ('obs',build/'door'),('obs',build/'door1x'),
                ('obs',build/'stepsaudio'),('obs',build/'stepsaudio1x'),
                ('cuts',build/'comparador/media')]
+    # The PS1 runner gives each take its own immutable file names. A new
+    # session can be verified on every volume without rereading every other
+    # platform's archive. With no selection, keep the full integrity audit.
+    if session:
+        sources = [('menu', build/'menu')]
     entries = {}
-    for path in sorted(root.glob('*/*')):
+    pattern = 'menu/*-menu-'+session+'-*' if session else '*/*'
+    for path in sorted(root.glob(pattern)):
         if path.is_file() and not path.is_symlink() and path.suffix in ('.mp4','.png'):
             entries[digest(path)] = path.relative_to(root).as_posix()
     for profile,folder in sources:
@@ -88,6 +95,8 @@ def inventory():
                 os.close(lock)
                 continue
         for p in sorted(folder.iterdir()):
+            if session and not p.name.startswith(session+'-'):
+                continue
             if not p.is_file() or p.is_symlink() or p.suffix not in ('.mp4','.png'):
                 continue
             if profile=='cuts' and not re.fullmatch(
@@ -128,17 +137,24 @@ def inventory():
     print(json.dumps(dict(entries=entries, media=media)))
 
 
-def sync():
+def sync(session=None):
     root = Path(__file__).resolve().parents[1]/'footage'
     # Inventory runs via stdin on Linux. Only the local sync needs the SSH target.
     sys.path.insert(0, str(root.parent/'native'))
     from review_host import ssh_host
     host = ssh_host()
     ssh = ['ssh','-T','-o','BatchMode=yes',host]
-    result = subprocess.run(ssh+['python3 -B - --inventory'],input=Path(__file__).read_bytes(),
+    command = 'python3 -B - --inventory'
+    if session:
+        if not re.fullmatch(r'(?:continuous-)?(?:retail-)?campaign-\d{8}-\d{6}-\d{3}', session):
+            raise ValueError('Unknown campaign session')
+        command += ' --session '+session
+    result = subprocess.run(ssh+[command],input=Path(__file__).read_bytes(),
                             stdout=subprocess.PIPE,check=True)
     report = json.loads(result.stdout)
     entries, media = report['entries'], report['media']
+    if session and not entries:
+        raise ValueError('No archived files for '+session)
     uploaded = 0
     drive_ok = DRIVE.parent.parent.is_dir()
     for sha,name in entries.items():
@@ -168,4 +184,11 @@ def sync():
 
 
 if __name__=='__main__':
-    inventory() if '--inventory' in sys.argv else sync()
+    import argparse
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--inventory',action='store_true')
+    cli.add_argument('--session',help='Verify only the recordings of this unique PS1 campaign session')
+    opts=cli.parse_args()
+    if opts.session and not re.fullmatch(r'(?:continuous-)?(?:retail-)?campaign-\d{8}-\d{6}-\d{3}', opts.session):
+        cli.error('Invalid PS1 campaign session')
+    (inventory if opts.inventory else sync)(opts.session)

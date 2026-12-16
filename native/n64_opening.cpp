@@ -7,6 +7,7 @@
 #include "platform/n64/Nintendo64FrameStats.hpp"
 #include "platform/n64/Nintendo64Hvid.hpp"
 #include "platform/n64/Nintendo64Controllers.hpp"
+#include "platform/n64/Nintendo64VertexPacking.hpp"
 #include <cmath>
 #include <cstring>
 #include "CampaignOpening.cpp"
@@ -14,11 +15,13 @@
 #include "CampaignMenu.cpp"
 #include "CampaignFlow.cpp"
 
+#define ENG_TEXTURED_REPLAY
 #include "campaign_replay.inc"
 
 using namespace helengine::n64;
 namespace r=campaignReplay;
 namespace {
+using SoundBank=Nintendo64SoundBank<12>;
 Nintendo64Video video;
 Nintendo64Renderer renderer;
 Nintendo64FrameStats stats;
@@ -167,7 +170,7 @@ void rect(int x,int y,int w,int h,int rgb,int,int u=0,int v=0,int=0,int=0){
 
 // The track contains only indexed 3D geometry. The camera, palette, texture
 // windows, depth, subtitles, effects and performance overlay stay on device.
-bool drawPose(Nintendo64SoundBank<8>& sound){
+bool drawPose(SoundBank& sound){
     unsigned begin=offsets[cursor],size=offsets[cursor+1]-begin;
     if(size>sizeof(packet) || (size&7) || dfs_seek(poses,begin,SEEK_SET)<0 ||
        dfs_read(packet,1,size,poses)!=int(size))return false;
@@ -211,7 +214,7 @@ bool drawPose(Nintendo64SoundBank<8>& sound){
     return true;
 }
 
-bool render(int shown,Nintendo64SoundBank<8>& sound){
+bool render(int shown,SoundBank& sound){
     if(!video.BeginFrame())return false;
     const auto drawStart=get_ticks_us();
     video.Clear();
@@ -260,7 +263,7 @@ int main(){
         }
         return 2;
     }
-    Nintendo64SoundBank<8> sound;
+    SoundBank sound;
     if(!playStudios())return 5;
     if(!Nintendo64RomData::Load("menu.bin",menuData)){debugf("ENG_FAIL menu data\n");return 6;}
     if(!std::memcmp(menuData,"HVID",4))while(true)sound.Update();

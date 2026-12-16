@@ -40,7 +40,7 @@ if __name__ == '__main__':
     if 'ENG_GEARS ready=1' not in text or 'ENG_DEV32 ram_banks=16' not in text or 'ENG_VIDEO frames=' not in text:
         raise RuntimeError('Did not complete the run')
     if kind == 'campaign':
-        if not all(x in text for x in ('ENG_AUDIO drained', 'underruns=0', 'mode=6', 'ENG_OBS end hud=1 ticks=840')):
+        if not all(x in text for x in ('ENG_AUDIO drained', 'underruns=0', 'mode=8', 'ENG_OBS end hud=1 ticks=840')):
             raise RuntimeError('Incomplete campaign')
     elif not re.search(r'ENG_TOUR end hud=1 peak=\d+ dropped=0', text):
         raise RuntimeError('Incomplete tour')

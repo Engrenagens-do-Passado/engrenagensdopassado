@@ -1,5 +1,10 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02,[switch]$Fast,[switch]$Wretch,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream)
-if($Stream -and (!$Dev32 -or $Steps)){throw 'Use -Dev32 -Stream para o passeio pelo CD.'}
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02,[switch]$Fast,[switch]$Wretch,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream,[switch]$Door,[switch]$Compact)
+if($Compact -and (!$Dev32 -or !$Steps)){throw 'Use -Compact com -Dev32 -Steps.'}
+if($Door){
+    if($Play -or $Dev32 -or $Stream -or $Room -or $Retail){throw 'Use -Door ou -Door -Cpu100.'}
+    $Steps=$true
+}
+if($Stream -and (!$Dev32 -or ($Steps -and !$Compact))){throw 'Use -Dev32 -Stream ou -Dev32 -Steps -Compact -Stream.'}
 $ErrorActionPreference='Stop'
 function Invoke-EngrenagensFootageSync {
     # Profiles can record concurrently. Only one copy process should inspect
@@ -23,21 +28,27 @@ if($Dev32){
     $remote='dev/helworks/builds/helengine-ps1/engrenagens/oxide32'
     # The hall tour and replay have distinct executables and scanout logs.
     if($Steps){
-        $remote+='-steps'
+        if($Compact){$remote+='-compact'}else{$remote+='-steps'}
         if($Cpu100){$remote+='1x'}
     }
     $base='C:\dev\helworks\builds\helengine-ps1\engrenagens'
     $native="$base\block32"
+    $compactArgs=@()
+    if($Compact){
+        $native="$base\block32-compact"
+        $compactArgs+='--compact'
+    }
     if($Stream){
         $remote+='-stream'
-        $native="$base\block32-stream"
+        $native=if($Compact){"$base\block32-compact-stream"}else{"$base\block32-stream"}
     }elseif(!$Steps){
         $native="$base\block32-tour"
     }
-    $profile=python -B "$PSScriptRoot/native/gears.py" --check-template "$native/out/helengine_ps1.ps-exe" --marcus --obs --steps --detect-hall
-    if($LASTEXITCODE -or $profile -notin @('full','hall','stream')){throw 'Dev32 template or Gears PC'}
-    if($Stream.IsPresent -ne ($profile -eq 'stream')){throw 'Perfil de CD incorreto. Recompile esse passeio.'}
-    if($Steps -and $profile -ne 'full'){throw 'Compile com -Dev32 -Steps para iniciar pela abertura.'}
+    $profile=python -B "$PSScriptRoot/native/gears.py" --check-template "$native/out/helengine_ps1.ps-exe" --marcus --obs --steps --detect-hall @compactArgs
+    if($LASTEXITCODE -or $profile -notin @('full','hall','stream','compact','compact-stream')){throw 'Dev32 template or Gears PC'}
+    if($Stream.IsPresent -ne ($profile -in @('stream','compact-stream'))){throw 'Perfil de CD incorreto. Recompile o perfil escolhido.'}
+    if($Compact.IsPresent -ne ($profile -in @('compact','compact-stream'))){throw 'Recompile a campanha com o perfil de poses selecionado.'}
+    if($Steps -and $profile -notin @('full','compact','compact-stream')){throw 'Compile com -Dev32 -Steps para iniciar pela abertura.'}
     $tourArgs=@('--marcus','--walk','--lancer','--room','--steps','--block')
     if(!$Steps -and $profile -notin @('hall','stream')){throw 'Compile o passeio com -Dev32.'}
     if($profile -in @('hall','stream')){$tourArgs+='--hall'}
@@ -46,7 +57,7 @@ if($Dev32){
     if($LASTEXITCODE){throw 'SSH'}
     scp -q "$native/out/helengine_ps1.ps-exe" "${server}:$remote/dev32.exe"
     if($LASTEXITCODE){throw 'Template'}
-    scp -q "$PSScriptRoot/tools/capture_oxide32.py" "$PSScriptRoot/tools/build_oxide32.py" "$PSScriptRoot/tools/engrenagens32.rs" "$PSScriptRoot/native/gears.py" "$PSScriptRoot/native/stream_pages.py" "$PSScriptRoot/native/hall_stream.py" "${server}:$remote/"
+    scp -q "$PSScriptRoot/native/review_profile.py" "$PSScriptRoot/tools/capture_oxide32.py" "$PSScriptRoot/tools/build_oxide32.py" "$PSScriptRoot/tools/engrenagens32.rs" "$PSScriptRoot/native/gears.py" "$PSScriptRoot/native/stream_pages.py" "$PSScriptRoot/native/hall_stream.py" "$PSScriptRoot/native/steps_stream.py" "${server}:$remote/"
     if($LASTEXITCODE){throw 'PSoXide inputs'}
     ssh -o BatchMode=yes $server "cd $remote && python3 -B build_oxide32.py && ./oxide32 --test"
     if($LASTEXITCODE){throw 'PSoXide 8+24'}
@@ -55,7 +66,7 @@ if($Dev32){
         $env:PYTHONPATH="$base\ue3-audit\deps;$previousPyPath"
         $clockFlag=if($Cpu100){'--cpu100'}else{''}
         if($Steps){
-            python -B "$PSScriptRoot/native/launch.py" $server "cd $remote && python3 -B capture_oxide32.py --steps $clockFlag" --marcus --walk --lancer --obs --steps --s02 --oxide
+            python -B "$PSScriptRoot/native/launch.py" $server "cd $remote && python3 -B capture_oxide32.py --steps $clockFlag" --marcus --walk --lancer --obs --steps --s02 --oxide @compactArgs
         }else{
             python -B "$PSScriptRoot/native/launch.py" $server "cd $remote && python3 -B capture_oxide32.py $clockFlag" @tourArgs
         }
@@ -126,6 +137,7 @@ if(!$Retail){
     if($Cpu100){$profileName='obs1x'}
     if($S02 -and $Obs){$profileName=if($Cpu100){'cross1x'}else{'cross'}}
     if($Steps){$profileName=if($Cpu100){'steps1x'}else{'steps'}}
+    if($Door){$profileName=if($Cpu100){'door1x'}else{'door'}}
     $remote+="/$profileName"
     $b+="\$profileName"
     $native=$b
@@ -145,7 +157,7 @@ ssh -o BatchMode=yes $server "mkdir -p $remote"
 if($LASTEXITCODE){throw 'SSH'}
 scp -q "$native\out\helengine_ps1.ps-exe" "${server}:$remote/$game.exe"
 if($LASTEXITCODE){throw 'PS-X EXE'}
-scp -q "$PSScriptRoot\tools\capture.py" "$PSScriptRoot\native\gears.py" "${server}:$remote/"
+scp -q "$PSScriptRoot\native\review_profile.py" "$PSScriptRoot\tools\capture.py" "$PSScriptRoot\native\gears.py" "${server}:$remote/"
 if($LASTEXITCODE){throw 'capture scripts'}
 if($Play){
     scp -q "$PSScriptRoot\tools\walk_window.py" "${server}:$remote/"
@@ -201,6 +213,7 @@ if($Steps){
     $flag+=' --steps'
     if(!$Play){
         $stem=if($Cpu100){'steps100'}else{'steps800'}
+        if($Door){$flag+=' --door'; $stem=if($Cpu100){'door100'}else{'door800'}}
         $files=if($CleanOnly){"$stem-clean.mp4"}else{"$stem.mp4"}
     }
 }
@@ -216,6 +229,7 @@ try {
     if($Marcus){$launchArgs+='--marcus'}
     if($Intro){$launchArgs+='--intro'}
     if($Steps){$launchArgs+='--steps'}
+    if($Door){$launchArgs+='--door'}
     if($Wretch){$launchArgs+='--wretch'}
     if($Lancer){$launchArgs+='--lancer'}
     if($Walk){$launchArgs+='--walk'}
@@ -239,7 +253,7 @@ Invoke-EngrenagensFootageSync
 if($logCode -or $runCode){throw 'DuckStation'}
 if($Obs){
     $review='dev/helworks/builds/helengine-ps1/engrenagens/comparador/data'
-    $track=if($Steps){'steps.json'}elseif($S02){'passage.json'}else{'obs.json'}
+    $track=if($Door){'door.json'}elseif($Steps){'steps.json'}elseif($S02){'passage.json'}else{'obs.json'}
     scp -q "$b\$track" "${server}:$review/$track"
     if($LASTEXITCODE){throw 'Falha ao publicar a linha do tempo no comparador.'}
 }

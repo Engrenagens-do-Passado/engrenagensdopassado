@@ -1,92 +1,19 @@
 // Shoulder camera. World and skinned coordinates use 1/64 mesh units.
 namespace yard {
 #if defined(ENG_OBS)
-constexpr int lens=206;
+int lens=206;
 #else
 constexpr int lens=252;
 #endif
-int focusX,focusZ;
-int centre, pivot, distance, shoulder, tiltCos, tiltSin, horizon, sideSin, sideCos;
-Point actor;
+#include "steps_camera.inc"
 unsigned triangles=0, peak=0;
-Point rotate(int x,int z){
-    x-=focusX;
-    z-=focusZ;
-    return {((x*motion.ViewCos-z*motion.ViewSin)>>10)-shoulder,0,
-            (x*motion.ViewSin+z*motion.ViewCos)>>10};
-}
-Point tilt(int x,int y,int z){
-    int down=pivot-y;
-    return {x,(down*tiltCos-z*tiltSin)>>10,distance+((z*tiltCos+down*tiltSin)>>10)};
-}
-void setup(bool close){
-    // Ease the shoulder view in on the same clock as the pose. Remove follow
-    // lag at full aim to keep lateral movement clear of the screen centre.
-    const int t=motion.AimWeight;
-    const int a=t*t*(768-2*t)>>16;
-    focusX=blend(motion.CameraX,motion.X,a);
-    focusZ=blend(motion.CameraZ,motion.Z,a);
-    pivot=blend((close?124:90)*64-motion.RoadieWeight*8,141*64,a);
-    distance=blend((close?200:304)*64,44*64,a);
-    shoulder=blend((close?45:25)*64,41*64,a);
-#if defined(ENG_OBS)
-    // Keep the eye inside the room, including the trip through the doorway.
-    if(motion.Passage){
-        int enter=clamp((motion.X-386*64)/43,0,256);
-        distance=blend(distance,blend(125*64,44*64,a),enter);
-        pivot=blend(pivot,141*64,enter);
-    }
-#if defined(ENG_STEPS)
-    int pan=path::weight();
-    shoulder=blend(shoulder,-31*64,pan);
-    distance=blend(distance,144*64,pan);
-    pivot=blend(pivot,173*64,pan);
-#endif
-    int eyeX=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
-    int eyeZ=focusZ-((motion.ViewSin*shoulder+motion.ViewCos*distance)>>10);
-    // The angled door reaches Z=-146. Push the eye forward as it leaves
-    // the open channel. Clamping only to the back wall puts the camera
-    // behind the door when facing the exit along the hall.
-    int through=clamp((motion.Z+180*64)/24,0,256);
-    int gate=clamp((ab(eyeX)-48*64)/16,0,256);
-    int eyeLimit=blend(-568*64,-105*64,through*gate>>8);
-    int edge=eyeZ<-130*64?blend(68*64,466*64,through):466*64;
-    int limitX=edge,limitZ=332*64;
-    if(motion.Passage){
-        // Keep the lens in the same chamber or in the free part of the jamb.
-        bool throughDoor=motion.X>496*64;
-        if(throughDoor || (eyeX>466*64 && motion.X>418*64 && ab(motion.Z-112*64)<64*64)){
-            limitX=855*64;
-            if(eyeX<540*64 && throughDoor && ab(motion.Z-112*64)>65*64)
-                focusX+=540*64-eyeX;
-            eyeLimit=eyeX<540*64?35*64:6*64;
-            limitZ=eyeX<540*64?189*64:218*64;
-        }
-    }
-    focusZ+=clamp(eyeZ,eyeLimit,limitZ)-eyeZ;
-    focusX+=clamp(eyeX,-edge,limitX)-eyeX;
-#endif
-    centre=blend(close?151:122,120,a);
-    int pitch=blend(close?960:1780,0,a)-motion.Pitch;
-#if defined(ENG_STEPS)
-    centre=blend(centre,120,pan);
-    pitch=blend(pitch,2240,pan);
-#endif
-    tiltSin=motion.Wave(pitch);
-    tiltCos=motion.Wave(pitch+16384);
-    horizon=centre-lens*tiltSin/tiltCos;
-    actor=rotate(motion.X,motion.Z);
-}
 Point screen(Point p){
     // In the close shoulder view the back of the torso and its floor shadow
     // can pass behind the camera. Keep their projection outside the viewport.
     if(p.z<4*64)p.z=4*64;
     return {clamp(160+p.x*lens/p.z,-310,630),clamp(centre+p.y*lens/p.z,-125,365),p.z};
 }
-Point world(int x,int y,int z){
-    Point q=rotate(x*64,z*64);
-    return tilt(q.x,y*64,q.z);
-}
+#include "steps_scene.inc"
 Point project(int x,int y,int z){
     Point q=rotate(x,z);
     return screen(tilt(q.x,y,q.z));

@@ -282,7 +282,12 @@ def scenery(scene):
     return parts
 
 
-def packet(steps=False):
+def packet(steps=False, *, compact=False, packed=False):
+    if packed and not compact:
+        raise ValueError('Packed player requires a compact opening')
+    limit = gears.opening_bytes(compact, packed)
+    if compact and not steps:
+        raise ValueError('Compact tracks end at the campaign handoff')
     intro.verify()
     scene = intro.Level(package=wretch.SCENE,checksum=wretch.SCENE_HASH)
     xyz,basis = camera_path(scene,np.arange(END)/intro.FPS)
@@ -296,9 +301,24 @@ def packet(steps=False):
         from steps_audio import timed
         cues = timed(cues)
     lines,font = captions.typeset(cues,intro.FPS)
-    data = camera+lines+b''.join(parts)
-    raw = struct.pack('<4sIHH',b'CIN2',12+len(data),END,len(parts))+data
+    if compact:
+        from intro_compact import SCRATCH_BYTES, compact_actors, group_uploads, work_bytes
+        from stream_pages import PAGE
+        parts = compact_actors(parts, linked=packed)
+        tracks, uploads = group_uploads(parts)
+        # Font DMA completes before the per-actor cache and upload scratch.
+        # Larger transform scratch is only created after all tiles return.
+        work = work_bytes(parts)
+        if (work-SCRATCH_BYTES+PAGE > captions.FONT_BYTES or
+                12+len(camera)+len(lines)+len(tracks)+work > limit):
+            raise ValueError('CIN3 scratch overlaps a live actor or texture')
+        data = camera+lines+tracks+uploads
+    else:
+        data = camera+lines+b''.join(parts)
+    raw = struct.pack('<4sIHH',b'CIN3' if compact else b'CIN2',12+len(data),END,len(parts))+data
     print('Opening data:',len(raw))
-    if len(raw)+captions.FONT_BYTES>gears.INTRO_BYTES:
+    if compact:
+        return gears.seal_opening(raw, font, packed=packed)
+    if len(raw)+captions.FONT_BYTES>limit:
         raise ValueError('Not enough space for the scene and its scratch buffer')
-    return raw.ljust(gears.INTRO_BYTES-captions.FONT_BYTES,b'\0')+font
+    return raw.ljust(limit-captions.FONT_BYTES,b'\0')+font

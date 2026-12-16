@@ -2,9 +2,12 @@
   "projectFormatVersion": 1,
   "name": "Engrenagens do Passado",
   "version": "1.0.0",
-  "requiredEngineVersion": "1.0.0\u002Baab847c909a642846a3fb4fad79e6a90cd824276",
+  "requiredEngineVersion": "1.0.0\u002Bd792aaf0c14dc168725d27681e2ee7252479818b",
   "supportedPlatforms": [
-    "ps1"
+    "ps1",
+    "dc",
+    "gamecube",
+    "n64"
   ],
   "created": "2026-12-15T00:32:26.9968662Z",
   "lastOpened": "2026-12-15T00:32:26.9968662Z",
@@ -12,6 +15,18 @@
   "sceneRouting": {
     "platforms": {
       "ps1": {
+        "bootSceneId": "Bastiao",
+        "sceneAliases": {}
+      },
+      "dc": {
+        "bootSceneId": "Bastiao",
+        "sceneAliases": {}
+      },
+      "gamecube": {
+        "bootSceneId": "BastiaoGC",
+        "sceneAliases": {}
+      },
+      "n64": {
         "bootSceneId": "Bastiao",
         "sceneAliases": {}
       }

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Engine>C:\dev\helworks\helengine\engine</Engine>
+    <OutputPath Condition="'$(GameCubeCliRoot)' != ''">$(GameCubeCliRoot)</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GameCubeBuild.cs"/>
+    <ProjectReference Include="$(Engine)\helengine.editor.portableimporter\helengine.editor.portableimporter.csproj"/>
+    <ProjectReference Include="$(Engine)\helengine.editor.windows.audioimporter\helengine.editor.windows.audioimporter.csproj"/>
+  </ItemGroup>
+</Project>

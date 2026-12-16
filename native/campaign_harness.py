@@ -137,6 +137,38 @@ def opening():
     return unpack(packet(steps=True))
 
 
+def gameplay_sounds(transition_ticks=0):
+    """Yield original PCM for the score, ambience, contacts, prompt and both paths."""
+    gears.require_game()
+    import numpy as np
+    import steps_audio as audio
+    import path_ui
+    scene = audio.Level(audio.ROOT, audio.wretch.SCENE, audio.wretch.SCENE_HASH)
+    room = audio.Level(audio.ROOT, audio.ROOM, audio.ROOM_HASH)
+    rate = audio.RATE
+    bed = audio.background(scene,room)[round(audio.HANDOFF*rate):].copy()
+    if transition_ticks:
+        # In a timed recording the screen is black while PC music continues.
+        # Keep live input immediate. Both versions use the same handoff sample.
+        count = round(transition_ticks*rate/OPENING.rate)
+        if count<512 or count>round(audio.LOAD_GAP*rate):
+            raise ValueError('Invalid campaign loading interval')
+        start = round((audio.HANDOFF-audio.MUSIC_START)*rate)
+        lead = audio.wave(scene,'Music_Menu')[start:start+count].copy()
+        lead[:512] *= np.linspace(0,1,512)
+        lead[-512:] *= np.linspace(1,0,512)
+        bed = np.concatenate((lead,bed))
+    yield rate, bed
+    yield rate//2, audio.ambient_samples(room)
+    floor = audio.Level(audio.ROOT,audio.LEVEL,audio.LEVEL_HASH)
+    for samples in audio.contact_samples(floor,audio.Level(audio.ROOT,*audio.BODY)):
+        yield rate, samples
+    yield rate, audio.wave(audio.Level(audio.ROOT,*audio.INTERFACE),'SplittingUp')*.62
+    speech = audio.Level(audio.ROOT,audio.intro_captions.LOCALIZED,audio.intro_captions.CHECKSUM)
+    for name in path_ui.LINES:
+        yield rate, audio.wave(speech,name,export=path_ui.EXPORTS.get(name))*.9
+
+
 def soundtrack():
     """Mix only the campaign opening, without the playback-rate correction specific to PS1."""
     gears.require_game()

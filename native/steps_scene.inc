@@ -6,7 +6,14 @@ Point world(int x,int y,int z){
 Point facingPoint(int x,int y,int z,int c,int s){
     return {(x*c-y*s)>>10,z,(x*s+y*c)>>10};
 }
-unsigned reject(Point p){
+// The streamed PS1 profile keeps the camera-space vertices in the grid.
+// A reference avoids copying five words for each clipping plane test.
+#ifdef ENG_STEPS_STREAM
+using GridPointArg=const Point&;
+#else
+using GridPointArg=Point;
+#endif
+unsigned reject(GridPointArg p){
     int h=p.x*lens,v=p.y*lens;
     return (p.z<24*64?1u:0u)|(h < -162*p.z?2u:0u)|(h>162*p.z?4u:0u)|
            (v<-(centre+2)*p.z?8u:0u)|(v>(242-centre)*p.z?16u:0u);

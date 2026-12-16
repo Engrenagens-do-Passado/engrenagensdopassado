@@ -4,10 +4,13 @@
   <OutputType>Exe</OutputType>
   <AssemblyName>Engrenagens</AssemblyName>
   <ImplicitUsings>enable</ImplicitUsings>
+  <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   <Engine>C:\dev\helworks\helengine\engine</Engine>
  </PropertyGroup>
  <ItemGroup>
   <Using Include="helengine" />
+  <Compile Include="Program.cs" />
+  <Compile Include="GameCubeScene.cs" />
   <Compile Include="../codebase/*.cs" />
   <ProjectReference Include="$(Engine)\helengine.editor\helengine.editor.csproj" />
   <ProjectReference Include="$(Engine)/helengine.editor.portableimporter/helengine.editor.portableimporter.csproj" />

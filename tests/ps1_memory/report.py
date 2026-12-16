@@ -17,8 +17,8 @@ def read(path):
 
 
 def entries(text, tag):
-    return [dict((k, int(v) if v.isdecimal() else v) for k, v in
-                 re.findall(r'([a-z0-9_]+)=(\w+)', line))
+    return [dict((k, int(v) if v.removeprefix('-').isdecimal() else v) for k, v in
+                 re.findall(r'([a-z0-9_]+)=(-?\w+)', line))
             for line in text.splitlines() if line.startswith(tag+' ')]
 
 
@@ -68,6 +68,34 @@ def tour(path, filename):
     return record
 
 
+def page_costs(log):
+    costs = entries(log, 'MEM_PAGE')
+    # Older logs have one MEM_LIVE record without a size sweep.
+    if costs and [v['slots'] for v in costs] != [8, 16, 32, 64, 128]:
+        raise ValueError('Missing allocator page size')
+    for v in costs:
+        one = 12+v['slots']*(64+4)
+        high = ((200+v['slots']-1)//v['slots'])*one
+        if (v['updates'], v['replaced'], v['kept'], v['one'], v['high'], v['shrunk'], v['final']) != (
+                1000, 50, 150, one, high, one, 0):
+            raise ValueError('Allocator leaked, failed to shrink or measured another workload')
+        for field in ('create', 'free'):
+            v[field+'_50_ms'] = round(v[field]*HSYNC_MS/v['updates'], 5)
+        v['cold_200_ms'] = round(v['cold']*HSYNC_MS, 3)
+        v['trim_ms'] = round(v['trim']*HSYNC_MS, 3)
+        v['total_200_bytes'] = high+v['metadata']
+    cycles = entries(log, 'MEM_CYCLE')
+    if cycles:
+        if [v['slots'] for v in cycles] != [v['slots'] for v in costs]:
+            raise ValueError('Incomplete page cycle sweep')
+        for page, cycle in zip(costs, cycles):
+            if cycle['rounds'] != 128 or cycle['count'] != 200:
+                raise ValueError('Incorrect cycle workload')
+            page['cold_200_mean_ms'] = round(cycle['cold']*HSYNC_MS/cycle['rounds'], 5)
+            page['trim_to_one_mean_ms'] = round(cycle['trim']*HSYNC_MS/cycle['rounds'], 5)
+    return costs
+
+
 def probe(folder):
     report = {}
     for manifest in sorted(folder.glob('*.json')):
@@ -84,13 +112,14 @@ def probe(folder):
             row.update(result, total_ms=round(result['total']*HSYNC_MS, 3),
                        worst_decode_ms=round(result['worst']*HSYNC_MS, 3))
         report[manifest.stem] = rows
+        pages = page_costs(log)
         if 'allocator' not in report:
             churn = entries(log, 'MEM_CHURN')
             for v in churn:
                 for field in ('create', 'free'):
                     v[field+'_batch_ms'] = round(v[field]*HSYNC_MS/v['batches'], 4)
             report['allocator'] = dict(live=only(log, 'MEM_LIVE'), batches=churn,
-                                       limits=only(log, 'MEM_CHECK'))
+                                       limits=only(log, 'MEM_CHECK'), pages=pages)
     if not report:
         raise ValueError(f'No measurements in {folder}')
     return report

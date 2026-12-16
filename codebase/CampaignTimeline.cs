@@ -50,6 +50,15 @@ namespace Engrenagens {
 
         public bool ChoiceSound() { return age==Prompt-7 && !done; }
 
+        // The opening question spans four caption panels but uses one sound.
+        // Each reply starts once, even when the player waits at the prompt.
+        public int VoiceCue() {
+            if(done) return -1;
+            if(age==0) return 0;
+            if(response==22 || response==151) return Caption()-9;
+            return -1;
+        }
+
         // Each line indexes the same localized table on every platform.
         public int Caption() {
             if(done || age<0 || waiting) return -1;

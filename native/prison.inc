@@ -46,7 +46,12 @@ struct Background {
 #endif
     Ps1FrameContext::ClearFragment clear;
     psyqo::OrderingTable<256> table;
-    psyqo::Fragments::SimpleFragment<psyqo::Prim::TexturedTriangle> faces[capacity];
+    using Fragment=psyqo::Fragments::SimpleFragment<psyqo::Prim::TexturedTriangle>;
+#ifdef ENG_STREAM_MOTION
+    Ps1InlineFramePages<Fragment,ENG_STEPS_FACE_BASE,128,capacity> faces;
+#else
+    Fragment faces[capacity];
+#endif
 };
 #if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
 struct FramePair { Background slots[2]; Grid grid; };
@@ -65,6 +70,9 @@ Background& frameAt(unsigned parity){
 }
 void begin(psyqo::GPU& gpu){
     frame=&frameAt(gpu.getParity()&1);
+#ifdef ENG_STREAM_MOTION
+    check(frame->faces.Begin(gpu));
+#endif
     frame->table.clear();
     gpu.getNextClear(frame->clear.primitive,rgb(0x131413));
     check(ctx->BeginCamera(false,{}));
@@ -167,11 +175,7 @@ void camera(){
     horizon=centre-lens*tiltSin/tiltCos;
 }
 
-unsigned reject(Point p){
-    int h=p.x*lens,v=p.y*lens;
-    return (p.z<24*64?1u:0u)|(h < -162*p.z?2u:0u)|(h>162*p.z?4u:0u)|
-           (v<-(centre+2)*p.z?8u:0u)|(v>(242-centre)*p.z?16u:0u);
-}
+
 int side(const Point& p,int plane){
     if(plane==0)return p.z-24*64;
     // Leave guard bands around the screen. GPU coordinate limits are
@@ -181,7 +185,7 @@ int side(const Point& p,int plane){
     if(plane==3)return p.z+p.y;
     return p.z-p.y;
 }
-Point crossEdge(Point p,Point q,int a,int b){
+Point crossEdge(GridPointArg p,GridPointArg q,int a,int b){
     int t=(a*4096)/(a-b);
     return {p.x+((q.x-p.x)*t>>12),p.y+((q.y-p.y)*t>>12),
             p.z+((q.z-p.z)*t>>12),p.u+((q.u-p.u)*t>>12),p.v+((q.v-p.v)*t>>12)};
@@ -207,8 +211,14 @@ void emit(const Patch& s,const Point& a,const Point& b,const Point& c){
     if((a.x<0 && b.x<0 && c.x<0)||(a.x>319 && b.x>319 && c.x>319)||
        (a.y<0 && b.y<0 && c.y<0)||(a.y>239 && b.y>239 && c.y>239))return;
     if((a.x-b.x)*(a.y-c.y)==(a.y-b.y)*(a.x-c.x))return;
+#ifdef ENG_STREAM_MOTION
+    auto* packet=frame->faces.Reserve(triangles);
+    if(!packet){++dropped;return;}
+    auto& frag=*packet;
+#else
     if(triangles>=Background::capacity){++dropped;return;}
     auto& frag=frame->faces[triangles];
+#endif
     auto& p=frag.primitive;
 #if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
     p.setColor(tint);
@@ -255,7 +265,7 @@ void orderTile(const Patch& s,const Point& a,const Point& b,const Point& c,const
 // Keep clipping off the common path for four fully visible corners.
 [[gnu::noinline]]
 #endif
-void tile(const Patch& s,Point a,Point b,Point c,Point d,unsigned mask){
+void tile(const Patch& s,GridPointArg a,GridPointArg b,GridPointArg c,GridPointArg d,unsigned mask){
     orderTile(s,a,b,c,d);
     Point corners[2][10];
     auto* v=corners[0];
@@ -275,24 +285,13 @@ void render(){
 #if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
     auto& grid=packets->grid;
 #endif
-    int eye=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
-    bool inside=eye>=496*64;
-    // Reject a whole room when its only portal is completely out of view.
-    // A camera on the threshold can see both sides regardless of direction.
-    bool hidden=false;
-    if(seam && ab(eye-496*64)>48*64){
-        int x=inside?512:480;
-        hidden=(reject(world(x,0,16))&reject(world(x,288,16))&
-                reject(world(x,0,208))&reject(world(x,288,208)))!=0;
-    }
-    bool hideHall=hallStart && eye<848*64 &&
-        (reject(world(896,0,16))&reject(world(896,288,16))&
-         reject(world(896,0,208))&reject(world(896,288,208)));
-    unsigned visible=hideHall?hallStart:count;
+    const auto rooms=visibility(seam,hallStart);
+    const bool inside=rooms.inside;
+    unsigned visible=rooms.hideHall?hallStart:count;
     for(unsigned i=0;i<visible;++i){
         const Patch& s=surfaces[i];
         bool next=seam && i>=seam;
-        if(hidden && inside!=next)continue;
+        if(rooms.hidden && inside!=next)continue;
         if(mode>=7)layer=s.order;
         else if(!seam)layer=s.order>250?s.order:s.order-200;
         else if(next){
@@ -307,12 +306,8 @@ void render(){
         Point a=world(s.a.x,s.a.y,s.a.z),b=world(s.b.x,s.b.y,s.b.z),c=world(s.c.x,s.c.y,s.c.z);
 #if defined(ENG_STEPS) && !defined(ENG_HALL)
         // Layer 222 is the hinged panel, with its pivot at the first column.
-        if(mode==8 && s.order==222 && motion.DoorTicks){
-            const int angle=motion.DoorAngle();
-            const int span=s.b.x-s.a.x;
-            b=world(s.a.x+((span*motion.Wave(angle+16384))>>10),s.b.y,
-                    s.a.z+((span*motion.Wave(angle))>>10));
-        }
+        if(mode==8 && s.order==222 && motion.DoorTicks)
+            b=hingedCorner(s.a.x,s.a.z,s.b.x,s.b.y);
 #endif
         Point d={b.x+c.x-a.x,b.y+c.y-a.y,b.z+c.z-a.z};
         if(reject(a)&reject(b)&reject(c)&reject(d))continue;
@@ -323,16 +318,35 @@ void render(){
         texturePage.set(psyqo::Prim::TPageAttr::Tex4Bits);
 #endif
         int su=4096/s.cols,sv=4096/s.rows;
+#ifdef ENG_STEPS_STREAM
+        // Keep the fractional part until the same shift as the original
+        // interpolation. Align the last column with the exact patch edge.
+        const int dx=(b.x-a.x)*su,dy=(b.y-a.y)*su,dz=(b.z-a.z)*su,du=(s.right-s.u)*su;
+#endif
         for(int y=0;y<=s.rows;++y){
             int ty=y==s.rows?4096:sv*y;
+#ifdef ENG_STEPS_STREAM
+            const int ax=(c.x-a.x)*ty,ay=(c.y-a.y)*ty,az=(c.z-a.z)*ty;
+            const int v=s.v*256+((s.bottom-s.v)*ty>>4);
+            int px=ax,py=ay,pz=az,u=0;
+#endif
             for(int x=0;x<=s.cols;++x){
-                int tx=x==s.cols?4096:su*x;
                 int j=(y&1)*13+x;
                 auto& p=grid.points[j];
+#ifdef ENG_STEPS_STREAM
+                if(x==s.cols){
+                    p={b.x+(ax>>12),b.y+(ay>>12),b.z+(az>>12),s.right*256,v};
+                }else{
+                    p={a.x+(px>>12),a.y+(py>>12),a.z+(pz>>12),s.u*256+(u>>4),v};
+                    px+=dx;py+=dy;pz+=dz;u+=du;
+                }
+#else
+                int tx=x==s.cols?4096:su*x;
                 p={a.x+(((b.x-a.x)*tx+(c.x-a.x)*ty)>>12),
                    a.y+(((b.y-a.y)*tx+(c.y-a.y)*ty)>>12),
                    a.z+(((b.z-a.z)*tx+(c.z-a.z)*ty)>>12),
                    s.u*256+((s.right-s.u)*tx>>4),s.v*256+((s.bottom-s.v)*ty>>4)};
+#endif
                 grid.mask[j]=reject(p);
 #if defined(ENG_HALL) || defined(ENG_RECYCLE_PACKETS)
                 if(!grid.mask[j]){

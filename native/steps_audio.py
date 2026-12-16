@@ -18,6 +18,11 @@ ROOM_HASH = 'bef555b973d03daee8aa4ef7d5a096e1b69e31087eefd03b06b93f45d86ce2ba'
 PRISON_AUDIO = 'Maps/SP_Prison/SP_Prison_Audio.war'
 PRISON_AUDIO_HASH = '581a5d36d7796fd095b2946e867200776be7caec709b2c3c33dfbb5fae49c580'
 INTERFACE = ('Sounds/Interface_Audio.upk','8e208c9ef4a93b1a4bf5fa6ab3bfbc3c934f8af94cbf9b5cc1229b4b9947cedd')
+BODY = ('Sounds/Foley_BodyMoves.upk','92e33edd8b9ef980fae911de964a1293680dd9d8dfe37e5768975f40a97f2034')
+BATTLE = ('Sounds/Ambient_Weapons.upk','5331ac60ec09f7a6c7d6299b0971426481f3d8c3c5ad6ba95cd676159f67978a')
+# Quiet background accents chosen for the prison, not events timed from the PC.
+DISTANT = ((58.3,.26,'DistantAutomaticB02'),(67.35,.13,'DistantExplosionA01'),
+           (80.25,.19,'DistantGun03'))
 # Cross-correlation peaks against the PC take 20261216-145049Z, rounded to 30 Hz.
 # FaceFX and InterpTrackSound have different offsets. Use one clock for text and voice.
 TICKS = (559,813,864,1087,1200,1297,1318,1425,1506,1555,1614)
@@ -109,8 +114,8 @@ def mix(tracks, rate):
     return np.tanh(output)
 
 
-def ambient_loop(room):
-    """Encode the same looping track for the complete bank and the direct hall tour."""
+def ambient_samples(room):
+    """Return seamless half-rate PCM for all platform audio encoders."""
     half = RATE//2
     air = wave(room,'interior_room01',half)
     wind = wave(room,'exterior_wind27',half)
@@ -121,7 +126,11 @@ def ambient_loop(room):
     length = (len(air)-half//4)//28*28
     fade = np.linspace(0,1,len(air)-length)
     ambience[:len(fade)] = ambience[length:]*(1-fade)+ambience[:len(fade)]*fade
-    return adpcm(ambience[:length],loop=True)
+    return ambience[:length]
+
+
+def ambient_loop(room):
+    return adpcm(ambient_samples(room),loop=True)
 
 
 def hall_loop():
@@ -158,6 +167,7 @@ def background(scene,room, *, tail=.18):
     attack = wave(scene,'WretchAAttackSmall03')
     insect = wave(room,'InsectWizz07')
     fan = wave(prison,'machine_fan02')
+    battle = Level(ROOT,*BATTLE)
     bed = mix([(MUSIC_START,1.02,continuous(wave(scene,'Music_Menu'))),
                (MUSIC_START,.24,continuous(wave(room,'interior_factory04'),loop=True)),
                (MUSIC_START,.12,continuous(wave(room,'exterior_wind27'),loop=True)),
@@ -167,12 +177,32 @@ def background(scene,room, *, tail=.18):
                (4.509,.45,wave(scene,'stinger_scare16')),
                (4.016,.23,attack),(5.6373,.44,wave(scene,'WretchAAttackSmall04')),
                (13.2456,.32,attack),(41.0288,.13,insect),(56.5321,.16,insect),
-               (60.3321,.15,np.tile(fan,2))],RATE)
+               (60.3321,.15,np.tile(fan,2)),
+               # The entry has a fixed tick in both interactive and replay modes.
+               # Put it on the existing stream to free channel 14 for the prompt.
+               (HANDOFF,.77,wave(room,'stinger_calming02')),
+               (HANDOFF+2.67,.57,wave(room,'helicopter_flyby04')),
+               *((at,gain,wave(battle,name)) for at,gain,name in DISTANT)],RATE)
     # Leave a small margin for the last SPU interrupt before the replay marker.
     bed = bed[:round((END-tail)*RATE)]
     fade = round(.38*RATE)
     bed[-fade:] *= np.linspace(1,0,fade)
     return bed
+
+
+def contact_samples(floor,body):
+    # Mix movement into the four alternating contacts. No motion means
+    # no new armour sounds, even when the player stops before the doorway.
+    for n,(variant,delay,gain) in enumerate(((4,.024,.32),(1,.037,.25),
+                                             (3,.018,.35),(5,.031,.27)),1):
+        foot = wave(floor,f'Footsteps_Marcus_Tile0{n}')
+        armour = wave(body,f'CogBodyWalk0{variant}')
+        yield mix([(0,1.,foot),(delay,gain,armour)],RATE)
+
+
+def contacts(floor,body):
+    for samples in contact_samples(floor,body):
+        yield adpcm(samples)
 
 
 def packet(*, oxide=False):
@@ -189,11 +219,8 @@ def packet(*, oxide=False):
     stream = adpcm(resample_poly(bed,*ratio),stream=True)
     half = RATE//2
     bank = [ambient_loop(room)]
-    for n in range(1,5):
-        bank.append(adpcm(wave(floor,f'Footsteps_Marcus_Tile0{n}')))
-    entry = mix([(0,.86,wave(room,'stinger_calming02',half)),
-                 (2.67,.64,wave(room,'helicopter_flyby04',half))],half)
-    bank.append(adpcm(entry))
+    bank.extend(contacts(floor,Level(ROOT,*BODY)))
+    bank.append(adpcm(wave(Level(ROOT,*INTERFACE),'SplittingUp',half)*.62))
     for _,_,name,_ in timed(intro_captions.dialogue(scene)):
         bank.append(adpcm(wave(speech,name)*.9))
     # Use the localized recordings matched to the PC take, including Marcus's
@@ -205,7 +232,7 @@ def packet(*, oxide=False):
     replies = offsets[6]+np.cumsum([0]+[len(x) for x in routes])
     if BASE+offsets[-1]>LIMIT or replies[-1]>offsets[-1]:
         raise ValueError('Prison voices exceed the SPU allocation')
-    header = HEADER.pack(b'SPU2',offsets[-1],len(choice),len(stream),*offsets[:-1],*replies[:-1])
+    header = HEADER.pack(b'SPU3',offsets[-1],len(choice),len(stream),*offsets[:-1],*replies[:-1])
     data = header+b''.join(bank)+choice+stream
     if len(data)>gears.STEPS_AUDIO_BYTES:
         raise ValueError('PS1 audio exceeds the launch slot')

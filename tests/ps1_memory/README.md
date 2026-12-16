@@ -1,5 +1,9 @@
 # Memória do passeio pelo bloco de celas
 
+A leitura contínua pelo CD durante Steps, com a trilha em RAM, está em `C:\dev\helprojs\engrenagens\tests\ps1_memory\STREAMING.md`. Para a comparação anterior, com personagem e salas residentes, veja `C:\dev\helprojs\engrenagens\tests\ps1_memory\PLAYER.md`.
+
+Este relatório registra a entrada direta no bloco. A comparação posterior de Steps, da abertura até a troca de sala, está em `C:\dev\helprojs\engrenagens\tests\ps1_memory\CAMPAIGN.md`. Ela inclui medições novas de criação, descarte e leitura de páginas. Os valores históricos abaixo foram obtidos em outras builds.
+
 Medição local de 16 de dezembro de 2026 no PSoXide de desenvolvimento, com CPU a 100%, 32 MiB de RAM e DMA nos primeiros 8 MiB. O teste verifica os 16 bancos antes de iniciar. O mapa do linker diz `development-8MiB` porque descreve a janela baixa. A execução usa o perfil de 32 MiB. Não houve teste em console físico nem no perfil de 2 MiB.
 
 ## Entrada direta
@@ -23,7 +27,7 @@ O passeio usa apenas a identificação da sessão, os dados da sala e os 46.896 
 - Apenas duas linhas de vértices ficam vivas. As células inteiramente visíveis reutilizam as projeções. As demais passam pelo recorte em coordenadas de câmera.
 - A variante de lista única levou 1.829 intervalos de vídeo numa primeira tentativa. A melhor variante com área compartilhada levou 1.294 contra 1.289 com duas listas no mesmo estágio da otimização. Foi mantida a dupla, uma por paridade do DMA. Os dois framebuffers de vídeo continuam na VRAM.
 
-## Campanha e validação
+## Referência de campanha na data do passeio
 
 Na campanha de 32 MiB desta versão, o painel chegou a 6.037 KiB na abertura, marcou 2.188 KiB na primeira amostra após a transferência do controle e 1.879 KiB na última. A reserva estática foi de 6.661.773 bytes, incluindo 149.008 bytes de instruções. O áudio terminou com 1.841.336 amostras e zero interrupções por falta de dados. Os 840 passos do replay produziram a assinatura esperada, 2216468728, sem descartes.
 

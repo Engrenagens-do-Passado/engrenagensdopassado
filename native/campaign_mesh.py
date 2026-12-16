@@ -21,6 +21,7 @@ class Detail:
     companion: int
     accessory: int
     cells: int
+    companion_accessory: int | None = None
 
 
 # Triangle budgets before the bind and before sampling animation palettes.
@@ -42,7 +43,7 @@ def colors(points, indices, body, pixels, surface, prop):
     return result
 
 
-def actor(profile, companion, order):
+def actor(profile, companion, order, *, materials=None):
     if companion:
         *raw,rig,pixels = dom.source()
         body,rig,pixels = character('dom',raw,rig,pixels)
@@ -52,9 +53,16 @@ def actor(profile, companion, order):
         pixels = np.asarray(marcus.decode_texture(raw,24389387,2048,2048,True,'Marcus diffuse'))[:,:,:3]
         body,rig,pixels = character('marcus',marcus.mesh(raw),marcus.skeleton(raw),pixels)
         points,indices = marcus.simplify(*body[:2],profile.body,vertex_limit=1400)
+    accessory = profile.companion_accessory if companion else None
     points,indices,palette,skin,surface,prop = marcus.bind_character(
-        body,rig,points,indices,profile.accessory)
-    rgb = colors(points,indices,body,pixels,surface,prop)
+        body,rig,points,indices,profile.accessory if accessory is None else accessory)
+    if materials is None:
+        rgb = colors(points,indices,body,pixels,surface,prop)
+    else:
+        pages,uv = marcus.bake_islands(pixels,surface,body[1],body[2],points,indices,prop,small=companion)
+        # Let the platform group faces by texture without changing bones or poses.
+        indices = indices[materials.actor(companion,pages,uv)]
+        rgb = np.zeros((len(indices),3),dtype='u1')
     if companion:
         t,r = animation_set('dom',rig,{'idle':dom.idle(rig)})['idle']
         poses = np.concatenate((marcus.quantize(r[::5,palette],4096).reshape(10,len(palette),9),
@@ -74,7 +82,7 @@ def actor(profile, companion, order):
             +vertices+faces+np.frombuffer(poses,'<i2').astype(order+'i2').tobytes())
 
 
-def architecture(profile, order):
+def architecture(profile, order, *, materials=None):
     # Use the loaded HELE grid topology. Keep the three sectors independent so
     # the backend can request them at different times.
     detail = LODS[-1]
@@ -83,6 +91,8 @@ def architecture(profile, order):
                room(next(block_lods(details=(detail,),door=True))))
     result = bytearray()
     for index,sector in enumerate(sectors):
+        if materials is not None:
+            materials.sector(sector)
         model = sector.model
         result.extend(struct.pack(order+'H',len(model.submeshes)))
         for part,(light,layer) in zip(model.submeshes,sector.draw_settings,strict=True):

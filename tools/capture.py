@@ -1,6 +1,6 @@
 """Run only inside our private xvfb-run display."""
 import ctypes as ct, time, os, subprocess as sp, sys, re
-from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES, INTRO_BYTES, HANDOFF_TICK, STEPS_TICKS, STEPS_AUDIO_BYTES
+from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES, INTRO_BYTES, HANDOFF_TICK, STEPS_TICKS, STEPS_AUDIO_BYTES, DOOR_TICKS
 if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
     raise RuntimeError("Use a private xvfb-run display for game capture")
 dev8="--dev8" in sys.argv
@@ -20,6 +20,7 @@ fast="--fast" in sys.argv
 wretch="--wretch" in sys.argv
 intro="--intro" in sys.argv
 steps="--steps" in sys.argv
+door="--door" in sys.argv
 internal=fast or steps
 if fast and (play or not (intro or wretch or (walk and (obs or room))) or not dev8 or '--video' not in sys.argv):
     raise RuntimeError('Unlimited capture requires an autonomous replay or tour')
@@ -28,13 +29,10 @@ if cpu100 and not (obs and marcus and walk and dev8):
 overclock=dev8 and not cpu100
 clock=8 if overclock else 1
 
-def stamp(filters):
-    # Burn into the review copies only. The original game recording is archived intact.
-    if not dev8:
-        return filters
-    return (filters+',drawbox=x=iw-172:y=0:w=172:h=23:color=black:t=fill,'
-            'drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf:'
-            f"text='CPU {clock*100}% RAM 8 MiB':expansion=none:fontcolor=white:fontsize=15:x=w-text_w-5:y=4")
+from review_profile import profile
+hardware=profile('duckstation',clock*100,8 if dev8 else 2)
+stamp=hardware.filter
+print('ENG_BUILD', hardware.emulator, hardware.label, flush=True)
 
 obs_names=('clean',) if '--clean-only' in sys.argv else ('replay',) if steps else ('replay','clean')
 if play and not (walk and marcus and dev8 and '--video' in sys.argv):
@@ -167,7 +165,10 @@ L1 = SDL-0/LeftShoulder
 L2 = SDL-0/+LeftTrigger
 R2 = SDL-0/+RightTrigger
 Square = SDL-0/X
+Circle = SDL-0/B
 L3 = SDL-0/LeftStick
+R3 = SDL-0/RightStick
+Select = SDL-0/Back
 Start = SDL-0/Start
 """)
 env=dict(os.environ,SDL_AUDIO_DRIVER='disk',SDL_DISKAUDIOFILE=str(base/'game.raw'),SDL_AUDIO_DISK_OUTPUT_FILE=str(base/'game.raw'),PULSE_SERVER='unix:'+str(base/'no-sound'),ALSA_CONFIG_PATH=str(base/'asound.conf'),XDG_DATA_HOME=str(base/'data'),XDG_CONFIG_HOME=str(base/'config'),XDG_CACHE_HOME=str(base/'cache'),QT_QPA_PLATFORM='xcb',LIBGL_ALWAYS_SOFTWARE='1')
@@ -188,7 +189,7 @@ def key(name,state):
     xt.XTestFakeKeyEvent(display,code,state,0)
     x.XFlush(display)
 def snap(name):
-    sp.run(['ffmpeg','-loglevel','error','-y','-f','x11grab','-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],'-frames:v','1',name+'.png'],check=True)
+    sp.run(['ffmpeg','-loglevel','error','-y','-f','x11grab','-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],'-vf',stamp(),'-frames:v','1',name+'.png'],check=True)
 
 def internal_video(proc,hold):
     # Record the emulated display directly. Sampling X11 at 60 Hz here
@@ -613,15 +614,27 @@ if marcus:
                       not re.search(r'ENG_AUDIO end contacts=[1-9]',runtime) or
                       'ENG_AUDIO route=0 ' not in runtime):
             raise RuntimeError('Missing game audio or SPU underrun. Rebuild -Steps and inspect emulator.log')
-        if steps and not all(marker in runtime for marker in (
+        if door:
+            for marker in ('ENG_PATH begin=220 ', 'ENG_PATH prompt=514', 'ENG_PATH selected=522 route=1',
+                           'ENG_PATH return=725 route=1 lines=63', 'ENG_DOOR tick=1110 look=12',
+                           'ENG_DOOR tick=1800 look=0 objectives=1 task=1',
+                           'ENG_DOOR tick=1990 look=0 objectives=0 task=1 open=1'):
+                if marker not in runtime:
+                    raise RuntimeError('Incomplete door replay: '+marker)
+        elif steps and not all(marker in runtime for marker in (
                 'ENG_PATH begin=202 ', 'ENG_PATH prompt=496', 'ENG_PATH selected=542 route=1',
                 'ENG_PATH return=745 route=1 lines=63')):
             raise RuntimeError('Incomplete Dom dialogue, choice or control return')
-        ticks=STEPS_TICKS if steps else 900 if s02 else OBS_TICKS
+        ticks=DOOR_TICKS if door else STEPS_TICKS if steps else 900 if s02 else OBS_TICKS
         target_frames=2*(HANDOFF_TICK+ticks) if steps else 1800 if s02 else 7203
         h=2166136261
         track_end=len(layers)-(INTRO_BYTES+STEPS_AUDIO_BYTES if steps else 0)
-        for byte in layers[track_end-OBS_BYTES:track_end-OBS_BYTES+ticks*8]:
+        controls=layers[track_end-OBS_BYTES:track_end]
+        if door:
+            if controls[:4]!=b'DOR1' or int.from_bytes(controls[4:8],'little')!=ticks:
+                raise RuntimeError('Missing packed door track')
+            controls=b''.join(controls[i:i+5]+bytes(3) for i in range(8,8+ticks*5,5))
+        for byte in controls[:ticks*8]:
             h=((h^byte)*16777619)&0xffffffff
         rows=[tuple(map(int,row)) for row in re.findall(
             r'ENG_OBS end hud=(\d) ticks=(\d+) hash=(\d+) dropped=(\d+)',runtime)]
@@ -629,14 +642,14 @@ if marcus:
         if rows!=[(int(name=='replay'),ticks,h,0) for name in obs_names]:
             raise RuntimeError('Incomplete OBS input or dropped geometry')
         if s02:
-            checkpoint=780 if steps else 360
+            checkpoint=750 if door else 780 if steps else 360
             stops=re.findall(rf'ENG_OBS tick={checkpoint} .*? x=(-?\d+) z=(-?\d+)',runtime)
             if len(stops)!=len(rows) or any(not (512*64<int(x)<844*64 and 36*64<=int(z)<=188*64)
                                             for x,z in stops):
                 raise RuntimeError('Marcus did not enter S02')
         names=obs_names
         if s02:
-            stem=('steps' if steps else 'passage')+str(clock*100)
+            stem=('door' if door else 'steps' if steps else 'passage')+str(clock*100)
             names=[stem+('-clean' if name=='clean' else '') for name in obs_names]
         elif cpu100:
             names=['cpu100' if name=='replay' else 'cpu100-clean' for name in obs_names]
@@ -775,7 +788,7 @@ if marcus:
             shots.append((name,i*3.2+.75))
     for name,when in shots:
         sp.run(['ffmpeg','-v','error','-y','-ss',str(when),'-i','test.mp4',
-                '-frames:v','1',name+'.png'],check=True)
+                '-vf',stamp(),'-frames:v','1',name+'.png'],check=True)
 elif '--video' in sys.argv:
     codec=['-c:v','copy']
     if menu:
@@ -808,4 +821,4 @@ elif '--video' in sys.argv:
                         ('loading',14.8),('play',22.6),('options',33.2),
                         ('controls',43.0),('return',44.8)]:
             sp.run(['ffmpeg','-v','error','-y','-ss',str(at),'-i','test.mp4',
-                    '-frames:v','1',name+'.png'],check=True)
+                    '-vf',stamp(),'-frames:v','1',name+'.png'],check=True)

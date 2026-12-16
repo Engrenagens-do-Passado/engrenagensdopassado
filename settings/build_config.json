@@ -9,7 +9,7 @@
           "relativePath": "scenes/Bastiao.helen",
           "providerId": "",
           "assetId": "b157a000000000000000000000000001",
-          "contentHash": "sha256:7124b93ae430ed0eaa86fe8d161fc03ab532b532f615a0fb0bee47620f90c31c"
+          "contentHash": "sha256:ea8f7bd15960c02a6c71b0d1146649b718bf280a90ef6815401c16ea3576ad43"
         }
       ],
       "sceneOrders": [
@@ -19,7 +19,82 @@
             "relativePath": "scenes/Bastiao.helen",
             "providerId": "",
             "assetId": "b157a000000000000000000000000001",
-            "contentHash": "sha256:7124b93ae430ed0eaa86fe8d161fc03ab532b532f615a0fb0bee47620f90c31c"
+            "contentHash": "sha256:ea8f7bd15960c02a6c71b0d1146649b718bf280a90ef6815401c16ea3576ad43"
+          },
+          "orderNumber": 1
+        }
+      ]
+    },
+    {
+      "platformId": "dc",
+      "render2DTextCommandReuseMemoryBudgetBytes": 0,
+      "selectedSceneReferences": [
+        {
+          "sourceKind": 1,
+          "relativePath": "scenes/Bastiao.helen",
+          "providerId": "",
+          "assetId": "b157a000000000000000000000000001",
+          "contentHash": "sha256:ea8f7bd15960c02a6c71b0d1146649b718bf280a90ef6815401c16ea3576ad43"
+        }
+      ],
+      "sceneOrders": [
+        {
+          "sceneReference": {
+            "sourceKind": 1,
+            "relativePath": "scenes/Bastiao.helen",
+            "providerId": "",
+            "assetId": "b157a000000000000000000000000001",
+            "contentHash": "sha256:ea8f7bd15960c02a6c71b0d1146649b718bf280a90ef6815401c16ea3576ad43"
+          },
+          "orderNumber": 1
+        }
+      ]
+    },
+    {
+      "platformId": "gamecube",
+      "render2DTextCommandReuseMemoryBudgetBytes": 0,
+      "selectedSceneReferences": [
+        {
+          "sourceKind": 1,
+          "relativePath": "scenes/BastiaoGC.helen",
+          "providerId": "",
+          "assetId": "b157a000000000000000000000000002",
+          "contentHash": "sha256:7c7f101895549e10b114420e0fcaf0d0079a26a8c3542396a44b74718e8ea4be"
+        }
+      ],
+      "sceneOrders": [
+        {
+          "sceneReference": {
+            "sourceKind": 1,
+            "relativePath": "scenes/BastiaoGC.helen",
+            "providerId": "",
+            "assetId": "b157a000000000000000000000000002",
+            "contentHash": "sha256:7c7f101895549e10b114420e0fcaf0d0079a26a8c3542396a44b74718e8ea4be"
+          },
+          "orderNumber": 1
+        }
+      ]
+    },
+    {
+      "platformId": "n64",
+      "render2DTextCommandReuseMemoryBudgetBytes": 0,
+      "selectedSceneReferences": [
+        {
+          "sourceKind": 1,
+          "relativePath": "scenes/Bastiao.helen",
+          "providerId": "",
+          "assetId": "b157a000000000000000000000000001",
+          "contentHash": "sha256:ea8f7bd15960c02a6c71b0d1146649b718bf280a90ef6815401c16ea3576ad43"
+        }
+      ],
+      "sceneOrders": [
+        {
+          "sceneReference": {
+            "sourceKind": 1,
+            "relativePath": "scenes/Bastiao.helen",
+            "providerId": "",
+            "assetId": "b157a000000000000000000000000001",
+            "contentHash": "sha256:ea8f7bd15960c02a6c71b0d1146649b718bf280a90ef6815401c16ea3576ad43"
           },
           "orderNumber": 1
         }

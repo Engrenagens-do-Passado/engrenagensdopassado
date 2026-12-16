@@ -19,7 +19,11 @@ class MenuRenderingTest(unittest.TestCase):
         self.assertIn('Ps1HvidAudio stream', music)
         self.assertRegex(music, r'metrics::spuBytes\s*\+=\s*Ps1HvidAudio::RingBytes')
         self.assertNotRegex(menu+music, r'psyqo::SPU|SPU_VOICES|SPU_IRQ_ADDR|dmaWrite')
-        self.assertRegex(menu, r'metrics::sceneVram\s*=\s*cursor\s*-\s*start')
+        self.assertRegex(menu, r'metrics::sceneVram\s*\+=\s*layer\.bytes\(\)')
+        self.assertIn('uploadLayer(gpu,i,block.Data+cursor)', menu)
+        retail = source('campaign_retail.inc')
+        self.assertIn('psyqo_malloc(menu::largestLayer())', retail)
+        self.assertIn('menu::uploadLayer(gpu,frontIndex,front)', retail)
         self.assertRegex(menu, r'music::start\(block.Data\+cursor,block.Length-cursor,')
 
     def test_navigation_uses_stereo_game_cues_instead_of_battle_effects(self):
@@ -34,8 +38,12 @@ class MenuRenderingTest(unittest.TestCase):
         menu = source('menu.inc')
         self.assertIn('Ps1UiBatch', menu)
         self.assertIn('Ps1UiGridFont', menu)
-        self.assertRegex(menu, r'\.Begin\s*\(')
-        self.assertRegex(menu, r'check\s*\(\s*\w+\.End\s*\(')
+        # The retail menu releases its batch on handoff. Both storage modes
+        # must finish the same batch they began and check the result.
+        begin = re.search(r'\b(\w+(?:\(\))?)\.Begin\s*\(', menu)
+        self.assertIsNotNone(begin)
+        receiver = re.escape(begin.group(1))
+        self.assertRegex(menu[begin.end():], rf'check\s*\(\s*{receiver}\.End\s*\(\s*\)\s*\)')
         self.assertNotRegex(menu, r'\b(?:quad|rect|glyph|uploadToVRAM)\s*\(')
         self.assertNotRegex(menu, r'\b(?:Prim|Fragments|OrderingTable)\b|\bTry(?:Append|Reserve)\w+')
 

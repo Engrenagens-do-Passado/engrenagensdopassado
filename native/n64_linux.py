@@ -119,7 +119,7 @@ def read_probe(proc, mode, take=None, movie=None, display_name=None):
         target=b'ENG_PLAY_STATS '
         intervals=0
     trigger=b'ENG_STUDIOS start' if mode=='studios' else b'ENG_MENU ready=1'
-    deadline = time.monotonic() + (300 if mode=='replay' else 180 if mode in ('opening','pad') else 45)
+    deadline = time.monotonic() + (300 if mode in ('replay','campaign') else 180 if mode in ('opening','pad') else 45)
     with selectors.DefaultSelector() as events:
         events.register(proc.stdout, selectors.EVENT_READ)
         pending = b''
@@ -145,15 +145,20 @@ def read_probe(proc, mode, take=None, movie=None, display_name=None):
                         take.sample()
                     if take and mode=='studios' and b'ENG_MOVIE start=1 ' in line:
                         print('ENG_SECOND',time.monotonic()-take.begin,flush=True)
-                    if take and mode=='opening' and (b'ENG_MENU page=' in line or b'ENG_SEGMENT start=' in line):
+                    if take and mode in ('opening','campaign') and (b'ENG_MENU page=' in line or b'ENG_SEGMENT start=' in line):
                         marker = re.search(rb'ENG_MENU page=(\d+)',line)
                         print('ENG_MENU_TIME', int(marker[1]) if marker else 'opening',
                               time.monotonic()-take.begin, flush=True)
-                    if take and mode=='opening' and b'ENG_MENU_CMD ' in line:
+                    if take and mode in ('opening','campaign') and b'ENG_MENU_CMD ' in line:
                         print('ENG_BUTTON_TIME',time.monotonic()-take.begin,flush=True)
-                    if take and mode=='opening' and b'ENG_SHOT tick=' in line:
+                    if take and mode in ('opening','campaign') and b'ENG_SHOT tick=' in line:
                         tick=int(re.search(rb'tick=(\d+)',line)[1])
                         print('ENG_SHOT_TIME',tick,*take.sample(),flush=True)
+                    if take and mode=='campaign' and b'ENG_SEGMENT end=opening' in line:
+                        print('ENG_TRANSITION_TIME',time.monotonic()-take.begin,flush=True)
+                    if take and mode=='campaign' and b'ENG_PLAY_SHOT tick=' in line:
+                        tick=int(re.search(rb'tick=(\d+)',line)[1])
+                        print('ENG_PLAY_TIME',tick,*take.sample(),flush=True)
                 elif not line.startswith((b'[INFO]', b'[WARN]')):
                     print(line.decode(errors='replace'), file=sys.stderr)
                 if mode=='pad' and b'ENG_GAMEPLAY ready' in line:
@@ -190,8 +195,9 @@ def run():
                 raise RuntimeError(server.stderr.read().decode(errors='replace') or 'Xvfb failed')
             env.update(DISPLAY=':' + number.decode(), SDL_VIDEO_DRIVER='x11', SDL_VIDEODRIVER='x11',
                        SDL_AUDIODRIVER='dummy', SDL_AUDIO_DRIVER='dummy')
-            mode={'video':'opening','studios-video':'studios'}.get(sys.argv[1],sys.argv[1])
-            take=Take(env,mode) if sys.argv[1] in ('video','studios-video') else None
+            recordings={'video':'opening','studios-video':'studios','campaign-video':'campaign'}
+            mode=recordings.get(sys.argv[1],sys.argv[1])
+            take=Take(env,'studios' if mode=='studios' else 'opening') if sys.argv[1] in recordings else None
             movie=CampaignMovie('n64',env,sys.argv[2]) if mode=='replay' and len(sys.argv)>2 else None
             with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   pass_fds=(take.audio,) if take else ()) as proc:

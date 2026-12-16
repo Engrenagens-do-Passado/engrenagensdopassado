@@ -1,6 +1,8 @@
 using Engrenagens;
 using static Engrenagens.Siege;
 void Check(bool pass,string name){if(!pass) throw new Exception(name);}
+CampaignTests.Run(Check);
+CampaignActions.Run(Check);
 string PanelLine(int row,int value) => new string(Enumerable.Range(0,CampaignPanel.Columns)
     .Select(column=>(char)CampaignPanel.Glyph(row,column,value)).ToArray()).Trim();
 Check(CampaignOpening.StudioCount==2,"studio films before the prison opening");

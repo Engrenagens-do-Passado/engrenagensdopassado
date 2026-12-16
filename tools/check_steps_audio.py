@@ -123,7 +123,10 @@ def check_releases(log,packet):
     route = table[17:]+[table[17]+choice]
     lengths = [b-a for group in (opening,route) for a,b in zip(group,group[1:])]
     lengths.append(table[6]-table[5])
-    starts = list(audio.TICKS)+[None]*5+[gears.HANDOFF_TICK]
+    split = re.findall(r'ENG_AUDIO split tick=(\d+)',log)
+    if split!=['2132']:
+        raise ValueError('Missing, repeated or mistimed choice prompt')
+    starts = list(audio.TICKS)+[None]*5+[int(split[0])]
     for index,tick in re.findall(r'ENG_AUDIO route=([0-4]) tick=(\d+)',log):
         starts[11+int(index)] = int(tick)
     events = [tuple(map(int,m)) for m in re.findall(
@@ -147,10 +150,43 @@ def check_releases(log,packet):
         raise ValueError('Non-resident sounds still occupy the SPU')
     if f'ENG_AUDIO drained samples={stream//16*28} underruns=0 spu_live={remaining}' not in log:
         raise ValueError('Incomplete music stream or SPU underrun')
-    return dict(played=14,skipped=2,entry_bytes=lengths[16],final_spu_bytes=remaining)
+    return dict(played=14,skipped=2,prompt_bytes=lengths[16],final_spu_bytes=remaining)
 
 
-def measure(path,pc,clips,foot,door,score,releases=None):
+def effect_match(track,clip,at,speed,cutoff):
+    # Align quiet accents to the measured music clock (or a foot contact).
+    # A wide search can return an unrelated door, step or syllable.
+    margin = round(.004*HZ)
+    start = round(at*HZ)-margin
+    clip = clip[:HZ]
+    ref = np.interp(np.arange(0,len(clip)-1,speed),np.arange(len(clip)),clip)
+    section = track[start:start+len(ref)+2*margin]
+    if cutoff:
+        hp = signal.butter(3,cutoff,fs=HZ,btype='highpass',output='sos')
+        ref = signal.sosfilt(hp,ref)
+        section = signal.sosfilt(hp,section)
+    corr = signal.correlate(section,ref,mode='valid')
+    index = int(np.argmax(corr))
+    power = np.linalg.norm(section[index:index+len(ref)])*np.linalg.norm(ref)
+    return dict(time_s=round((start+index)/HZ,4),r=round(float(corr[index]/max(power,1e-12)),3))
+
+
+def effects(track,contact,music,speed):
+    body = Level(audio.ROOT,*audio.BODY)
+    clip = audio.wave(body,'CogBodyWalk04',HZ)
+    found = {'armour':effect_match(track,clip,contact+.024,speed,900)}
+    battle = Level(audio.ROOT,*audio.BATTLE)
+    for at,_,name in audio.DISTANT:
+        closest = min(music,key=lambda sample:abs(sample['at_s']-at))
+        start = at+closest['offset_ms']/1000
+        # Keep the low frequencies of the explosion. High-pass the shorter
+        # accents to suppress the score and the helicopter in their windows.
+        cutoff = 0 if 'Explosion' in name else 900
+        found[name] = effect_match(track,audio.wave(battle,name,HZ),start,1.,cutoff)
+    return found
+
+
+def measure(path,pc,clips,foot,door,score,prompt,releases=None):
     probe = json.loads(sp.check_output(['ffprobe','-v','error','-show_entries',
         'stream=codec_type,codec_name,sample_rate,channels,start_time,duration,nb_frames',
         '-of','json',str(path)]))['streams']
@@ -162,7 +198,8 @@ def measure(path,pc,clips,foot,door,score,releases=None):
     track = channel(path)
     # Independently triggered ADPCM samples follow the emulator's field
     # rate. The continuous soundtrack is already corrected by the launcher.
-    rates = np.arange(1.001,1.0051,.0001)
+    oxide = 'blocksteps32-' in path.name
+    rates = np.arange(1.011,1.0131,.0001) if oxide else np.arange(1.001,1.0051,.0001)
     speech_filter = signal.butter(3,350,fs=HZ,btype='highpass',output='sos')
     speech_track = signal.sosfilt(speech_filter,track)
     results = []
@@ -175,6 +212,8 @@ def measure(path,pc,clips,foot,door,score,releases=None):
     # Suppress the low-frequency entry cue when locating the first contact.
     hp = signal.butter(3,430,fs=HZ,btype='highpass',output='sos')
     contact,r = match(signal.sosfilt(hp,track),signal.sosfilt(hp,foot),1709/30,rates)
+    split,split_r = match(track,prompt,pc['SplittingUp'],rates)
+    split_delta = round(1000*(split-pc['SplittingUp']))
     door_at,door_r = match(track,door,23.399,np.arange(.999,1.002,.0001))
     stats = sp.run(['ffmpeg','-hide_banner','-nostdin','-i',str(path),'-vn','-af',
                     'silencedetect=noise=-55dB:d=0.05,ebur128=peak=true:framelog=verbose',
@@ -183,7 +222,10 @@ def measure(path,pc,clips,foot,door,score,releases=None):
     loudness = float(re.search(r'I:\s*([-\d.]+) LUFS',stats)[1])
     handoff = round(gears.HANDOFF_TICK*HZ/30)
     rms = np.sqrt(np.mean(track[handoff-5500:handoff+5500].reshape(-1,220)**2,axis=1))
-    report = dict(file=path.name,streams=probe,lines=results,music=music_matches(track,score),
+    music = music_matches(track,score)
+    sounds = effects(track,contact,music,1.012 if oxide else 1.003)
+    report = dict(file=path.name,streams=probe,lines=results,music=music,effects=sounds,
+                  prompt_s=round(split,4),prompt_vs_pc_ms=split_delta,prompt_r=split_r,
                   first_contact_s=round(contact,4),
                   door_s=round(door_at,4),door_r=door_r,
                   foot_r=r,handoff_min_20ms_dbfs=round(float(20*np.log10(rms.min())),1),
@@ -191,10 +233,14 @@ def measure(path,pc,clips,foot,door,score,releases=None):
     if releases is not None:
         report['releases'] = releases
     print(json.dumps(report,ensure_ascii=False))
+    for name,point in sounds.items():
+        if point['r']<.1:
+            raise ValueError(f'Weak or missing sound: {name} ({point})')
     if (peak>=0 or report['silence'] or abs(door_at-23.399)>.1 or abs(contact-1709/30)>.2
+            or abs(split_delta)>150
             or any(abs(row['vs_caption_ms'])>50 or abs(row['vs_pc_ms'])>100 for row in results[:11])
             or any(abs(row['vs_caption_ms'])>85 or abs(row['vs_pc_ms'])>200 for row in results[11:])):
-        raise ValueError('Check subtitle sync, SPU contacts, silence or clipping')
+        raise ValueError('Check subtitle sync, choice prompt, SPU contacts, silence or clipping')
 
 
 def main():
@@ -209,7 +255,7 @@ def main():
     if args.log:
         with redirect_stdout(sys.stderr):
             releases = check_releases(args.log.read_text(encoding='utf-8',errors='replace'),
-                                      audio.packet())
+                                      audio.packet(oxide='blocksteps32-' in args.takes[0].name))
     pc = channel(obs.ROOT/'footage'/obs.STEPS_VIDEO)
     scene = Level(audio.ROOT,wretch.SCENE,wretch.SCENE_HASH)
     score = audio.wave(scene,'Music_Menu',HZ)
@@ -220,10 +266,12 @@ def main():
     for name in audio.path_ui.LINES[:3]:
         clips.append((name,audio.wave(speech,name,HZ,export=audio.path_ui.EXPORTS.get(name))))
     timing = {name:match(pc,x,tick/30,[1.])[0] for tick,(name,x) in zip(audio.TICKS+ROUTE,clips,strict=True)}
+    prompt = audio.wave(Level(audio.ROOT,*audio.INTERFACE),'SplittingUp',HZ)
+    timing['SplittingUp'] = match(pc,prompt,71.062,[1.])[0]
     door = audio.wave(scene,'1_1_PrisonIntro',HZ)[22*HZ:23*HZ]
     foot = audio.wave(floor,'Footsteps_Marcus_Tile01',HZ)
     for path in args.takes:
-        measure(path,timing,clips,foot,door,score,releases)
+        measure(path,timing,clips,foot,door,score,prompt,releases)
 
 
 if __name__=='__main__':

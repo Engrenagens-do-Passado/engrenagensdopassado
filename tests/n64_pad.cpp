@@ -6,7 +6,27 @@
 #include "../native/n64_pad.inc"
 namespace r=campaignReplay;
 
+template<typename Timeline> bool voices(){
+    if constexpr(requires(Timeline t) { t.VoiceCue(); }){
+        for(int branch=1;branch<=2;++branch){
+            Timeline t{};
+            int mask=0;
+            for(int i=0;i<540;++i){
+                t.Tick(i==315?(branch==1?32:16):0,false,i==2);
+                int id=t.VoiceCue();
+                if(id<0)continue;
+                if(id>4 || (mask&(1<<id)))return false;
+                mask|=1<<id;
+            }
+            if(mask!=(branch==1?7:25))return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 int main(){
+    assert(voices<Engrenagens::CampaignTimeline>());
     joypad_inputs_t input{};
     assert(n64Pad(input).sample().keys==0);
     input.stick_x=-80;input.stick_y=76;

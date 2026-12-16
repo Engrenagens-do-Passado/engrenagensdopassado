@@ -64,7 +64,7 @@ def hud_labels(platform):
     return bytes(result)
 
 
-def payload(platform,play=False,movie=False):
+def payload(platform,play=False,movie=False,*,geometry=None):
     import door
     import interest
     from campaign_mesh import PROFILES, actor, architecture
@@ -77,9 +77,12 @@ def payload(platform,play=False,movie=False):
         if len(inputs)!=2064*8 or sha256(inputs).hexdigest()!=CONTROL_SHA:
             raise ValueError('Unexpected OBS controls')
     track = interest.flyby().packet(order)
-    player = actor(profile,False,order)
-    dom = actor(profile,True,order)
-    rooms = architecture(profile,order)
+    if geometry is None:
+        player = actor(profile,False,order)
+        dom = actor(profile,True,order)
+        rooms = architecture(profile,order)
+    else:
+        player,dom,rooms = geometry
     labels = hud_labels(platform)
     size = 8+len(track)+len(inputs)+len(player)+len(dom)+len(rooms)+len(labels)
     if size>LIMIT or len(track)!=2504:
@@ -88,11 +91,11 @@ def payload(platform,play=False,movie=False):
     return (struct.pack(order+'4sI',b'VID3' if movie else b'PLY3' if play else b'RPL3',size)+track+inputs+player+dom+rooms+labels).ljust(LIMIT,b'\0')
 
 
-def opening(order):
+def opening(order, source=None):
     """Keep both frames of every interpolation pair addressable in native order."""
     import numpy as np
     from campaign_harness import opening as scene
-    source = scene()
+    source = source or scene()
     def native16(data):
         return np.frombuffer(data,'<i2').astype(order+'i2').tobytes()
     stage = bytearray(native16(source.cameras))

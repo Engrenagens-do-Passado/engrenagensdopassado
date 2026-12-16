@@ -66,6 +66,65 @@
     <div class="metrics" id="metrics100" hidden></div>
     <div class="padRow" id="xboxPad" hidden></div>
     <div class="padRow" id="replayPad" hidden>
+      <svg id="dcPad" class="padArt" viewBox="0 0 184 118" role="img" aria-label="Controle do Dreamcast" hidden>
+        <defs>
+          <linearGradient id="dcBody" x2="0" y2="1"><stop stop-color="#f0f1ef"/><stop offset="1" stop-color="#969ba4"/></linearGradient>
+        </defs>
+        <g fill="#838792" stroke="#cdd2db">
+          <rect data-key="L" x="23" y="2" width="32" height="16" rx="6"/>
+          <rect data-key="R" x="129" y="2" width="32" height="16" rx="6"/>
+        </g>
+        <path d="M38 12Q92 6 146 12C174 16 183 46 174 76L163 108Q157 119 146 106L128 82Q92 97 56 82L38 106Q27 119 21 108L10 76C1 46 10 16 38 12Z" fill="url(#dcBody)" stroke="#777d85"/>
+        <rect x="66" y="18" width="52" height="51" rx="6" fill="#858b95" stroke="#eef0f2" stroke-width="2"/>
+        <rect x="71" y="24" width="42" height="32" rx="2" fill="#444e57"/>
+        <path d="M85 76h14l-7 8Z" fill="#ca4137"/>
+        <circle cx="34" cy="35" r="18" fill="#686f7d"/>
+        <g transform="translate(34 35)"><g class="dcAxis"><circle r="13" fill="#b2b7bf" stroke="#e4e7eb"/><circle r="9" fill="none" stroke="#7e848e"/></g></g>
+        <g fill="#505561" transform="translate(45 71)">
+          <rect x="-5" y="-5" width="10" height="10"/>
+          <rect data-key="↑" x="-5" y="-16" width="10" height="12" rx="1"/>
+          <rect data-key="↓" x="-5" y="4" width="10" height="12" rx="1"/>
+          <rect data-key="←" x="-16" y="-5" width="12" height="10" rx="1"/>
+          <rect data-key="→" x="4" y="-5" width="12" height="10" rx="1"/>
+        </g>
+        <g stroke="#545968">
+          <circle data-key="Y" cx="148" cy="26" r="9" fill="#f5c54b"/>
+          <circle data-key="X" cx="131" cy="43" r="9" fill="#5ba3ed"/>
+          <circle data-key="B" cx="165" cy="43" r="9" fill="#5bd09a"/>
+          <circle data-key="A" cx="148" cy="60" r="9" fill="#f07665"/>
+        </g>
+        <g text-anchor="middle" fill="#181d26" font-size="11" font-weight="700">
+          <text x="39" y="11">L</text><text x="145" y="11">R</text>
+          <text x="148" y="30">Y</text><text x="131" y="47">X</text>
+          <text x="165" y="47">B</text><text x="148" y="64">A</text>
+        </g>
+      </svg>
+      <svg id="gcPad" class="padArt" viewBox="0 0 184 118" role="img" aria-label="Controle do GameCube" hidden>
+        <defs>
+          <linearGradient id="gcBody" x2="0" y2="1"><stop stop-color="#766da4"/><stop offset="1" stop-color="#383054"/></linearGradient>
+          <radialGradient id="gcA"><stop stop-color="#48d9aa"/><stop offset="1" stop-color="#09996d"/></radialGradient>
+        </defs>
+        <g stroke="#171622" stroke-width="2" fill="#b4b5c0">
+          <rect data-key="L" x="23" y="6" width="32" height="17" rx="7"/>
+          <rect data-key="R" x="129" y="6" width="32" height="17" rx="7"/>
+          <path data-key="Z" d="M124 17Q153 9 163 19L163 29L125 25Z" fill="#7d64ba"/>
+          <path d="M7 99Q6 63 17 31Q28 9 54 16L72 22H112L130 16Q158 10 168 34Q178 64 177 99Q169 116 155 102L140 84Q122 100 107 82L99 75H85L77 82Q62 100 44 84L29 102Q15 116 7 99Z" fill="url(#gcBody)"/>
+          <g transform="translate(43 44)">
+            <circle r="21" fill="#262337"/><g class="gcAxis"><circle r="13"/><circle r="9" fill="none" stroke="#878593"/></g>
+          </g>
+          <g transform="translate(122 74)">
+            <circle r="16" fill="#272433"/><g class="gcAxis"><circle r="10" fill="#f1ca42"/><text y="4">C</text></g>
+          </g>
+          <path data-key="↓" d="M56 65H64V73H72V81H64V89H56V81H48V73H56Z"/>
+          <circle data-key="Start" cx="92" cy="49" r="5"/>
+          <circle data-key="A" cx="139" cy="44" r="14" fill="url(#gcA)"/>
+          <circle data-key="B" cx="117" cy="54" r="8" fill="#e65355"/>
+          <path data-key="X" d="M156 31Q169 35 165 50Q160 59 155 52L152 36Z"/>
+          <path data-key="Y" d="M115 34Q112 23 131 21Q142 22 137 29L122 36Z"/>
+        </g>
+        <g><text x="139" y="48">A</text><text x="117" y="58">B</text><text x="159" y="46">X</text><text x="126" y="32">Y</text>
+          <text x="39" y="16">L</text><text x="145" y="16">R</text><text x="145" y="26">Z</text></g>
+      </svg>
       <svg id="n64Pad" class="padArt" viewBox="0 0 184 118" role="img" aria-label="Controle do Nintendo 64" hidden>
         <defs>
           <linearGradient id="n64Shell" x2="0" y2="1">

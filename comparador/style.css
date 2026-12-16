@@ -227,6 +227,9 @@ dialog[open]{animation:reveal .2s cubic-bezier(.16,1,.3,1)}
 .padRow{display:flex;grid-row:3;align-items:center;justify-content:center;gap:clamp(12px,2.3vw,40px);padding:12px 0 2px;--lit:var(--accent)}
 #dualPad{--lit:#9adacb;grid-column:2}
 #replayPad{grid-column:2}
+#dcPad .held,#dcPad .dcAxis.active circle:first-child{fill:#ff9c24;stroke:#fff;stroke-width:2.3;filter:drop-shadow(0 0 3px #f70)}
+#gcPad text{fill:#161321;stroke:none;text-anchor:middle;font:bold 10px system-ui}
+#gcPad .held,#gcPad .gcAxis.active circle:first-child{stroke:#fff;stroke-width:2.5;fill:#ffac27;filter:drop-shadow(0 0 3px #ff9900)}
 #stage.gap.n64Campaign :is(#xboxPad,#replayPad){visibility:visible}
 #n64Pad .stick{color:#777b86;fill:#d6d8df}
 #n64Pad .stick.active{color:#734e12;fill:var(--accent)}

@@ -132,9 +132,13 @@ bool draw(Sink& sink,Media& media){
                !CampaignOpening::Visible(a.kind,160+p.x*lens/p.z,120+p.y*lens/p.z,
                     160+q.x*lens/q.z,120+q.y*lens/q.z,160+v.x*lens/v.z,120+v.y*lens/v.z))continue;
             int light=(p.light+q.light+v.light)/3;
+#ifdef ENG_TEXTURED_REPLAY
+            if(!sink.facet(i,j,toScene(p),toScene(q),toScene(v),light))return false;
+#else
             uint8_t color[3];
             for(int k=0;k<3;k++)color[k]=uint8_t(clamp(f.rgb[k]*light/112,0,255));
             if(!sink.triangle(toScene(p),toScene(q),toScene(v),color))return false;
+#endif
         }
     }
     return sink.finish();

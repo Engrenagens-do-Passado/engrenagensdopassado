@@ -65,6 +65,22 @@ def check_sound(video, shots):
     return len(ms),np.median(ms),drift
 
 
+def check_dialogue(track,clips,lines,shots):
+    """Check the choice and both answers against emulated frame presentation."""
+    from check_steps_audio import match
+    if [i for _,i in lines]!=[0,1,2]:
+        raise ValueError('Missing or repeated Combat dialogue')
+    ticks,stamps = zip(*shots)
+    offsets = []
+    for tick,i in lines:
+        at = np.interp(tick,ticks,stamps)
+        voice,_ = match(track,clips[i],at,np.linspace(.97,1.03,61))
+        offsets.append((voice-at)*1000)
+    if max(map(abs,offsets))>150 or max(offsets)-min(offsets)>100:
+        raise ValueError(f'N64 voice timing mismatch in ms: {offsets}')
+    return offsets
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report',type=Path)
@@ -84,6 +100,19 @@ def main():
           f"pivot {shift:.2f} px  audio {hits} matches, median {offset:.1f} ms, drift {drift:.1f} ms")
     if run['dropped']:
         raise ValueError('Opening dropped frames')
+    if 'gameplay' in data:
+        from check_steps_audio import HZ,channel
+        from campaign_harness import gameplay_sounds
+        from scipy.signal import resample_poly
+        game = n64.check_campaign(log,True)
+        if game!=data['gameplay']:
+            raise ValueError('Gameplay receipt does not match the device log')
+        lines = [(int(t),int(i)) for t,i in re.findall(r'ENG_PLAY_VOICE tick=(\d+) line=(\d+)',log)]
+        clips = [resample_poly(samples,HZ,rate) for rate,samples in list(gameplay_sounds())[7:10]]
+        offsets = check_dialogue(channel(video),clips,lines,game['shots'])
+        fps = [int(v)/10 for v in re.findall(r'^ENG_PLAY_STATS fps10=(\d+)',log,re.M)]
+        print(f"Gameplay {game['presented']}/{game['ticks']}, min {min(fps)} fps, "
+              f"voice offsets {[round(x,1) for x in offsets]} ms")
 
 
 if __name__=='__main__':

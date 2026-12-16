@@ -19,11 +19,23 @@ flags=dict(menu=False,marcus=True,obs=True,steps=True)
 template=Path('dev32.exe').read_bytes()
 stream=blank_slot(**flags,hall=True,stream=True) in template
 flags['hall']=stream or blank_slot(**flags,hall=True) in template
+scene_cd=not flags['hall'] and blank_slot(**flags,compact=True,packed=True,stream=True) in template
+if scene_cd or (not flags['hall'] and blank_slot(**flags,compact=True,packed=True) in template):
+    if not steps:
+        raise ValueError('Compact poses require the campaign replay')
+    flags.update(compact=True,packed=True)
+    name=f'blocksteps32-compact-{clock*100}'
 if steps and flags['hall']:
     raise ValueError('Build the full -Dev32 -Steps profile for the opening')
 layers=sys.stdin.buffer.read(payload_size(**flags)+1)
 disc=None
-if stream:
+if scene_cd:
+    import hall_stream
+    import steps_stream
+    name=f'blocksteps32-compact-stream-{clock*100}'
+    image,sectors=steps_stream.build(template,layers)
+    disc=hall_stream.mount(sectors)
+elif stream:
     import hall_stream
     name=f'block32-stream-{clock*100}'
     image,sectors=hall_stream.build(template,layers)
@@ -31,7 +43,8 @@ if stream:
 else:
     image=session_image(template,layers,**flags)
 room_offset=TILE_BYTES+(0 if flags['hall'] else MARCUS_BYTES)
-if layers[room_offset+16]!=(6 if steps else 7):
+# session_image already validated the packed rooms before the first upload.
+if not flags.get('packed') and layers[room_offset+16]!=(6 if steps else 7):
     raise ValueError('Expected cell block tour')
 # No EXE or source audio from the game is cached. Both streams are in memory.
 pcm=os.memfd_create('engrenagens-pcm')
@@ -57,6 +70,9 @@ print(runtime[-900:],flush=True)
 run.check_returncode()
 if stream and ('ENG_STREAM ok=1 pages=31' not in runtime or 'ENG_CD dropped=0' not in runtime):
     raise RuntimeError('Incomplete CD transfer')
+if scene_cd and ('ENG_SCENE_ERROR' in runtime or 'ENG_CD dropped=0' not in runtime or
+                 tuple(map(int,re.findall(r'^ENG_SCENE_READY part=(\d+)',runtime,re.M)))!=steps_stream.gears.STEPS_CD_ORDER):
+    raise RuntimeError('Incomplete scene transfer')
 if encoder.returncode or 'ENG_BUS banks=16 dma_mib=8 cpu_only_mib=24 otc=ok' not in runtime:
     raise RuntimeError('No 32 MiB scanout')
 frames=int(re.search(r'ENG_VIDEO frames=(\d+)',runtime)[1])
@@ -69,7 +85,7 @@ if 'ENG_DEV32 ram_banks=16' not in runtime or not re.search(finished,runtime):
     raise RuntimeError('Missing bank probe or dropped geometry')
 if abs(frames-ticks*2)>ticks*.10 or abs(samples/44100-frames/60)>ticks*.001:
     raise ValueError((frames,samples))
-if steps and ('ENG_AUDIO drained' not in runtime or 'underruns=0' not in runtime or 'mode=6' not in runtime):
+if steps and ('ENG_AUDIO drained' not in runtime or 'underruns=0' not in runtime or 'mode=8' not in runtime):
     raise ValueError((frames,samples))
 os.lseek(pcm,0,os.SEEK_SET)
 # Use one constant conversion for the emulated clock, including the last
@@ -79,9 +95,10 @@ common=['ffmpeg','-v','error','-y','-i','test.mp4','-f','s16le','-ar','44100','-
         f'apad=whole_len={frames*735},atrim=end_sample={frames*735}',
         '-c:a','aac','-b:a','160k','-movflags','+faststart']
 sp.run(common+['-c:v','copy',name+'-raw.mp4'],stdin=pcm,check=True)
-stamp=('drawbox=x=iw-283:y=0:w=283:h=23:color=black:t=fill,'
-       'drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf:'
-       f"text='CPU {clock*100}% RAM 32 MiB VRAM 1 MiB':expansion=none:fontcolor=white:fontsize=15:x=w-text_w-5:y=4")
+from review_profile import profile
+hardware=profile('psoxide',clock*100,32)
+stamp=hardware.filter()
+print('ENG_BUILD', hardware.emulator, hardware.label, flush=True)
 # The 100% CPU can finish a tick a few scanouts late. Keep the raw take
 # intact and match the review copy and its audio to the 60 Hz OBS clock.
 target=ticks*2

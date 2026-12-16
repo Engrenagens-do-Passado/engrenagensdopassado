@@ -2,31 +2,26 @@
 namespace obs {
 constexpr int capacity=3602, first=2235, last=3504;
 int ticks=capacity;
-struct Input { Axes sticks; uint8_t keys, spare[3]; };
-static_assert(sizeof(Input)==8);
+#include "obs_motion.inc"
 const Input* track;
 int frame=-1;
 void load(const uint8_t* data,unsigned bytes){
     check(bytes==capacity*sizeof(Input));
 #if defined(ENG_STEPS)
-    ticks=840;
+    const auto *header=reinterpret_cast<const uint32_t*>(data);
+    if(header[0]==0x31524f44u){ // DOR1 stores just the five meaningful input bytes.
+        check(header[1]==2064);
+        ticks=header[1];
+        path::dialogueStart=220;
+    }else{
+        ticks=840;
+        path::dialogueStart=202;
+    }
 #else
     ticks=yard::room::mode==6?900:capacity;
 #endif
     track=reinterpret_cast<const Input*>(data);
     ramsyscall_printf("ENG_OBS ready=1 inputs=%d\n",ticks);
-}
-void bounds(){
-    // Collision envelope for the centre cell, its door and the main hall.
-    motion.X=clamp(motion.X,-402*64,(motion.Passage?844:405)*64);
-    motion.Z=clamp(motion.Z,-539*64,318*64);
-    // Keep the actor in front of the four columns and the bent door.
-    // Leave a channel through the gate in the centre of the row.
-    if(motion.Z < -84*64 && ab(motion.X)>61*64){
-        if(motion.CameraZ < -114*64)
-            motion.X=clamp(motion.X,-65*64,65*64);
-        else motion.Z=-84*64;
-    }
 }
 void tick(int edge){
     if(edge&Siege::Square)info=!info;
@@ -48,20 +43,25 @@ void tick(int edge){
         return;
     }
     pulse=false;
-    const Input& input=track[frame];
+    Input input{};
+#if defined(ENG_STEPS)
+    if(ticks>840){
+        const auto *sample=reinterpret_cast<const uint8_t*>(track)+8+frame*5;
+        __builtin_memcpy(&input,sample,5);
+    }else
+#endif
+    input=track[frame];
     const auto* raw=reinterpret_cast<const uint8_t*>(&input);
     for(unsigned i=0;i<sizeof(Input);++i)padHash=(padHash^raw[i])*16777619u;
-    const auto a=input.sticks;
-    const bool active=motion.RecordedPassage || (frame>=first && frame<last);
+    advance(input,motion.RecordedPassage || (frame>=first && frame<last));
 #if defined(ENG_STEPS)
-    // The left PC choice is LT on Xbox and L2 on DualShock.
-    int choice=((input.keys&16)?Siege::L2:0)|((input.keys&32)?Siege::R2:0);
-    if(path::tick(choice,true))motion.Tick(0,0,0,0);
-    else
+    if(ticks>840 && (motion.LookTicks==12 || motion.Objectives || motion.DoorTicks==1)){
+        if(motion.DoorTicks==1 || frame%30==0)
+            ramsyscall_printf("ENG_DOOR tick=%d look=%d objectives=%d task=%d open=%d x=%d z=%d\n",
+                frame,motion.LookTicks,int(motion.Objectives),int(motion.DoorTask),
+                motion.DoorTicks,motion.X/64,motion.Z/64);
+    }
 #endif
-    motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8),
-                active && (input.keys&32),active && (input.keys&16));
-    bounds();
     effectsTick();
     if(frame%300==0 || frame==first || frame==last || (motion.RecordedPassage && frame%30==0))
         ramsyscall_printf("ENG_OBS tick=%d yaw=%d pitch=%d x=%d z=%d\n",frame,motion.Yaw,motion.Pitch,motion.X,motion.Z);

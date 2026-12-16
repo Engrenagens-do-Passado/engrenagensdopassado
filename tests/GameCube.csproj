@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>CHECK_GAMECUBE</DefineConstants>
+    <EngineBin Condition="'$(EngineBin)' == ''">$(MSBuildThisFileDirectory)..\builds\gamecube\sdk\bin\Author\debug</EngineBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GameCube.cs"/>
+    <Reference Include="Engrenagens" HintPath="$(EngineBin)\Engrenagens.dll"/>
+    <Reference Include="helengine.core" HintPath="$(EngineBin)\helengine.core.dll"/>
+  </ItemGroup>
+</Project>

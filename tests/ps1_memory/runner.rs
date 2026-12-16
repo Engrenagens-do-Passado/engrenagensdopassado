@@ -47,20 +47,21 @@ fn main() {
         println!("ENG_DISC sectors={} cdrom=attached",sectors.len()/2352);
         bus.cdrom.insert_disc(Some(psx_iso::Disc::from_bin(sectors)));
     }
+    let campaign=std::env::var_os("ENG_CAMPAIGN").is_some();
     let mut frames=0;
     let mut started=false;
     let mut audio_hash=2166136261u32;
     let mut samples=0;
     let mut last=0;
     let mut first_cycle=0;
-    for frame in 0..if bench { 9500 } else { 3600 } {
+    for frame in 0..if campaign { 16000 } else if bench { 9500 } else { 3600 } {
         let until=bus.cycles()+bus.vblank_period();
         while bus.cycles()<until {
             cpu.run(&mut bus,2_000_000,until,|_|false).1.unwrap();
         }
         bus.run_spu_to_current_cycle();
         let pcm=bus.spu.drain_audio();
-        let tick=bus.read32(0x81ff_fffc);
+        let tick=bus.read32(if campaign {0x81ff_fff8} else {0x81ff_fffc});
         if frame%120==0 {println!("ENG_VB {frame} pc={:08x} state={tick} gp0={}",cpu.pc(),bus.gpu.gp0_write_count());}
         if locked {
             assert_eq!(tick,0,"unlocked without a valid session");
@@ -84,7 +85,7 @@ fn main() {
         }
         if tick==0 {assert!(frame<360,"initialization timeout");continue;}
         if frames==0 {first_cycle=bus.cycles();}
-        if tick>=601 && frames>0 {
+        if !campaign && tick>=601 && frames>0 {
             assert_eq!(samples,450560);
             println!("HALL_DONE frames={} first_cycle={} cycles={} pcm_fnv={:08x} samples={} dropped={}",
                 frames,first_cycle,bus.cycles()-first_cycle,audio_hash,samples,bus.cdrom_dropped_sectors()); return;
@@ -101,6 +102,13 @@ fn main() {
                 }
             }
             println!("ENG_CHECK tick={} fnv={:08x}",tick,crc);
+            if campaign {
+                assert_eq!(tick,last+1,"incomplete campaign scanout");
+                if tick==2483 {
+                    println!("CAMPAIGN_DONE frames={tick} fields={} dropped={}",frames+1,bus.cdrom_dropped_sectors());
+                    return;
+                }
+            }
             last=tick;
         }
         frames+=1;

@@ -14,11 +14,31 @@ const Skin* mesh;
 const Face* indices;
 const Pose* keys;
 int clock=0;
+using Fragment=psyqo::Fragments::SimpleFragment<psyqo::Prim::GouraudTexturedTriangle>;
+#ifdef ENG_RECYCLE_PACKETS
+struct Work {
+    Pose joints[80];
+    Projected points[320];
+    Fragment buffers[2][320];
+    psyqo::Fragments::SimpleFragment<psyqo::Prim::Triangle> contact[2][16];
+};
+Work* work;
+
+// Called only after the final list that references this room has drained.
+void close(){
+    work->~Work();
+    work=nullptr;
+    data=nullptr;
+    mesh=nullptr;
+    indices=nullptr;
+    keys=nullptr;
+}
+#else
 Pose joints[80];
 Projected points[320];
-using Fragment=psyqo::Fragments::SimpleFragment<psyqo::Prim::GouraudTexturedTriangle>;
 Fragment buffers[2][320];
 psyqo::Fragments::SimpleFragment<psyqo::Prim::Triangle> contact[2][16];
+#endif
 
 void load(psyqo::GPU& gpu,const uint8_t* block){
     data=reinterpret_cast<const Data*>(block);
@@ -47,17 +67,19 @@ void load(psyqo::GPU& gpu,const uint8_t* block){
 
 void draw(int tick){
     using namespace yard;
+#ifdef ENG_RECYCLE_PACKETS
+    auto& joints=work->joints;
+    auto& points=work->points;
+    auto& contact=work->contact;
+    auto& buffers=work->buffers;
+#endif
     int x=data->node.x*64,z=data->node.z*64;
     auto origin=rotate(x,z);
     auto mid=tilt(origin.x,80*64,origin.z);
     // Reject the whole bound before interpolation and skinning.
     if(mid.z<72*64 || ab(mid.x)*lens>mid.z*160+124*64*lens ||
        ab(mid.y)*lens>mid.z*158+128*64*lens)return;
-    int phase=tick<0?0:tick%50;
-    int key=phase/5;
-    int alpha=(phase%5)*256/5;
-    for(int i=0;i<data->bones;++i)
-        mixPose(joints[i],keys[key*data->bones+i],keys[((key+1)%10)*data->bones+i],alpha);
+    idlePose(joints,keys,data->bones,tick);
     // For the close-up, keep the focus at the entrance from the central cell.
     int targetX=room::mode==3?0:motion.X;
     int targetZ=room::mode==3?0:motion.Z;
@@ -67,13 +89,9 @@ void draw(int tick){
     for(int i=0;i<data->count;++i){
         const Skin& v=mesh[i];
         const Pose& m=joints[v.first];
-        Vec p=pose(m,v.a);
-        if(v.mix){
-            Vec q=pose(joints[v.second],v.b);
-            p={int16_t(blend(p.x,q.x,v.mix)),int16_t(blend(p.y,q.y,v.mix)),int16_t(blend(p.z,q.z,v.mix))};
-        }
-        int side=(p.x*c-p.y*s)>>10,forward=(p.x*s+p.y*c)>>10;
-        auto at=screen(tilt(origin.x+side,p.z+data->node.y*64,origin.z-forward));
+        Vec p=skinPoint(joints,v);
+        Point local=facingPoint(p.x,p.y,p.z,c,s);
+        auto at=screen(tilt(origin.x+local.x,local.y+data->node.y*64,origin.z-local.z));
         Vec n={v.nx,v.ny,v.nz};
         int nx=component(m.r,n,0),ny=component(m.r+3,n,0),nz=component(m.r+6,n,0);
         int right=(nx*c-ny*s)>>10,front=(nx*s+ny*c)>>10;
@@ -82,7 +100,7 @@ void draw(int tick){
         points[i]={at.x,at.y,at.z,psyqo::Color{{.r=uint8_t(keyLight+rim/2),
             .g=uint8_t(keyLight+rim/2),.b=uint8_t(keyLight+rim/3)}}};
     }
-    int parity=room::frame==&room::frames[1];
+    int parity=room::frame==&room::frameAt(1);
     Point foot=project(x,0,z);
     for(int ring=0;ring<2;++ring){
         int width=ring?24:34,depth=ring?30:38;
@@ -117,6 +135,6 @@ void draw(int tick){
         room::frame->table.insert(packet,clamp(150+(a.z+b.z+d.z-3*mid.z)/160,64,222));
     }
     if(seq%60==0 && visible)
-        ramsyscall_printf("ENG_DOM tick=%d phase=%d visible=%u facing=%d\n",tick,phase,visible,facing);
+        ramsyscall_printf("ENG_DOM tick=%d phase=%d visible=%u facing=%d\n",tick,tick<0?0:tick%50,visible,facing);
 }
 }

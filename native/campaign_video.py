@@ -58,17 +58,23 @@ class Movie:
 
 def prepare(platform, work=None, helworks=None):
     """Return only verified HVID files. Disk-backed sessions can reuse a complete clip."""
-    if platform not in ('ps1', 'n64') or (platform == 'ps1' and work is None):
-        raise ValueError('Choose ps1 with a working directory, or n64')
+    if platform not in ('ps1', 'n64', 'dreamcast', 'gc') or (platform in ('ps1', 'dreamcast') and work is None):
+        raise ValueError('Choose ps1 or dreamcast with a working directory, n64 or gc')
     films = list(sources())
     root = Path(helworks or os.environ.get('HELWORKS', 'C:/dev/helworks'))
     tools = root/'helengine/tools/helvideo'
-    sys.path[:0] = [str(tools), str(root/'helengine-n64/tools/harness')]
+    backend = 'helengine-dc' if platform == 'dreamcast' else 'helengine-n64'
+    codecs = root/'helengine-gc/tools' if platform == 'gc' else root/backend/'tools/harness'
+    sys.path[:0] = [str(tools), str(codecs)]
     try:
         import hvid_format as hvid
         profile = None
         if platform == 'n64':
             import n64_movie as profile
+        elif platform == 'dreamcast':
+            import dc_movie as profile
+        elif platform == 'gc':
+            import gc_movie as profile
         result = []
         for source, name in films:
             path = Path(work)/name if work else None
@@ -82,6 +88,8 @@ def prepare(platform, work=None, helworks=None):
                                 '--fps','15','--quality','90','--max-sectors','7',
                                 '--psxavenc',encoder],check=True,stdout=subprocess.DEVNULL)
                 data = path.read_bytes()
+            elif platform == 'dreamcast':
+                data, info = profile.encode(source, LOGO_MIX, work)
             else:
                 data, info = profile.encode(source, LOGO_MIX)
             if info is None:
@@ -89,7 +97,7 @@ def prepare(platform, work=None, helworks=None):
             if platform == 'ps1' and (info['width'],info['height'],info['fps_num'],info['fps_den']) != (320,240,15,1):
                 raise ValueError(f'Unexpected campaign video profile for {name}')
             check_duration(source, info)
-            if path and platform == 'n64' and not path.exists():
+            if path and platform in ('n64','dreamcast','gc') and not path.exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open('xb') as output:
                     output.write(data)
@@ -101,7 +109,7 @@ def prepare(platform, work=None, helworks=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--platform', choices=('ps1','n64','both'), required=True)
+    parser.add_argument('--platform', choices=('ps1','n64','dreamcast','gc','both'), required=True)
     parser.add_argument('--work', required=True, type=Path)
     parser.add_argument('--helworks', type=Path)
     args = parser.parse_args()

@@ -28,72 +28,123 @@ volatile unsigned witness;
 void checkPool(){
     Records pool;
     Handle refs[256]{},other{};
+    pool.SetBudgetBytes(Records::PageBytes-1);
+    REQUIRE(!pool.Create(other));
+    pool.SetBudgetBytes(Records::MaximumBytes);
     for(unsigned i=0;i<256;++i){
-        auto* p=pool.create(refs[i]);
+        auto* p=pool.Create(refs[i]);
         REQUIRE(p);p[0]=i;
     }
-    REQUIRE(!pool.create(other));
-    REQUIRE(!pool.resolve({256,1}) && !pool.release({0,0}));
-    const unsigned high=pool.reserved();
-    for(unsigned i=0;i<256;++i)if(i%64!=1)REQUIRE(pool.release(refs[i]));
-    pool.trim();
-    REQUIRE(pool.reserved()*2==high && !pool.resolve(refs[63]));
-    for(unsigned i=1;i<256;i+=64)REQUIRE(pool.resolve(refs[i])[0]==i);
-    for(unsigned i=1;i<256;i+=64)REQUIRE(pool.release(refs[i]));
-    pool.trim();
-    REQUIRE(!pool.reserved());
-    REQUIRE(pool.create(other) && !pool.release(refs[0]));
-    REQUIRE(pool.release(other) && !pool.release(other));
-    pool.trim();
-    REQUIRE(!pool.reserved());
+    REQUIRE(!pool.Create(other));
+    REQUIRE(!pool.Resolve({256,1}) && !pool.Release({0,0}));
+    const unsigned high=pool.ReservedBytes();
+    for(unsigned i=0;i<256;++i)if(i%64!=1)REQUIRE(pool.Release(refs[i]));
+    pool.Trim();
+    REQUIRE(pool.ReservedBytes()*2==high && !pool.Resolve(refs[63]));
+    for(unsigned i=1;i<256;i+=64)REQUIRE(pool.Resolve(refs[i])[0]==i);
+    for(unsigned i=1;i<256;i+=64)REQUIRE(pool.Release(refs[i]));
+    pool.Trim();
+    REQUIRE(!pool.ReservedBytes());
+    REQUIRE(pool.Create(other) && !pool.Release(refs[0]));
+    REQUIRE(pool.Release(other) && !pool.Release(other));
+    pool.Trim();
+    REQUIRE(!pool.ReservedBytes());
     ramsyscall_printf("MEM_CHECK limit=256 full=%u live=4 trimmed=%u final=%u stale=ok\n",
-                      high,high/2,pool.reserved());
+                      high,high/2,pool.ReservedBytes());
 }
 
+template<unsigned Slots>
 void liveChanges(){
-    Records pool;
+    // Keep the same ceiling and workload. Report the control table separately
+    // from heap pages and from the handles used by the test driver.
+    static_assert(256%Slots==0);
+    Pool<Words,Slots,256/Slots> pool;
     Handle h[Objects]{};
-    const auto* first=pool.create(h[0]);
+    const auto boot=raw();
+    const auto* first=pool.Create(h[0]);
     REQUIRE(first);
-    const unsigned small=pool.reserved();
-    for(unsigned i=1;i<Objects;++i)REQUIRE(pool.create(h[i]));
-    REQUIRE(first==pool.resolve(h[0]));
-    const unsigned high=pool.reserved();
+    const unsigned small=pool.ReservedBytes();
+    for(unsigned i=1;i<Objects;++i)REQUIRE(pool.Create(h[i]));
+    const unsigned cold=diff(boot);
+    REQUIRE(first==pool.Resolve(h[0]));
+    const unsigned high=pool.ReservedBytes();
     unsigned deleted=0,created=0,j=0;
     // 1,000 updates replacing 50 objects each while another 150 stay live.
     for(unsigned batch=0;batch<1000;++batch){
         const unsigned initial=j;
         unsigned t=raw();
         for(unsigned k=0;k<50;++k){
-            REQUIRE(pool.release(h[j]));
+            REQUIRE(pool.Release(h[j]));
             j+=73;if(j>=Objects)j-=Objects;
         }
         deleted+=diff(t);
         j=initial;
         t=raw();
         for(unsigned k=0;k<50;++k){
-            auto* p=pool.create(h[j]);
+            auto* p=pool.Create(h[j]);
             REQUIRE(p);p[0]=j;p[Words-1]=batch;
             j+=73;if(j>=Objects)j-=Objects;
         }
         created+=diff(t);
-        REQUIRE(pool.reserved()==high);
+        REQUIRE(pool.ReservedBytes()==high);
         if(batch>=3 && (batch&31)==31){
             for(unsigned i=0;i<Objects;++i){
-                auto* p=pool.resolve(h[i]);
+                auto* p=pool.Resolve(h[i]);
                 REQUIRE(p && p[0]==i && batch-p[Words-1]<4);
             }
         }
     }
-    for(unsigned i=1;i<Objects;++i)REQUIRE(pool.release(h[i]));
-    auto* last=pool.resolve(h[0]);
-    pool.trim();
-    REQUIRE(last && last==pool.resolve(h[0]) && pool.reserved()==small);
-    REQUIRE(pool.release(h[0]));
-    pool.trim();
-    REQUIRE(!pool.reserved());
-    ramsyscall_printf("MEM_LIVE updates=1000 replaced=50 kept=150 create=%u free=%u one=%u high=%u shrunk=%u final=%u metadata=%u\n",
-                      created,deleted,small,high,small,pool.reserved(),unsigned(sizeof(pool)));
+    const auto stale=h[1];
+    for(unsigned i=1;i<Objects;++i)REQUIRE(pool.Release(h[i]));
+    auto* last=pool.Resolve(h[0]);
+    const auto trimStart=raw();
+    pool.Trim();
+    const unsigned trim=diff(trimStart);
+    REQUIRE(last && last==pool.Resolve(h[0]) && pool.ReservedBytes()==small);
+    REQUIRE(!pool.Release(stale) && !pool.Resolve(stale));
+    // A trimmed page can be used again. No handle from the former
+    // allocation may resolve, even if the heap returns the same address.
+    for(unsigned i=1;i<Objects;++i)REQUIRE(pool.Create(h[i]));
+    REQUIRE(pool.ReservedBytes()==high && !pool.Resolve(stale) && last==pool.Resolve(h[0]));
+    for(unsigned i=1;i<Objects;++i)REQUIRE(pool.Release(h[i]));
+    REQUIRE(pool.Release(h[0]));
+    pool.Trim();
+    REQUIRE(!pool.ReservedBytes());
+    ramsyscall_printf("MEM_PAGE slots=%u updates=1000 replaced=50 kept=150 create=%u free=%u one=%u high=%u shrunk=%u final=%u metadata=%u cold=%u trim=%u\n",
+                      Slots,created,deleted,small,high,small,pool.ReservedBytes(),unsigned(sizeof(pool)),cold,trim);
+    if constexpr(Slots==32)
+        ramsyscall_printf("MEM_LIVE updates=1000 replaced=50 kept=150 create=%u free=%u one=%u high=%u shrunk=%u final=%u metadata=%u\n",
+                          created,deleted,small,high,small,pool.ReservedBytes(),unsigned(sizeof(pool)));
+}
+
+// A single trim can be shorter than one HSync. Repeat the complete
+// grow/release/trim cycle to measure that path at the same counter resolution.
+template<unsigned Slots>
+void pageCycles(){
+    using Storage=Pool<Words,Slots,256/Slots>;
+    Storage pool;
+    Handle h[Objects]{};
+    unsigned cold=0,trim=0;
+    constexpr unsigned rounds=128;
+    for(unsigned round=0;round<rounds;++round){
+        unsigned t=raw();
+        for(unsigned i=0;i<Objects;++i){
+            auto* p=pool.Create(h[i]);
+            REQUIRE(p);p[0]=i;p[Words-1]=round;
+        }
+        cold+=diff(t);
+        for(unsigned i=1;i<Objects;++i)REQUIRE(pool.Release(h[i]));
+        t=raw();
+        pool.Trim();
+        trim+=diff(t);
+        REQUIRE(pool.ReservedBytes()==Storage::PageBytes);
+        auto* p=pool.Resolve(h[0]);
+        REQUIRE(p && p[Words-1]==round && pool.Release(h[0]));
+        pool.Trim();
+        REQUIRE(!pool.ReservedBytes());
+    }
+    ramsyscall_printf("MEM_CYCLE slots=%u rounds=%u count=%u cold=%u trim=%u\n",
+                      Slots,rounds,Objects,cold,trim);
 }
 
 template<bool Pooled>
@@ -106,7 +157,7 @@ void churn(unsigned stride){
         unsigned start=raw();
         for(unsigned i=0;i<Objects;++i){
             unsigned* p;
-            if constexpr(Pooled)p=pool.create(refs[i]);
+            if constexpr(Pooled)p=pool.Create(refs[i]);
             else p=static_cast<unsigned*>(psyqo_malloc(Words*4));
             REQUIRE(p);
             ptr[i]=p;
@@ -115,14 +166,14 @@ void churn(unsigned stride){
         const unsigned createTime=diff(start);
         if(!batch)first=createTime;
         for(unsigned i=0;i<Objects;++i){
-            if constexpr(Pooled)REQUIRE(pool.resolve(refs[i])==ptr[i]);
+            if constexpr(Pooled)REQUIRE(pool.Resolve(refs[i])==ptr[i]);
             REQUIRE(ptr[i][0]==i && ptr[i][Words-1]==batch);
             verify+=ptr[i][0]+ptr[i][Words-1];
         }
         unsigned j=0;
         start=raw();
         for(unsigned i=0;i<Objects;++i){
-            if constexpr(Pooled)REQUIRE(pool.release(refs[j]));
+            if constexpr(Pooled)REQUIRE(pool.Release(refs[j]));
             else psyqo_free(ptr[j]);
             j+=stride;if(j>=Objects)j-=Objects;
         }
@@ -134,12 +185,12 @@ void churn(unsigned stride){
         }
     }
     witness=verify;
-    const unsigned kept=pool.reserved(),start=raw();
-    pool.trim();
+    const unsigned kept=pool.ReservedBytes(),start=raw();
+    pool.Trim();
     const unsigned trim=diff(start);
-    REQUIRE(!pool.reserved());
+    REQUIRE(!pool.ReservedBytes());
     ramsyscall_printf("MEM_CHURN pool=%u stride=%u batches=%u count=%u size=%u first=%u create=%u free=%u max_create=%u max_free=%u retained=%u trim=%u final=%u sum=%u\n",
-        unsigned(Pooled),stride,Batches,Objects,Words*4,first,alloc,free,allocMax,freeMax,kept,trim,pool.reserved(),verify);
+        unsigned(Pooled),stride,Batches,Objects,Words*4,first,alloc,free,allocMax,freeMax,kept,trim,pool.ReservedBytes(),verify);
 }
 
 struct Case {
@@ -255,7 +306,16 @@ class Diagnostic final: public psyqo::Scene {
         if(status==0x66554433)return;
         ramsyscall_printf("MEM_BEGIN units=hsync page=%u\n",PageBytes);
         checkPool();
-        liveChanges();
+        liveChanges<8>();
+        liveChanges<16>();
+        liveChanges<32>();
+        liveChanges<64>();
+        liveChanges<128>();
+        pageCycles<8>();
+        pageCycles<16>();
+        pageCycles<32>();
+        pageCycles<64>();
+        pageCycles<128>();
         for(unsigned stride:{1u,73u}){churn<false>(stride);churn<true>(stride);}
         rejectInvalid();
         ramsyscall_printf("MEM_CODEC bounds=ok\n");

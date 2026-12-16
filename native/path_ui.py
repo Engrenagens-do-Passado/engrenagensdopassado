@@ -7,7 +7,7 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from gears import OBS_BYTES, STEPS_TICKS
+from gears import OBS_BYTES, STEPS_TICKS, DOOR_TICKS
 import intro_captions as captions
 
 LOCAL = captions.TRANSLATION.with_name('prison.pt-BR.json')
@@ -56,25 +56,33 @@ def labels_for(translation=LOCAL, triggers=('L2','R2'), buttons=('R3','SELECT','
     return labels
 
 
-def pack(track, translation=LOCAL):
-    if len(track)!=OBS_BYTES or any(track[STEPS_TICKS*8:]):
-        raise ValueError('No space for route captions')
+def route_font():
     for name in ('arialbd.ttf','LiberationSans-Bold.ttf','DejaVuSans.ttf'):
         try:
-            font=ImageFont.truetype(name,11,layout_engine=ImageFont.Layout.BASIC)
-            break
+            return ImageFont.truetype(name,11,layout_engine=ImageFont.Layout.BASIC)
         except OSError:
             continue
+    raise ValueError('Latin font required for route captions')
+
+
+def pack(track, translation=LOCAL, triggers=('L2','R2')):
+    if len(track)==DOOR_TICKS*8:
+        # Keep the 8-byte input ABI and hash on the console, but omit padding
+        # in the launcher slot so the complete UI still fits in the same bank.
+        if any(a or b or c for a,b,c in struct.iter_unpack('<5x3B',track)):
+            raise ValueError('Nonzero input padding')
+        controls=struct.pack('<4sI',b'DOR1',DOOR_TICKS)+b''.join(
+            track[i:i+5] for i in range(0,len(track),8))
+    elif len(track)==OBS_BYTES and not any(track[STEPS_TICKS*8:]):
+        controls=track[:STEPS_TICKS*8]
     else:
-        raise ValueError('Latin font required for route captions')
+        raise ValueError('No space for route captions')
+    font=route_font()
     atlas=Image.new('L',(256,64))
     draw=ImageDraw.Draw(atlas)
     records=bytearray()
     cells={}
-    # Layout ID and anchor are shared with path.inc. Keep the modal below the HUD.
-    labels=[('Saia da área das celas.',160,56),('ESCOLHA O CAMINHO',160,60),
-            ('COMBATE',111,77),('TREINAMENTO',209,77),('L2',111,92),('R2',209,92)]
-    labels.extend((s,160,210) for s in dialogue(translation))
+    labels=labels_for(translation,triggers)
     for i,(s,cx,cy) in enumerate(labels):
         lines=captions.wrap(s,font)
         positions=[]
@@ -98,7 +106,11 @@ def pack(track, translation=LOCAL):
     pixels=(np.asarray(atlas,dtype=np.uint16)>>4)
     words=sum(pixels[:,i::4]<<(4*i) for i in range(4))
     words[63,:16]=np.arange(16)*2*0x421
-    data=track[:STEPS_TICKS*8]+struct.pack('<4sI',b'UI01',len(labels))+records+words.astype('<u2').tobytes()
+    data=controls+struct.pack('<4sI',b'UI02',len(labels))+records+words.astype('<u2').tobytes()
+    # Live campaign and long take reach the flyby. Preserve the short fixture's padding.
+    if len(track)==DOOR_TICKS*8 or not any(controls):
+        from interest import flyby
+        data+=flyby().packet()
     if len(data)>OBS_BYTES:
         raise ValueError('Route UI exceeded input slot')
     return data.ljust(OBS_BYTES,b'\0')

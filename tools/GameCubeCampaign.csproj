@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GameCubeCampaign.cs"/>
+    <Compile Include="$(GcRoot)/builder/GameCubeDisc*.cs" Exclude="$(GcRoot)/builder/GameCubeDisc*OptionsBuilder.cs"/>
+    <Compile Include="$(GcRoot)/builder/GameCubeRawImagePackager*.cs;$(GcRoot)/builder/IGameCubeImagePackager.cs"/>
+  </ItemGroup>
+</Project>

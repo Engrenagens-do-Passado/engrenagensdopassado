@@ -15,6 +15,23 @@ Point view(Vec p,int light){
 }
 void transform(unsigned actorIndex,const Actor& a,const Skin* vertices,const Pose* frames,int firstSample=0){
     int index=CampaignOpening::Sample(cursor,a.first,a.step);
+#ifdef ENG_COMPACT_INTRO
+    (void)firstSample;
+    const Pose* joints=frames;
+    if(a.step){
+        const bool mix=CampaignOpening::Interpolate(cursor,a.first,a.step,a.frames);
+        const int16_t *left,*right;
+        check(tracks[actorIndex].Read(index,mix,left,right));
+        if(mix){
+            auto* dst=reinterpret_cast<uint8_t*>(scratch->interpolated);
+            for(unsigned i=0;i<12u*a.joints;++i){
+                const int16_t value=(int(left[i])+right[i])>>1;
+                __builtin_memcpy(dst+i*2,&value,2);
+            }
+        }else __builtin_memcpy(scratch->interpolated,left,sizeof(Pose)*a.joints);
+        joints=scratch->interpolated;
+    }
+#else
     (void)actorIndex;
     const Pose* joints=frames+(index-firstSample)*a.joints;
     if(CampaignOpening::Interpolate(cursor,a.first,a.step,a.frames)){
@@ -27,6 +44,7 @@ void transform(unsigned actorIndex,const Actor& a,const Skin* vertices,const Pos
         }
         joints=scratch->interpolated;
     }
+#endif
     for(int i=0;i<a.vertices;++i){
         const auto& v=vertices[i];
         if(CampaignOpening::Prelit(a.kind)){

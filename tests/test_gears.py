@@ -159,19 +159,51 @@ ENG_ROOM source=123 triangles=123 patches=8 mode=6
         blank=gears.blank_slot(**flags)
         self.assertEqual(blank[16:],bytes(gears.payload_size(**flags)))
         play=(b'X'*gears.TILE_BYTES+b'MRC1'.ljust(gears.MARCUS_BYTES,b'\0')+
-              b'S01A'.ljust(gears.ROOM_BYTES,b'\0')+b'DOM1'.ljust(gears.DOM_BYTES,b'\0')+
-              b'P'*gears.OBS_BYTES+b'SPU2'.ljust(gears.STEPS_AUDIO_BYTES,b'\0'))
+              b'S01A'.ljust(gears.ROOM_BYTES,b'\0')*2+b'DOM1'.ljust(gears.DOM_BYTES,b'\0')+
+              b'P'*gears.OBS_BYTES+b'SPU3'.ljust(gears.STEPS_AUDIO_BYTES,b'\0'))
         with self.assertRaisesRegex(ValueError,'opening'):
             gears.session_image(blank,play+bytes(gears.INTRO_BYTES),**flags)
         full=play+b'CIN2'.ljust(gears.INTRO_BYTES,b'\0')
         with self.assertRaisesRegex(ValueError,'audio'):
-            gears.session_image(blank,full.replace(b'SPU2',b'XXXX'),**flags)
+            gears.session_image(blank,full.replace(b'SPU3',b'SPU2'),**flags)
         with self.assertRaisesRegex(ValueError,'Dom'):
             gears.session_image(blank,full.replace(b'DOM1',b'XXXX'),**flags)
         image=gears.session_image(blank,full,**flags)
         self.assertEqual(image[16:],full)
         with self.assertRaises(ValueError):
             gears.check_template(image,**flags)
+
+    def test_new_recording_keeps_its_own_clock_and_late_buttons(self):
+        idle=dict.fromkeys(('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS),0)
+        rows=[dict(idle,ms=0),dict(idle,ms=116603,q=1,mouse_dx=12),
+              dict(idle,ms=116650),dict(idle,ms=139871,g=1),
+              dict(idle,ms=140000),dict(idle,ms=146405,e=1),dict(idle,ms=146500)]
+        data,pad=obs.timeline(iter(rows),steps=True,uncut=True)
+        self.assertEqual(len(data),(146500*30//1000+1)*8)
+        for ms,flag in [(116603,64),(139871,128),(146405,2),(146500,0)]:
+            self.assertEqual(data[(ms*30//1000)*8+4],flag)
+        self.assertEqual(pad[1][3:5],list(obs.sticks(12*1.35,0)))
+        rest,_=obs.timeline(iter(rows),steps=True,uncut=True,start_tick=3500)
+        self.assertEqual(data[3500*8:],rest)
+
+    def test_steps_focus_objectives_and_interaction_across_windows(self):
+        # The first 12 CSV fields remain valid without Q, G or Ctrl.
+        idle=dict.fromkeys(('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS[:6]),0)
+        start=obs.STEPS_PLAY_MS-obs.STEPS_MS
+        rows=[dict(idle,ms=start+18060,q=1,g=1,e=1),
+              dict(idle,ms=start+18100),
+              dict(idle,ms=start+27990,q=1),
+              dict(idle,ms=start+28035,g=1,e=1),
+              dict(idle,ms=start+28040,g=1),
+              dict(idle,ms=start+28100,ctrl=1),
+              dict(idle,ms=start+28140)]
+        data,_=obs.timeline(rows,steps=True)
+        self.assertEqual(data[541*8+4],0)
+        self.assertEqual(data[-4],64)
+        rest,pad=obs.timeline(rows,steps=True,start_tick=840)
+        self.assertEqual(list(rest[4:40:8]),[64,130,128,8,0])
+        self.assertEqual([row[5] for row in pad],[64,130,128,8,0])
+        self.assertRaises(ValueError,obs.timeline,rows,steps=True,start_tick=-1)
 
     def test_steps_accept_only_the_route_choice_click(self):
         idle=dict.fromkeys(('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS),0)

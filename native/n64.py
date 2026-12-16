@@ -25,9 +25,9 @@ def check_pad(log):
     return dict(start=rows[0][4:], end=rows[-1][4:], releaseTick=rows[-1][1])
 
 
-def opening_clock(log, ticks, rate):
+def opening_clock(log, ticks, rate, marker='ENG_AV'):
     """Keep hardware playback time separate from the capture host's clock."""
-    clocks = re.findall(r'^ENG_AV elapsed_us=(\d+) played_us=(\d+)$', log, re.M)
+    clocks = re.findall(rf'^{marker} elapsed_us=(\d+) played_us=(\d+)$', log, re.M)
     if len(clocks) != 1:
         raise ValueError('Missing N64 audio clock')
     elapsed, audio = map(int, clocks[0])
@@ -35,6 +35,53 @@ def opening_clock(log, ticks, rate):
     if not ticks*period <= audio < (ticks+2)*period or abs(elapsed-audio) > 2*period:
         raise ValueError(f'N64 A/V clock mismatch: elapsed={elapsed} audio={audio}')
     return dict(elapsedUs=elapsed, playedUs=audio)
+
+
+def check_campaign(log, capture=False, expected_ticks=None):
+    """Verify the same inputs, camera, controls and HUD as the shared replay."""
+    import campaign_replay
+    # Validate both campaign profiles including ticks between rendered frames.
+    verdict, = campaign_replay.RESULT.findall(log)
+    ticks,controls,state,frames,seen,triangles,ok = map(int,verdict)
+    checkpoints = {1260:(1766896881,451916930,2133256275),
+                   2064:(3346998816,4244293899,317213414)}
+    if ticks not in checkpoints or expected_ticks is not None and ticks!=expected_ticks:
+        raise ValueError('Unexpected campaign length')
+    inputs,simulation,hud = checkpoints[ticks]
+    if re.findall(r'ENG_ACTIONS mask=(\d+) hud=(\d+)',log)!=[('31',str(hud))]:
+        raise ValueError('Unexpected action or HUD state at the campaign checkpoint')
+    steps = ['ENG_SEGMENT end=opening ', 'ENG_FLOW opening=1643 stage=3',
+             'ENG_GAMEPLAY ready tick=1643 stage=3 live=0', 'ENG_PLAY_STATS ',
+             'ENG_PLAY_AV ', 'ENG_PROBE end ']
+    positions = [log.find(s) for s in steps]
+    if min(positions)<0 or positions!=sorted(positions):
+        raise ValueError('Missing or out-of-order N64 gameplay transition')
+    look = [tuple(map(int,row)) for row in
+            re.findall(r'^ENG_LOOK tick=(\d+) held=([01]) weight=(\d+)$',log,re.M)]
+    if (len(look)<4 or [r[:2] for r in look[:4]]!=[(1096,1),(1107,1),(1208,0),(1219,0)]
+            or not 0<look[0][2]<look[1][2]==256 or not 256>look[2][2]>look[3][2]==0):
+        raise ValueError(f'N64 ceiling camera mismatch: {look}')
+    sound = re.findall(r'^ENG_PLAY_AUDIO contacts=(\d+) voices=(\d+) prompts=(\d+)$',log,re.M)
+    if len(sound)!=1 or not int(sound[0][0]) or sound[0][1:]!=('7','1'):
+        raise ValueError('Missing gameplay audio events')
+    materials, = re.findall(r'^ENG_PLAY_MATERIALS player=(\d+) companion=(\d+) patches=(\d+) tiles=(\d+)$',
+                             log,re.M)
+    player,companion,patches,tiles = map(int,materials)
+    if not (750<=player<=768 and 460<=companion<=480 and patches==152 and 0<tiles<=255):
+        raise ValueError('Missing N64 campaign materials')
+    if ((controls,state,seen,ok)!=(inputs,simulation,31,1)
+            or not 0<frames<=ticks or triangles<frames):
+        raise ValueError('N64 replay differs from the shared campaign checkpoint')
+    result = dict(ticks=ticks,presented=frames,dropped=ticks-frames,controls=controls,state=state,
+                  visible=seen,triangles=triangles,hud=int(re.search(r'ENG_ACTIONS mask=31 hud=(\d+)',log)[1]),
+                  interest=dict(zip(('first','full','release','returned'),[row[0] for row in look[:4]])),
+                  materials=dict(player=player,companion=companion,patches=patches,tiles=tiles),
+                  contacts=int(sound[0][0]),audioClock=opening_clock(log,ticks,30,'ENG_PLAY_AV'))
+    if capture:
+        result['transition'], = map(float,re.findall(r'^ENG_TRANSITION_TIME ([\d.]+)$',log,re.M))
+        result['shots'] = [[int(t),float(when)] for t,when in
+                           re.findall(r'^ENG_PLAY_TIME (\d+) ([\d.]+) \d+$',log,re.M)]
+    return result
 
 
 def campaign_memory(log, studios_only, capacity):
@@ -170,10 +217,18 @@ def main():
     parser.add_argument('--helworks', type=Path)
     parser.add_argument('--hvid-root', type=Path)
     parser.add_argument('--opening', action='store_true')
+    parser.add_argument('--campaign', action='store_true')
+    parser.add_argument('--full-campaign', action='store_true')
     parser.add_argument('--studios', action='store_true')
     parser.add_argument('--video', action='store_true')
     parser.add_argument('--check-pad', action='store_true')
     args = parser.parse_args()
+    if args.full_campaign:
+        args.campaign = True
+    if args.campaign:
+        if args.studios or args.check_pad:
+            parser.error('Use --campaign separately from --studios or --check-pad')
+        args.opening = True
     gears.require_game()
     if args.command == 'pack':
         prepare(args.path, args.opening)
@@ -188,10 +243,13 @@ def main():
                 import json
                 image, report = session(gears.session_image(rom, cover_tile(), False),
                                         args.hvid_root, args.helworks, studios_only=args.studios,
-                                        replay_menu=not args.studios)
+                                        replay_menu=not args.studios,campaign=args.campaign,
+                                        full_campaign=args.full_campaign)
                 if 'ENG_N64 blocked' not in run_remote(args.host, rom, 'locked'):
                     raise ValueError('Unlocked template')
                 mode = ('studios-video' if args.video else 'studios') if args.studios else ('video' if args.video else 'opening')
+                if args.campaign:
+                    mode = 'campaign-video' if args.video else 'campaign'
                 if args.check_pad:
                     if args.video or args.studios:
                         raise ValueError('Run the N64 controller check separately from capture')
@@ -216,6 +274,8 @@ def main():
                     report['studios'] = movies
                     report['run'] = OPENING.check(log, 4*1024*1024, CAPTIONS)
                     report['run']['audioClock'] = opening_clock(log, OPENING.ticks, OPENING.rate)
+                    if args.campaign:
+                        report['gameplay'] = check_campaign(log,args.video,2064 if args.full_campaign else 1260)
                 report['run']['memory'] = campaign_memory(log, args.studios, report['run']['ramBytes'])
                 report['log'] = log.splitlines()
                 hw = review_profile.profile('gopher64')
@@ -224,6 +284,8 @@ def main():
                     report['video'], = (s.split()[1] for s in log.splitlines() if s.startswith('ENG_VIDEO '))
                     with args.path.with_name(Path(report['video']).stem+'.json').open('x',encoding='utf8') as f:
                         json.dump(report, f, indent=2)
+                if not args.video and not args.check_pad:
+                    manifest = manifest.with_stem(manifest.stem+'-Teste')
                 manifest.write_text(json.dumps(report, indent=2), encoding='utf8')
             else:
                 launch(rom, args.host)

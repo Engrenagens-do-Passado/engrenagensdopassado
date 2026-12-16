@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'native'))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from check_steps_audio import HZ, check_releases, match_ending, music_matches
+from check_steps_audio import HZ, check_releases, effect_match, match_ending, music_matches
 import gears
 import intro_captions
 import steps_audio as audio
@@ -31,6 +31,17 @@ def decode(data):
 
 
 class AudioTest(unittest.TestCase):
+    def test_effect_match_uses_the_nearby_clock_not_a_later_sound(self):
+        rng = np.random.default_rng(8242)
+        clip = rng.standard_normal(HZ//2)
+        track = rng.normal(0,.1,3*HZ)
+        track[2*HZ:2*HZ+len(clip)] += clip
+        self.assertLess(effect_match(track,clip,1.,1.,900)['r'],.1)
+        track[HZ:HZ+len(clip)] += clip*.1
+        hit = effect_match(track,clip,1.,1.,900)
+        self.assertEqual(hit['time_s'],1.)
+        self.assertGreater(hit['r'],.6)
+
     def test_missing_final_syllable_even_with_background_sound(self):
         rng = np.random.default_rng(246)
         clip = np.r_[rng.standard_normal(HZ),np.zeros(HZ//4)]
@@ -46,10 +57,11 @@ class AudioTest(unittest.TestCase):
         # opening region. Clips 14 and 15 are the unselected responses.
         offsets = [i*6304 for i in range(6)]+[37824+i*12608 for i in range(11)]
         replies = [37824]+[50432+i*6304 for i in range(4)]
-        header = audio.HEADER.pack(b'SPU2',offsets[-1]+12608,37824,16,*offsets,*replies)
+        header = audio.HEADER.pack(b'SPU3',offsets[-1]+12608,37824,16,*offsets,*replies)
         left = audio.BASE+offsets[5]
         log = [f'ENG_AUDIO route={i} tick={tick}' for i,tick in enumerate((1845,2207,2336))]
-        ticks = [v+30 for v in audio.TICKS]+[1875,2237,2366,2185,2185,gears.HANDOFF_TICK+30]
+        log.append('ENG_AUDIO split tick=2132')
+        ticks = [v+30 for v in audio.TICKS]+[1875,2237,2366,2185,2185,2162]
         for index,tick in sorted(enumerate(ticks),key=lambda x:x[1]):
             log.append(f'ENG_AUDIO free={index} bytes={12608 if index<=11 else 6304} '
                        f'skipped={int(index in (14,15))} tick={tick} spu_live={left+32768}')
@@ -59,6 +71,7 @@ class AudioTest(unittest.TestCase):
         self.assertEqual(check_releases(runtime,header)['final_spu_bytes'],left)
         for bad in (runtime.replace('tick=2366','tick=2340'),runtime+'\n'+log[3],
                     runtime.replace(log[3],''),runtime.replace('skipped=1','skipped=0'),
+                    runtime.replace('split tick=2132','split tick=1643'),
                     runtime.replace('underruns=0','underruns=1')):
             with self.assertRaises(ValueError):
                 check_releases(bad,header)
@@ -112,7 +125,7 @@ class AudioTest(unittest.TestCase):
         self.assertEqual(len(bank),gears.STEPS_AUDIO_BYTES)
         magic,size,choice,stream,*table = audio.HEADER.unpack_from(bank)
         offset,replies = table[:17],table[17:]
-        self.assertEqual(magic,b'SPU2')
+        self.assertEqual(magic,b'SPU3')
         self.assertEqual(offset,sorted(set(offset)))
         self.assertTrue(all(v%16==0 for v in [*offset,size,choice,stream]))
         self.assertLessEqual(audio.BASE+size,audio.LIMIT)
@@ -120,6 +133,24 @@ class AudioTest(unittest.TestCase):
         self.assertLessEqual(replies[0]+choice,size)
         data = bank[audio.HEADER.size:]
         self.assertEqual((data[1],data[offset[1]-15]),(4,3))
+        # Check the actual decoded ADPCM. Each foot must also carry a
+        # different body movement, and the prompt must remain a separate cue.
+        def similarity(x,y):
+            return np.dot(x,y)/np.sqrt(np.dot(x,x)*np.dot(y,y))
+        body = Level(audio.ROOT,*audio.BODY)
+        floor = Level(audio.ROOT,audio.LEVEL,audio.LEVEL_HASH)
+        for i,(variant,delay) in enumerate(((4,.024),(1,.037),(3,.018),(5,.031)),1):
+            strike = decode(data[offset[i]:offset[i+1]])
+            step = audio.wave(floor,f'Footsteps_Marcus_Tile0{i}')
+            gear = audio.wave(body,f'CogBodyWalk0{variant}')
+            start = round(audio.RATE*delay)
+            self.assertGreater(similarity(strike[:len(step)],step),.8)
+            residual = strike.copy()
+            residual[:len(step)] -= np.tanh(step)
+            self.assertGreater(similarity(residual[start:start+len(gear)],gear),.85)
+        ui = audio.wave(Level(audio.ROOT,*audio.INTERFACE),'SplittingUp',HZ)
+        prompt = decode(data[offset[5]:offset[6]])
+        self.assertGreater(similarity(prompt[:len(ui)],ui),.98)
         self.assertTrue(all(data[end-15]==1 for end in [*offset[2:],size,size+choice]))
         self.assertTrue(all(data[size+end-replies[0]-15]==1 for end in replies[1:]))
         bed = data[size+choice:size+choice+stream]
@@ -127,6 +158,14 @@ class AudioTest(unittest.TestCase):
         self.assertTrue(all(header<=12 for header in bed[::256]))
         duration = stream*28/(16*audio.RATE)*655/657
         self.assertAlmostEqual(duration,audio.END-.18,delta=.002)
+        # Changing the field clock must leave all triggered voices, the
+        # launch slot size and the script's tick numbers intact.
+        oxide = audio.packet(oxide=True)
+        self.assertEqual(len(oxide),gears.STEPS_AUDIO_BYTES)
+        stream32 = audio.HEADER.unpack_from(oxide)[3]
+        first = audio.HEADER.size
+        self.assertEqual(oxide[first:first+size+choice],data[:size+choice])
+        self.assertAlmostEqual(stream32*28/(16*audio.RATE)*250/253,audio.END-.25,delta=.002)
         self.assertGreater(stream-gears.HANDOFF_TICK*420*657/655,32768)
         scene = Level(audio.ROOT,wretch.SCENE,wretch.SCENE_HASH)
         speech = Level(audio.ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)

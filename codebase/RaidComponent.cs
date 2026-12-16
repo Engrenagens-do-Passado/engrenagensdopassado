@@ -7,6 +7,20 @@ namespace Engrenagens {
         float Accumulated;
         int Pending;
         bool Ready;
+        bool Cube;
+        bool Unlocked;
+        RuntimeTexture Plaque;
+        /// <summary>The locked scene carries only a placeholder. The launcher supplies luminance in memory.</summary>
+        public string SessionTile { get; set; } = "";
+
+        /// <summary>Release the single dynamic texture when the scene leaves the renderer.</summary>
+        public override void ComponentRemoved(Entity entity) {
+            if(Plaque!=null) {
+                OwnerCore.RenderManager2D.ReleaseTexture(Plaque);
+                Plaque=null;
+            }
+            base.ComponentRemoved(entity);
+        }
 
         /// <summary>Place a part relative to the soldier, with forward along local negative Z.</summary>
         void Mount(int i,int x,int y,int z,float4 rotation) {
@@ -20,23 +34,38 @@ namespace Engrenagens {
         public override void Update() {
             if(!Ready){
                 Game.Begin(); Game.Mode=Siege.Title; Game.Attempts=0; Ready=true;
+                Cube=OwnerCore.PlatformInfo.Name=="gamecube";
+                // The Dreamcast session is validated by the native host. The
+                // editor scene alone never has its in-memory launch data.
+                if(Cube) Plaque=GameCubeView.Open(Parent,OwnerCore.RenderManager2D,SessionTile);
+                Unlocked=OwnerCore.PlatformInfo.Name!="dc" && (!Cube || Plaque!=null);
             }
+            if(!Unlocked) return;
             InputGamepadState state=OwnerCore.Input.GetGamepadState(0);
-            int pad=(int)state.Buttons;
+            int pad=Cube?GameCubePad.Actions(state):(int)state.Buttons;
             if(!state.Connected){
                 if(Game.Mode==Siege.Battle) Game.Mode=Siege.Pause;
                 Pending=0;
-                return;
+                if(!Cube) return;
             }
-            Pending|=pad;
-            Accumulated+=OwnerCore.DeltaTime;
+            if(state.Connected) {
+                Pending|=pad;
+                Accumulated+=OwnerCore.DeltaTime;
+            }
             while(Accumulated>=1f/30f) {
-                Game.Tick(Pending|pad,state.LeftStickX/256,-state.LeftStickY/256,
-                    state.RightStickX/256,-state.RightStickY/256);
+                if(Cube) {
+                    Game.Tick(Pending|pad,GameCubePad.Axis(state.LeftStickX,80),GameCubePad.Axis(-state.LeftStickY,80),
+                        GameCubePad.Axis(state.RightStickX,70),GameCubePad.Axis(state.RightStickY,70));
+                    if(Game.Event>0) GameCubeView.Sound(Parent,Game.Event);
+                } else {
+                    Game.Tick(Pending|pad,state.LeftStickX/256,-state.LeftStickY/256,
+                        state.RightStickX/256,-state.RightStickY/256);
+                }
                 Pending=0;
                 Accumulated-=1f/30f;
             }
             var nodes=Parent.Children;
+            if(Cube) GameCubeView.Draw(Parent,Game,state.Connected);
             float angle=-Game.Turn*.0000958738f;
             float4.CreateFromYawPitchRoll(angle,-.17f+Game.Pitch/4096f,0f,out float4 look);
             float4.CreateFromYawPitchRoll(angle,0f,0f,out float4 facing);

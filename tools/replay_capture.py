@@ -10,10 +10,11 @@ import time
 
 
 class CampaignMovie:
-    def __init__(self,port,env,filters):
+    def __init__(self,port,env,filters,*,sink=None):
         self.port=port
         self.env=env
         self.filters=filters
+        self.sink=sink
         self.lock=None
         self.encoder=None
         self.clock=[]
@@ -50,9 +51,15 @@ class CampaignMovie:
         self.lock=os.open(directory,os.O_RDONLY)
         fcntl.flock(self.lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         self.file=directory/f'campaign-{time.time_ns()}.mp4'
-        args=['ffmpeg','-hide_banner','-loglevel','error','-n','-f','x11grab','-draw_mouse','0',
+        sound=['-an']
+        if self.sink:
+            if self.env.get('PULSE_SINK')!=self.sink or not self.sink.startswith('engrenagens-dc-'):
+                raise ValueError('Missing private Flycast sink')
+            sound=['-thread_queue_size','512','-f','pulse','-i',self.sink+'.monitor',
+                   '-af','aresample=async=1:first_pts=0','-c:a','aac','-b:a','160k']
+        args=['ffmpeg','-hide_banner','-loglevel','error','-n','-thread_queue_size','128','-f','x11grab','-draw_mouse','0',
               '-window_id',window,'-framerate','30','-video_size',f'{width}x{height}',
-              '-i',self.env['DISPLAY'],'-an','-vf',self.filters,'-c:v','libx264',
+              '-i',self.env['DISPLAY'],*sound,'-vf',self.filters,'-c:v','libx264',
               '-preset','veryfast','-crf','16','-threads','3','-pix_fmt','yuv420p',
               '-g','30','-movflags','+frag_keyframe+empty_moov+default_base_moof',str(self.file)]
         print('ENG_RECORD',self.file,window,width,height,flush=True)

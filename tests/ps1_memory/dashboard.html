@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memória de Steps · Engrenagens no PS1</title>
+<style>
+:root{
+  --color-surface-page:#f3f5f7;--color-surface-card:#ffffff;--color-surface-raised:#e5e8eb;
+  --color-text-primary:#242729;--color-text-secondary:#53595d;--color-text-on-action:#ffffff;
+  --color-action-primary:#006a6b;--color-action-primary-hover:#006a6b;
+  --color-action-danger:#ba4542;--color-action-danger-hover:#95302f;
+  --color-border-default:#d0d5d9;--color-border-strong:#868d93;
+  --color-text-link:#006a6b;--color-feedback-success:#1c6935;--color-text-error:#a3201d;--color-feedback-warning:#8a5a00;
+  --color-surface-brand:#e7f1f1;
+  --color-surface-inverse:#161a1c;--color-text-inverse:#f3f5f7;
+  --color-chart-1:#2563eb;--color-chart-2:#e8710a;--color-chart-3:#0e9f6e;
+  --color-chart-4:#d81b7a;--color-chart-5:#7c3aed;--color-chart-6:#0891b2;
+  --color-chart-grid:#d0d5d9;--color-chart-track:#e5e8eb;
+  --font-sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --text-xs:.75rem;--text-sm:.875rem;--text-base:1rem;--text-lg:1.125rem;--text-xl:1.25rem;
+  --text-2xl:1.5rem;--text-3xl:1.875rem;--text-4xl:2.25rem;--text-5xl:3rem;--text-6xl:3.75rem;
+  --leading-tight:1.08;--leading-snug:1.2;--leading-normal:1.5;
+  --space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.25rem;
+  --space-6:1.5rem;--space-8:2rem;--space-10:2.5rem;--space-12:3rem;--space-16:4rem;--space-20:5rem;--space-24:6rem;
+  --radius-sm:.375rem;--radius-button:.5rem;--radius-card:.75rem;--radius-lg:1.25rem;--radius-pill:980px;--radius-full:9999px;
+  --size-control-md:2.75rem;--size-control-lg:3.25rem;
+}
+:root[data-theme="dark"]{
+  --color-surface-page:#101214;--color-surface-card:#242729;--color-surface-raised:#3c4044;
+  --color-text-primary:#f3f5f7;--color-text-secondary:#adb4ba;--color-text-on-action:#ffffff;
+  --color-action-primary:#006a6b;--color-action-primary-hover:#004e4f;
+  --color-action-danger:#ba4542;--color-action-danger-hover:#95302f;
+  --color-border-default:#3c4044;--color-border-strong:#868d93;
+  --color-text-link:#00bdbe;--color-feedback-success:#62bb78;--color-text-error:#f3a39e;--color-feedback-warning:#e0a83a;
+  --color-surface-brand:#103536;
+  --color-chart-1:#60a5fa;--color-chart-2:#fb923c;--color-chart-3:#34d399;
+  --color-chart-4:#f472b6;--color-chart-5:#a78bfa;--color-chart-6:#22d3ee;
+  --color-chart-grid:#3c4044;--color-chart-track:#3c4044;
+}
+*{box-sizing:border-box}
+:root{--paper:var(--color-surface-page);--card:var(--color-surface-card);--ink:var(--color-text-primary);--quiet:var(--color-text-secondary);--rule:var(--color-border-default);--accent:var(--color-text-link);--tint:var(--color-surface-brand)}
+html[data-theme=dark]{color-scheme:dark}
+body{margin:0;background:var(--paper);color:var(--ink);font:var(--text-base)/1.5 var(--font-sans);font-variant-numeric:tabular-nums}
+header,footer,.row,.legend,.controls{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap}
+main,header,footer{width:min(1184px,94%);margin-inline:auto}
+header{border-bottom:1px solid var(--rule);padding-block:var(--space-4)}
+header span,footer,.meta,dt,.legend,.read,.hint,details,.controls{font-size:var(--text-sm)}
+header b{letter-spacing:.11em;font-size:var(--text-sm);margin-right:var(--space-3)}
+header span,footer,.meta,dt,.legend,.hint{color:var(--quiet)}
+h1,h2,h3,p,dd,figure,dl{margin:0}
+h1{font-size:clamp(1.65rem,2.8vw,2.25rem);line-height:1.15;letter-spacing:-.03em;text-wrap:balance}
+h1 span{white-space:nowrap;color:var(--accent)}
+h2{font-size:var(--text-xl);line-height:1.3;letter-spacing:-.02em}
+h3{font-size:var(--text-base);line-height:1.35}
+section,.section{margin-top:var(--space-6)}
+.row .meta{margin-top:var(--space-2)}
+.lead{color:var(--quiet);margin-top:var(--space-2);font-size:var(--text-sm);max-width:46ch}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--ink);padding-top:var(--space-4)}
+@media(min-width:541px){
+  dl>div+div{border-inline-start:1px solid var(--rule);padding-inline-start:var(--space-3)}
+  dl>div:not(:last-child){padding-inline-end:var(--space-3)}
+}
+dd{font-size:var(--text-sm);line-height:1.45}
+dd strong{font-size:clamp(1.5rem,2.4vw,2.15rem);letter-spacing:-.03em}
+
+button,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--accent)}
+button,select{min-height:var(--size-control-md);padding:var(--space-2) var(--space-3);border:1px solid var(--color-border-strong);background:var(--card);border-radius:var(--radius-sm)}
+button{font-size:var(--text-sm);font-weight:600}
+select{font:inherit;color:inherit;max-width:100%}
+button:hover{background:var(--color-surface-raised)}
+button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--color-chart-1);outline-offset:3px}
+.sheet{background:var(--card);border:1px solid var(--rule);border-radius:var(--radius-card);padding:var(--space-5);margin-top:var(--space-6)}
+.controls,.legend{justify-content:flex-start}
+.legend{margin-top:var(--space-3);column-gap:var(--space-5)}
+.legend>span:before{content:"";display:inline-block;width:26px;border-top:3px dashed var(--quiet);margin:0 .5rem .22rem 0}
+.legend>span+span:before{border-top:3px solid var(--accent)}
+.legend label{display:flex;align-items:center;min-height:44px;gap:var(--space-2);margin-left:auto}
+svg{display:block;width:100%;height:245px;touch-action:pan-y;cursor:crosshair}
+svg text{fill:var(--quiet);font:var(--text-xs) var(--font-sans)}
+figure input{display:block;box-sizing:border-box;width:calc(100% - 48px);height:36px;margin:0 5px 0 43px}
+.read{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;border-top:1px solid var(--rule);padding-top:var(--space-3)}
+.read output{font-weight:650}
+.read strong{color:var(--accent)}
+.read small{font:inherit;color:var(--quiet)}
+#select{min-width:8.5rem}
+.hint{margin-top:var(--space-3);max-width:72ch}
+.scroll{overflow-x:auto;margin-top:var(--space-4);border-block:1px solid var(--rule)}
+table{width:100%;border-collapse:collapse;font-size:var(--text-sm);white-space:nowrap}
+td,th{text-align:right;padding:var(--space-2) var(--space-4);border-top:1px solid var(--rule)}
+th:first-child{text-align:left}
+thead th{border:0;color:var(--quiet);padding:var(--space-2)}
+th button{font-size:inherit;color:inherit;background:transparent;border:none;padding:var(--space-2);min-width:44px}
+th button:after{content:" ↕";font-weight:400}
+th[aria-sort=ascending] button:after{content:" ↑"}
+th[aria-sort=descending] button:after{content:" ↓"}
+tbody tr:hover,thead th[aria-sort]{background:var(--tint)}
+tbody th{font-weight:550}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-5)}
+.split p{font-size:var(--text-sm);margin-top:var(--space-3);max-width:72ch}
+.note{padding:var(--space-4);background:var(--tint);border-radius:var(--radius-sm);margin-top:var(--space-5);font-size:var(--text-sm)}
+summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:.6rem}
+code{display:block;overflow-wrap:anywhere;padding-block:.45rem;font-size:.82rem}
+footer{margin-top:var(--space-6);padding:var(--space-4) 0 var(--space-8);border-top:1px solid var(--rule)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:1040px){.split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.controls{gap:var(--space-2)}.sheet{padding:var(--space-3)}.read{display:grid;grid-template-columns:1fr;gap:var(--space-2)}.legend{gap:var(--space-2) var(--space-4)}header b{display:block}svg{height:210px}.row h2{width:100%}}
+@media(max-width:420px){.controls{display:grid;grid-template-columns:1fr 1fr;width:100%}header span{font-size:var(--text-xs)}}
+@media print{.controls,#theme,input,.legend label{display:none}.sheet,.scroll{break-inside:avoid}.split{display:block}html{print-color-adjust:exact}}
+.lead-grid{display:grid;grid-template-columns:5fr 7fr;align-items:center;gap:var(--space-8);margin-top:var(--space-6)}
+.metric small{font-size:var(--text-base);letter-spacing:normal}
+.numbers h2{font-size:var(--text-2xl)}
+.numbers .meta{margin:.25rem 0 var(--space-4);color:var(--quiet)}
+.split p.metric{font-size:var(--text-3xl);font-weight:650;color:var(--accent);letter-spacing:-.03em}
+.scroll{position:relative}
+details h3{margin-top:var(--space-4)}
+@media(max-width:890px){.lead-grid{grid-template-columns:minmax(0,1fr);gap:var(--space-5)}.lead{max-width:80ch}.legend label{margin-left:0;flex-wrap:wrap}}
+@media(max-width:540px){.numbers h2{font-size:var(--text-xl)}.numbers dl{grid-template-columns:1fr;row-gap:.6rem}.numbers dl>div{display:flex;justify-content:space-between;align-items:baseline}.numbers dd strong{font-size:var(--text-xl)}.legend label{width:100%}.legend select{flex:1 1 14rem;min-width:0}.split{gap:0}.row h2{font-size:var(--text-lg)}}
+</style>
+</head>
+<body>
+<header><div><b>ENGRENAGENS</b><span>PS1 / Steps / 16 dez 2026</span></div><button id="theme" aria-pressed="false">Tema escuro</button></header>
+<main>
+<section class="lead-grid">
+<div><h1>Com CD, a reserva estática cai para <span>@@MIB@@ MiB</span></h1>
+<p class="lead">A leitura da cena pelo CD reduz a reserva em <b>@@SAVED@@&nbsp;bytes</b> frente ao compacto em RAM. A referência ocupa @@REF@@&nbsp;MiB e o compacto, @@RAM@@&nbsp;MiB.</p></div>
+<div class="numbers"><h2>Da abertura ao salão</h2><p class="meta">PSoXide · 32 MiB · CPU a 100% · CD a 2×</p>
+<dl><div><dt>Pico da abertura</dt><dd><strong>@@INTRO@@</strong> KiB</dd></div><div><dt>Pico com controle</dt><dd><strong>@@PLAY@@</strong> KiB</dd></div><div><dt>Fim do percurso</dt><dd><strong>@@LAST@@</strong> KiB</dd></div></dl></div>
+</section>
+<section class="sheet">
+<div class="row"><h2 id="heading">RAM indicada no painel</h2>
+<div class="controls" role="group" aria-label="Métrica exibida">
+<button aria-pressed="true">RAM</button><button aria-pressed="false">FPS</button><button aria-pressed="false">Draw</button><button aria-pressed="false">Update</button>
+</div></div>
+<div class="legend"><span id="label0">Compacto</span><span id="label1">CD</span><label>Comparar
+<select id="mode" aria-label="Perfis comparados">
+<option value="1,2">Compacto e CD</option>
+<option value="0,2">Referência e CD</option>
+<option value="2,3">CD com e sem carga</option>
+<option value="4,5" @@FAST@@>Compacto e CD a 800%</option>
+<option value="5,6" @@FAST@@>Carga no CD a 800%</option>
+</select>
+</label></div>
+<figure>
+<svg id="chart" role="img" aria-labelledby="heading description"></svg>
+<figcaption id="description" class="sr"></figcaption>
+<input type="range" min="1" max="2483" step="1" value="2483" id="cursor" aria-label="Posição no replay em ticks">
+<div class="read" aria-live="polite"><output id="select" for="cursor"></output><span id="values0"></span><span id="values1"></span></div>
+<p class="hint">Mova o cursor ou use as setas para consultar a amostra mais próxima na mesma fase. As linhas ligam janelas de cerca de meio segundo. O jogo entrega o controle no tick&nbsp;1.643.</p>
+</figure>
+</section>
+<div class="split">
+<section class="sheet">
+<h2>CD ocupado durante a partida</h2>
+<p class="metric">@@RATE@@ <small>KiB/s</small></p>
+<p>O jogo leu mais 5 MiB em @@SECONDS@@ s, repetindo páginas numeradas de duas salas. Os @@AUDIO@@ bytes de música vieram da RAM. A fila da SPU não esvaziou.</p>
+<p class="note">Com controle, a média foi de <b>@@GAMEOLD@@ FPS</b> no compacto em RAM, <b>@@GAME@@ FPS</b> com CD e <b>@@LOADED@@ FPS</b> com a carga extra.</p>
+@@LOADFAST@@
+</section>
+<section class="sheet">
+<h2>Criação e descarte a 100% de CPU</h2>
+<p class="metric">@@CREATED@@ <small>registros</small></p>
+<p>Foram 640 lotes de 128 registros simples de 64 bytes. O ensaio mediu <b>@@CREATE@@ µs</b> por criação com cópia e <b>@@RELEASE@@ µs</b> por descarte. O pior lote completo, incluindo a conferência dos dados, levou @@COST@@ ms.</p>
+<p class="note">A cena recuperou os <b>@@RETURNED@@ bytes</b> da fila, dos registros e das referências. Nenhum registro ficou ativo.</p>
+</section>
+</div>
+<section class="sheet"><h2>Memória e tempo por fase</h2>
+<p class="hint">O pico e a última amostra vêm do painel. FPS, update e draw são médias das janelas de cada fase. A carga de 5 MiB só aparece no teste indicado. A marca 8× refere-se à CPU.</p>
+@@STAGES@@
+</section>
+<section class="sheet">
+<h2>O que precisa caber ao iniciar</h2>
+<p class="hint">A reserva estática inclui o código e os dados do jogo. A área restante para o heap fica nos primeiros 8 MiB, onde o DMA pode operar. A CPU tem acesso a outros 24 MiB.</p>
+@@MEMORY@@
+<div class="note"><b>Este perfil ainda exige mais de 2 MiB.</b> O painel desconta as áreas devolvidas à própria cena e inclui a pilha no instante da leitura. Reutilizar uma área depois do DMA mantém a reserva inicial do executável.</div>
+</section>
+<section class="sheet">
+<h2>Compressão das páginas de cena</h2>
+<p class="hint">No mesmo executável, o lançador alternou entre páginas brutas e sequências de até 32 ou 128 bytes. O tempo soma as janelas de leitura dos @@BLOCKS@@ trechos, incluindo espera e fechamento. A folga mede os ticks entre concluir a cela e receber o controle.</p>
+@@RUNS@@
+<p class="hint">O perfil RLE 128 leu @@SECTORS@@ setores de 2.048 bytes. A menor folga das poses após o início foi de @@MARGIN@@ ticks. As duas janelas devolveram @@FREE@@ bytes ao fim da abertura.</p>
+</section>
+<details class="sheet"><summary>Ver as transferências na ordem do disco</summary>
+<p class="hint">Início e fim em ticks do replay. Os ticks negativos pertencem à preparação. LBA é o setor inicial. Saída é o tamanho após descompressão. O pico mede os bytes na fila de 64 KiB.</p>
+@@LIST@@
+</details>
+<details class="sheet"><summary>Conferir medições e assinaturas</summary>
+<p class="hint">As execuções de diagnóstico conferiram @@FRAMES@@ imagens por perfil em cadência fixa. As medições de áudio e FPS vêm das execuções normais. O teste com mídia corrompida bloqueou o início e devolveu a fila.</p>
+<h3>Dados da comparação local</h3><code>@@TRACE@@</code>
+<h3>SHA-256 do executável bloqueado com CD</h3><code>@@EXE@@</code>
+<h3>SHA-256 da sequência de hashes FNV dos quadros</h3><code>@@HASH@@</code>
+</details>
+</main>
+<footer><span>Helengine · Engrenagens</span><span>Ensaio local no Linux · Emulador de desenvolvimento</span></footer>
+<script>
+const streams=@@POINTS@@;
+const by=id=>document.getElementById(id),chart=by("chart"),cursor=by("cursor"),comparison=by('mode');
+const modes=['','RAM indicada no painel','Quadros por segundo','Tempo de desenho','Tempo de atualização'];
+const units=['','KiB','FPS','ms','ms'], digits=[0,0,1,2,2],names=['Referência','Compacto','CD','CD + carga','Compacto 8×','CD 8×','CD + carga 8×'];
+const colors=['var(--quiet)','var(--accent)'];
+const fmt=(n,d=0)=>n.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+let mode=1,origin=0,span=1;
+function theme(dark){
+ document.documentElement.dataset.theme=dark?'dark':'light';
+ by('theme').setAttribute('aria-pressed',String(dark));
+}
+theme(matchMedia('(prefers-color-scheme: dark)').matches);
+by('theme').onclick=()=>theme(document.documentElement.dataset.theme!=='dark');
+function draw(){
+ const w=chart.clientWidth,h=chart.clientHeight,t=+cursor.value,base=h-28,top=22,left=51,right=w-13;
+ if(w<100)return;
+ origin=left;span=right-left;
+ const ids=comparison.value.split(',').map(Number);
+ const labels=ids.map(i=>names[i]),set=ids.map(i=>streams[i]);
+ const all=set.flat().map(row=>row[mode]);
+ labels.forEach((name,i)=>by('label'+i).textContent=name);
+ const max=Math.max(...all),inc=[0,500,5,10,1][mode],hi=Math.ceil(max/4/inc)*4*inc;
+ const x=v=>left+span*(v-1)/2482,y=v=>base-(base-top)*v/hi;
+ const line=(a,b,c,d,color,dash='')=>'<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'" stroke="'+color+'" stroke-dasharray="'+dash+'"/>';
+ const text=(a,b,s,anchor='middle')=>'<text x="'+a+'" y="'+b+'" text-anchor="'+anchor+'">'+s+'</text>';
+ let svg='<rect x="'+x(1643)+'" width="'+(right-x(1643))+'" y="'+top+'" height="'+(base-top)+'" fill="var(--tint)"/>';
+ for(let i=0;i<=4;i++){
+  const v=i*hi/4;
+  svg+=line(left,y(v),right,y(v),'var(--rule)')+text(left-8,y(v)+4,fmt(v),'end');
+ }
+ svg+=text(left-8,13,units[mode],'end');
+ svg+=text(left+3,13,'Abertura','start')+text(right,13,'Controle','end');
+ svg+=line(x(1643),top,x(1643),base,'var(--quiet)','4 5');
+ for(const tick of (w<360?[1,1250,2483]:w<530?[1,800,1643,2483]:[1,400,800,1200,1643,2000,2483])){
+  svg+=text(x(tick),h-5,fmt(tick),tick===2483?'end':tick===1?'start':'middle');
+ }
+ for(let i=0;i<set.length;i++){
+  svg+='<polyline fill="none" stroke="'+colors[i]+'" stroke-linejoin="round" stroke-width="2.5" stroke-dasharray="'+['7 4','none'][i]+'" points="'+set[i].map(r=>x(r[0]).toFixed(1)+','+y(r[mode]).toFixed(1)).join(' ')+'"/>';
+ }
+ svg+=line(x(t),top,x(t),base,'var(--ink)');
+ by('select').textContent='Tick '+fmt(t)+' · '+(t<=1643?'Abertura':'Controle');
+ for(let i=0;i<set.length;i++){
+  const a=set[i].filter(r=>(r[0]>1643)===(t>1643)).reduce((a,b)=>Math.abs(a[0]-t)<=Math.abs(b[0]-t)?a:b);
+  svg+='<circle cx="'+x(a[0])+'" cy="'+y(a[mode])+'" r="4.4" stroke="var(--card)" stroke-width="1.5" fill="'+colors[i]+'"/>';
+  by('values'+i).innerHTML=labels[i]+' <b>'+fmt(a[mode],digits[mode])+' '+units[mode]+'</b> <small>· tick '+fmt(a[0])+'</small>';
+ }
+ by('heading').textContent=modes[mode];
+ by('description').textContent='De '+fmt(Math.min(...all),digits[mode])+' a '+fmt(max,digits[mode])+' '+units[mode]+'. '+set.map((s,i)=>labels[i]+' encerra em '+fmt(s.at(-1)[mode],digits[mode])).join('. ')+'.';
+ chart.setAttribute('viewBox','0 0 '+w+' '+h);
+ chart.innerHTML=svg;
+}
+document.querySelectorAll('.controls button').forEach((button,i)=>button.onclick=()=>{
+ mode=i+1;
+ document.querySelectorAll('.controls button').forEach(b=>b.setAttribute('aria-pressed',String(button===b)));draw();
+});
+chart.onpointermove=chart.onpointerdown=ev=>{
+ if(ev.type==='pointermove'&&ev.pointerType==='touch'&&!ev.buttons)return;
+ cursor.value=Math.round((ev.clientX-chart.getBoundingClientRect().left-origin)*2482/span)+1;draw();
+};
+comparison.onchange=draw;cursor.oninput=draw;
+new ResizeObserver(draw).observe(chart);draw();
+for(const table of document.querySelectorAll('table')){
+ const body=table.tBodies[0];
+ table.querySelectorAll('thead button').forEach((button,k)=>{
+  const th=button.parentElement;
+  button.onclick=()=>{
+   const d=th.getAttribute('aria-sort')==='ascending'?-1:1;
+   table.querySelectorAll('th[aria-sort]').forEach(node=>node.removeAttribute('aria-sort'));
+   th.setAttribute('aria-sort',d>0?'ascending':'descending');
+   const rows=Array.from(body.rows).sort((a,b)=>d*(k?+a.cells[k].dataset.n-+b.cells[k].dataset.n:a.cells[k].textContent.localeCompare(b.cells[k].textContent,'pt-BR')));
+   body.append(...rows);
+  };
+ });
+}
+</script>
+</body>
+</html>

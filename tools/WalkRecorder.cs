@@ -22,7 +22,26 @@ sealed class WalkRecorder : Form {
     readonly byte[] raw = new byte[128];
     Process process;
     StreamWriter log;
-    int dx, dy;
+    int dx, dy, wheel, wheelX;
+    // Physical bindings in WarGame/Config/DefaultInput.ini. Keep the original
+    // twelve columns in place so archived takes and current readers agree.
+    internal const string Header = "ms,event,move_x,move_y,mouse_dx,mouse_dy,space,e,r,shift,left_mouse,right_mouse" +
+        ",q,g,c,f,t,ctrl,one,two,three,four,middle_mouse,mouse4,mouse5,wheel,wheel_x" +
+        ",w,a,s,d,tab,enter,escape,pause,up,down,left,right";
+    internal static string Sample(long ms, string kind, Func<Keys,int> key, int mx, int my, int vertical, int horizontal) {
+        int w = key(Keys.W), a = key(Keys.A), s = key(Keys.S), d = key(Keys.D);
+        return String.Join(",", ms, kind, d-a, w-s, mx, my,
+            key(Keys.Space), key(Keys.E), key(Keys.R), key(Keys.ShiftKey), key(Keys.LButton), key(Keys.RButton),
+            key(Keys.Q), key(Keys.G), key(Keys.C), key(Keys.F), key(Keys.T), key(Keys.LControlKey),
+            key(Keys.D1), key(Keys.D2), key(Keys.D3), key(Keys.D4),
+            key(Keys.MButton), key(Keys.XButton1), key(Keys.XButton2), vertical, horizontal,
+            w, a, s, d, key(Keys.Tab), key(Keys.Enter), key(Keys.Escape), key(Keys.Pause),
+            key(Keys.Up), key(Keys.Down), key(Keys.Left), key(Keys.Right));
+    }
+    void ResetMouse() { dx = dy = wheel = wheelX = 0; }
+    static string Boundary(long ms, string kind) {
+        return Sample(ms, kind, delegate(Keys k) { return 0; }, 0, 0, 0, 0);
+    }
     bool focus, held = true, markHeld;
     long refresh;
     string name;
@@ -34,7 +53,7 @@ sealed class WalkRecorder : Form {
         folder = output;
         Text = "Engrenagens | Gravador de comandos";
         Font = new Font("Segoe UI", 11);
-        ClientSize = new Size(510, 250);
+        ClientSize = new Size(540, 270);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -45,11 +64,11 @@ sealed class WalkRecorder : Form {
         status.ForeColor = Color.LightGreen;
         status.Text = "Pronto para gravar";
         Label help = new Label();
-        help.SetBounds(23, 65, 475, 78);
-        help.Text = "No Gears, use F8 para iniciar ou parar. F9 marca o tempo.\nWASD, espaço, E, R, Shift e mouse. Pausa ao sair do jogo.\nInicie o vídeo no OBS antes de apertar F8.";
-        info.SetBounds(23, 146, 470, 42);
+        help.SetBounds(23, 65, 500, 93);
+        help.Text = "F8 inicia ou encerra no Gears. F9 marca o tempo.\nComandos do jogo, incluindo Q, G, E, botões e roda do mouse.\nA gravação pausa ao sair do jogo.\nInicie o vídeo no OBS antes de apertar F8.";
+        info.SetBounds(23, 162, 490, 42);
         info.Text = "Destino local: footage\\inputs";
-        stop.SetBounds(22, 194, 202, 37);
+        stop.SetBounds(22, 212, 202, 37);
         stop.Text = "Parar e salvar";
         stop.Enabled = false;
         stop.Click += delegate { Finish(); };
@@ -85,9 +104,15 @@ sealed class WalkRecorder : Form {
             uint size = (uint)raw.Length;
             // RAWINPUTHEADER is 24 bytes on x64. Only relative RAWMOUSE counts.
             uint n = GetRawInputData(m.LParam, 0x10000003, raw, ref size, 24);
-            if (n >= 44 && n <= raw.Length && BitConverter.ToUInt32(raw, 0) == 0 && (raw[24] & 1) == 0) {
-                dx += BitConverter.ToInt32(raw, 36);
-                dy += BitConverter.ToInt32(raw, 40);
+            if (n >= 44 && n <= raw.Length && BitConverter.ToUInt32(raw, 0) == 0) {
+                if ((raw[24] & 1) == 0) {
+                    dx += BitConverter.ToInt32(raw, 36);
+                    dy += BitConverter.ToInt32(raw, 40);
+                }
+                ushort flags = BitConverter.ToUInt16(raw, 28);
+                short delta = BitConverter.ToInt16(raw, 30);
+                if ((flags & 0x400) != 0) wheel += delta;
+                if ((flags & 0x800) != 0) wheelX += delta;
             }
         }
         base.WndProc(ref m);
@@ -99,9 +124,9 @@ sealed class WalkRecorder : Form {
         if (!MouseInput(true)) throw new IOException("Falha ao iniciar o mouse.");
         time.Restart();
         refresh = 0;
-        dx = dy = 0;
-        log.WriteLine("ms,event,move_x,move_y,mouse_dx,mouse_dy,space,e,r,shift,left_mouse,right_mouse");
-        log.WriteLine("0,start,0,0,0,0,0,0,0,0,0,0");
+        ResetMouse();
+        log.WriteLine(Header);
+        log.WriteLine(Boundary(0,"start"));
         stop.Enabled = true;
         System.Media.SystemSounds.Asterisk.Play();
     }
@@ -113,7 +138,7 @@ sealed class WalkRecorder : Form {
         log = null;
         stop.Enabled = false;
         try {
-            using (file) file.WriteLine(time.ElapsedMilliseconds + ",stop,0,0,0,0,0,0,0,0,0,0");
+            using (file) file.WriteLine(Boundary(time.ElapsedMilliseconds,"stop"));
             status.ForeColor = Color.LightGreen;
             status.Text = "Salvo   " + time.Elapsed.ToString(@"hh\:mm\:ss");
             info.Text = "footage\\inputs\\" + name;
@@ -130,11 +155,11 @@ sealed class WalkRecorder : Form {
         try {
             bool active = InGame();
             if (active != focus) {
-                dx = dy = 0;
+                ResetMouse();
                 focus = active;
                 held = markHeld = true;
                 if (log != null) {
-                    log.WriteLine(time.ElapsedMilliseconds + (focus ? ",resume" : ",pause") + ",0,0,0,0,0,0,0,0,0,0");
+                    log.WriteLine(Boundary(time.ElapsedMilliseconds,focus ? "resume" : "pause"));
                     log.Flush();
                     if (!focus) { status.Text = "Pausado fora do Gears"; status.ForeColor = Color.Gold; }
                     refresh = 0;
@@ -153,11 +178,9 @@ sealed class WalkRecorder : Form {
             if (log == null) return;
             long ms = time.ElapsedMilliseconds;
             bool f9 = Down(Keys.F9);
-            log.WriteLine(String.Join(",", ms, f9 && !markHeld ? "mark" : "sample",
-                Key(Keys.D) - Key(Keys.A), Key(Keys.W) - Key(Keys.S), dx, dy,
-                Key(Keys.Space), Key(Keys.E), Key(Keys.R), Key(Keys.ShiftKey), Key(Keys.LButton), Key(Keys.RButton)));
+            log.WriteLine(Sample(ms, f9 && !markHeld ? "mark" : "sample", Key, dx, dy, wheel, wheelX));
             markHeld = f9;
-            dx = dy = 0;
+            ResetMouse();
             if (ms >= refresh) {
                 log.Flush();
                 refresh = ms + 250;

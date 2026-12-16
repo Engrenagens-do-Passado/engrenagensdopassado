@@ -21,6 +21,38 @@ def rgba16(image):
     return words.astype('>u2').tobytes()
 
 
+def game_hud():
+    """One intensity blit per translated message, plus the original HUD layers."""
+    from PIL import Image, ImageDraw
+    import marcus
+    import path_ui
+    atlas = marcus.aim_hud()
+    if len(atlas)!=4+64*54*2 or atlas[:4]!=b'HUD1':
+        raise ValueError('Unexpected campaign HUD atlas')
+    words = np.frombuffer(atlas,'<u2',offset=4)
+    r,g,b = ((words>>shift)&31 for shift in (0,5,10))
+    data = bytearray(((r<<11)|(g<<6)|(b<<1)|(words!=0)).astype('>u2').tobytes())
+    labels = path_ui.labels_for(triggers=('Z','R'),buttons=('D ↓','D ↑','B'))
+    font = path_ui.route_font()
+    header = bytearray(struct.pack('>4sI',b'HUD2',len(labels)))
+    for text,cx,cy in labels:
+        lines = path_ui.captions.wrap(text,font)
+        width = (max(round(font.getlength(line)) for line in lines)+11)&~7
+        height = len(lines)*13
+        x,y = cx-width//2,cy+13-height
+        if min(x,y)<0 or x+width>320 or y+height>240:
+            raise ValueError('N64 route prompt exceeds safe area')
+        header.extend(struct.pack('>4H',width,height,x,y))
+        image = Image.new('L',(width,height))
+        draw = ImageDraw.Draw(image)
+        for row,line in enumerate(lines):
+            draw.text((width//2,13*row+10),line,fill=255,font=font,anchor='ms')
+        data.extend(image.tobytes())
+    if len(header)!=160 or len(header)+len(data)>64*1024:
+        raise ValueError('Oversized campaign HUD')
+    return bytes(header+data)
+
+
 def input_track(replay):
     # Match the PC menu markers in campaign_review. Navigation transitions
     # change page six ticks after the press. Only test sessions supply inputs.

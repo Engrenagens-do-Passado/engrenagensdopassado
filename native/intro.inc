@@ -19,7 +19,15 @@ Header metadata;
 const Header* header=&metadata;
 const Pose* cameras;
 const Actor* actors[16];
+#ifdef ENG_COMPACT_INTRO
+constexpr unsigned openingMagic=0x334e4943;
+Ps1Delta16 tracks[11];
+#ifdef ENG_STREAM_MOTION
+int16_t* trackRows[11];
+#endif
+#else
 constexpr unsigned openingMagic=0x324e4943;
+#endif
 unsigned count=0,maximum=0,dropped=0,drawn=0;
 int cursor=-9,previous=0;
 bool info=true,pulse=false;
@@ -28,8 +36,18 @@ psyqo::GPU* device;
 struct Point {int x,y,z,light;};
 struct Scratch {
     Point view[768];
+#ifdef ENG_COMPACT_INTRO
+    // CIN3 stores at most 64 joints. Keep camera-space coordinates intact
+    // when the near plane intersects a face.
+    Point projected[768];
+    Pose interpolated[64];
+#else
     Pose interpolated[128];
+#endif
 };
+#ifdef ENG_COMPACT_INTRO
+static_assert(sizeof(Scratch)==26112);
+#endif
 Scratch* scratch;
 
 // A single LIFO allocator owns the block suffix and the work area. The
@@ -53,7 +71,13 @@ struct ScenePool {
     }
 } pool;
 
+#ifdef ENG_COMPACT_INTRO
+#include "intro_upload.inc"
+#endif
 constexpr unsigned inlineImage(const Actor& a){
+#ifdef ENG_COMPACT_INTRO
+    if(a.kind!=2)return 0;
+#endif
     return a.image*textureBytes;
 }
 
@@ -91,24 +115,67 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
               !(a->size&3) && a->size<=top-pool.used);
         const unsigned offset=sizeof(Actor)+a->vertices*sizeof(Skin)+a->faces*sizeof(Face)+inlineImage(*a);
         const unsigned samples=a->step?(a->end-a->first+1)/2:1;
+#ifdef ENG_COMPACT_INTRO
+        if(a->step){
+            // The font is already in VRAM. Grow two rows per animated actor
+            // down from the end of that upload, in reverse retirement order.
+            check(a->first<handoffTick);
+#ifdef ENG_STREAM_MOTION
+            check(a->size==offset);
+#else
+            check(a->size>offset);
+#endif
+            const unsigned needed=(handoffTick-a->first)/2+1;
+            check(a->frames==(needed<samples?needed:samples));
+            const unsigned words=12*a->joints;
+            const unsigned bytes=Ps1Delta16::ScratchWords(words)*sizeof(int16_t);
+            check(pool.capacity-header->size>=tileBytes+bytes);
+            pool.capacity-=bytes;
+            auto* cache=reinterpret_cast<int16_t*>(pool.base+pool.capacity);
+#ifdef ENG_STREAM_MOTION
+            trackRows[i]=cache;
+#else
+            check(tracks[i].Open(pool.base+pool.used+offset,a->size-offset,words,a->frames,
+                                 cache,Ps1Delta16::ScratchWords(words)));
+#endif
+        }else
+#endif
         {
             check(a->frames==samples && a->size==offset+samples*a->joints*sizeof(Pose));
         }
         pool.take(a->size);
         actors[count++]=a;
         if(a->image && a->kind!=2){
+#ifdef ENG_COMPACT_INTRO
+            uploadTiles(*a,top,pool.used);
+#else
             upload(*a);
+#endif
         }
         end=a->end;
     }
     check(pool.used==top);
+#ifdef ENG_COMPACT_INTRO
+    ramsyscall_printf("ENG_ARENA uploads=%u body=%u cache=%u scratch=%u\n",
+        header->size-top,top,unsigned(block.Length-offset-pool.capacity),unsigned(sizeof(Scratch)));
+#endif
     pool.beginWork();
     ramsyscall_printf("ENG_INTRO ready=1 bytes=%u available=%u\n",header->size,metrics::reusableBytes);
 }
 
 void closeTrack(unsigned index,const Actor& actor){
+#ifdef ENG_COMPACT_INTRO
+    if(actor.step){
+        tracks[index].Close();
+#ifdef ENG_STREAM_MOTION
+        trackRows[index]=nullptr;
+#endif
+        pool.capacity+=2*actor.joints*sizeof(Pose);
+    }
+#else
     (void)index;
     (void)actor;
+#endif
 }
 void retire(){
     while(count && cursor>=actors[count-1]->end){
@@ -185,12 +252,28 @@ struct Frame {
     static constexpr unsigned capacity=2250;
     Ps1FrameContext::ClearFragment clear;
     psyqo::OrderingTable<1024> table;
-    psyqo::Fragments::SimpleFragment<psyqo::Prim::GouraudTexturedTriangle> faces[capacity];
+    using Fragment=psyqo::Fragments::SimpleFragment<psyqo::Prim::GouraudTexturedTriangle>;
+#ifdef ENG_STREAM_MOTION
+    Ps1InlineFramePages<Fragment,ENG_STEPS_FACE_BASE,128,capacity> faces;
+#else
+    Fragment faces[capacity];
+#endif
 };
+#ifdef ENG_RECYCLE_PACKETS
+struct FramePair { Frame slots[2]; };
+FramePair* packets;
+#else
 Frame frames[2];
+#endif
 Frame* frame;
 void begin(psyqo::GPU& gpu){
+#ifdef ENG_RECYCLE_PACKETS
+    auto& frames=packets->slots;
+#endif
     frame=&frames[gpu.getParity()&1];
+#ifdef ENG_STREAM_MOTION
+    check(frame->faces.Begin(gpu));
+#endif
     frame->table.clear();
     gpu.getNextClear(frame->clear.primitive,psyqo::Color{{.r=12,.g=16,.b=19}});
     check(ctx->BeginCamera(false,{}));
@@ -214,53 +297,122 @@ void project(Point& p){
     p.y=120+p.y*lens/p.z;
 }
 psyqo::Color shade(int light){
+#ifdef ENG_STREAM_MOTION
+    const unsigned value=unsigned(light);
+    return psyqo::Color{.packed=(value<<16)|(value<<8)|(value*15>>4)};
+#else
     return psyqo::Color{{.r=uint8_t(light*15/16),.g=uint8_t(light),.b=uint8_t(light)}};
+#endif
 }
+#ifdef ENG_STREAM_MOTION
+psyqo::PrimPieces::ClutIndex actorPalette;
+psyqo::PrimPieces::TPageAttr actorPage;
+#endif
+#ifdef ENG_COMPACT_INTRO
+[[gnu::noinline]]
+void emitProjected(const Actor& actor,const Point& a,const Point& b,const Point& c,const Face& uv){
+    using namespace yard::room;
+#else
 void emit(const Actor& actor,Corner A,Corner B,Corner C){
     using namespace yard::room;
     auto& a=A.p;auto& b=B.p;auto& c=C.p;
     project(a);project(b);project(c);
+#endif
     if(!CampaignOpening::Visible(actor.kind,a.x,a.y,b.x,b.y,c.x,c.y))return;
+#ifdef ENG_STREAM_MOTION
+    auto* packet=frame->faces.Reserve(drawn);
+    if(!packet){++dropped;return;}
+    ++drawn;
+    auto& frag=*packet;
+#else
     if(drawn>=Frame::capacity){++dropped;return;}
     auto& frag=frame->faces[drawn++];
+#endif
     auto& p=frag.primitive;
+#ifdef ENG_STREAM_MOTION
+    p.setColorA(shade(a.light));
+#else
     p=psyqo::Prim::GouraudTexturedTriangle(shade(a.light));
+#endif
     p.setColorB(shade(b.light)).setColorC(shade(c.light)).setOpaque();
     p.pointA=vertex({clamp(a.x,-320,640),clamp(a.y,-120,360)});
     p.pointB=vertex({clamp(b.x,-320,640),clamp(b.y,-120,360)});
     p.pointC=vertex({clamp(c.x,-320,640),clamp(c.y,-120,360)});
     int dv=actor.page<4?16:0;
+#ifdef ENG_COMPACT_INTRO
+    p.uvA={uv.u,uint8_t(uv.v+dv)};
+    p.uvB={uv.s,uint8_t(uv.t+dv)};
+    p.uvC={uv.h,uint8_t(uv.k+dv),0};
+#else
     p.uvA={uint8_t(A.u),uint8_t(A.v+dv)};
     p.uvB={uint8_t(B.u),uint8_t(B.v+dv)};
     p.uvC={uint8_t(C.u),uint8_t(C.v+dv),0};
+#endif
+#ifdef ENG_STREAM_MOTION
+    p.clutIndex=actorPalette;
+    p.tpage=actorPage;
+#else
     p.clutIndex=psyqo::PrimPieces::ClutIndex(20,actor.page);
     p.tpage.setPageX(pageX[actor.page]>>6);p.tpage.setPageY(actor.page<4?0:1);
     p.tpage.set(psyqo::Prim::TPageAttr::Tex8Bits);
+#endif
     int z=(a.z+b.z+c.z)/24;
     if(!actor.kind)z+=12;
     frame->table.insert(frag,z);
 }
+#ifdef ENG_COMPACT_INTRO
+void emit(const Actor& actor,const Corner& a,const Corner& b,const Corner& c){
+    const Face uv{0,0,0,uint8_t(a.u),uint8_t(a.v),uint8_t(b.u),uint8_t(b.v),uint8_t(c.u),uint8_t(c.v)};
+    emitProjected(actor,a.p,b.p,c.p,uv);
+}
+#endif
 void drawActor(unsigned actorIndex){
     const Actor& a=*actors[actorIndex];
+#ifdef ENG_STREAM_MOTION
+    // Every face in an opening actor uses the same page and palette.
+    actorPalette=psyqo::PrimPieces::ClutIndex(20,a.page);
+    actorPage.setPageX(pageX[a.page]>>6);
+    actorPage.setPageY(a.page<4?0:1);
+    actorPage.set(psyqo::Prim::TPageAttr::Tex8Bits);
+#endif
     auto* base=reinterpret_cast<const uint8_t*>(&a+1);
     auto* v=reinterpret_cast<const Skin*>(base+inlineImage(a));
     auto* f=reinterpret_cast<const Face*>(v+a.vertices);
     transform(actorIndex,a,v,reinterpret_cast<const Pose*>(f+a.faces));
     auto* points=scratch->view;
+#ifdef ENG_COMPACT_INTRO
+    auto* screen=scratch->projected;
+    for(unsigned j=0;j<a.vertices;++j){
+        if(points[j].z<nearZ)continue;
+        screen[j]=points[j];
+        project(screen[j]);
+    }
+#endif
     for(int j=0;j<a.faces;++j,++f){
         // The Kismet event starts a one-second phase-out. Stable thresholds
         // keep the missing facets from flickering back as Jack disappears.
         if(!CampaignOpening::DrawFacet(cursor,a.kind,a.end,j))continue;
         const Point& x=points[f->a];const Point& y=points[f->b];const Point& z=points[f->c];
         if(x.z<nearZ && y.z<nearZ && z.z<nearZ)continue;
+#ifdef ENG_COMPACT_INTRO
+        if(x.z>=nearZ && y.z>=nearZ && z.z>=nearZ){
+            emitProjected(a,screen[f->a],screen[f->b],screen[f->c],*f);
+            continue;
+        }
+#endif
         Corner src[]={{x,f->u,f->v},{y,f->s,f->t},{z,f->h,f->k}};
+#ifndef ENG_COMPACT_INTRO
         if(x.z>=nearZ && y.z>=nearZ && z.z>=nearZ){emit(a,src[0],src[1],src[2]);continue;}
+#endif
         Corner dst[4];
         int n=0;
         for(int i=0,k=2;i<3;k=i++){
             if((src[i].p.z<nearZ)!=(src[k].p.z<nearZ))dst[n++]=intersect(src[k],src[i]);
             if(src[i].p.z>=nearZ)dst[n++]=src[i];
         }
+#ifdef ENG_COMPACT_INTRO
+        for(int k=0;k<n;++k)project(dst[k].p);
+#endif
         emit(a,dst[0],dst[1],dst[2]);
         if(n==4)emit(a,dst[0],dst[2],dst[3]);
     }

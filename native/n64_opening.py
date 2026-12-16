@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 import numpy as np
 
-from campaign_harness import OPENING, CAPTIONS, opening, soundtrack
+from campaign_harness import OPENING, CAPTIONS, opening, soundtrack, gameplay_sounds
 import n64_menu
 import campaign_replay
 
@@ -15,7 +15,10 @@ sys.path.append(str(Path(__file__).resolve().parents[3]/'helworks/helengine-n64/
 SIZES = {'stage.bin': 896*1024, 'poses.bin': 43*1024*1024, 'opening.wav64': 2432*1024}
 SIZES.update({'EPIC.HVD': 896*1024, 'MGS.HVD': 896*1024})
 SIZES.update(n64_menu.SLOTS)
-SIZES.update({'play.bin': campaign_replay.LIMIT, 'font.bin': 7*128})
+SIZES.update({'play.bin': campaign_replay.LIMIT, 'hud.bin': 64*1024})
+# PC score tail, ambience, four footfalls, route prompt and five voice clips.
+PLAY_KIB = (1408,176,32,32,32,32,200,416,192,80,160,128)
+SIZES.update({f'play{i}.wav64': n*1024 for i,n in enumerate(PLAY_KIB)})
 
 
 def blank(name):
@@ -121,7 +124,20 @@ def frames(source, stage, compiler):
     return result
 
 
-def session(rom, movie_folder=None, helworks=None, *, studios_only=False, replay_menu=False):
+def gameplay(replay):
+    from campaign_mesh import Detail, actor, architecture
+    from n64_materials import Materials
+    profile = Detail(624,384,144,1,96)
+    materials = Materials()
+    player = actor(profile,False,'>',materials=materials)
+    companion = actor(profile,True,'>',materials=materials)
+    rooms = architecture(profile,'>',materials=materials)
+    data = campaign_replay.payload('n64',play=not replay,geometry=(player,companion,rooms))
+    return materials.attach(data)
+
+
+def session(rom, movie_folder=None, helworks=None, *, studios_only=False, replay_menu=False,
+            campaign=False, full_campaign=False):
     from campaign_video import prepare
     movies = prepare('n64', movie_folder, helworks)
     if studios_only:
@@ -130,13 +146,16 @@ def session(rom, movie_folder=None, helworks=None, *, studios_only=False, replay
     else:
         scene = opening()
         stage, _ = convert(scene)
-        compiler = Path(__file__).resolve().parents[1]/'output/n64/n64_frames.exe'
+        compiler = Path(__file__).resolve().parents[1]/'output/n64'/(
+            'n64_frames-2064.exe' if full_campaign else 'n64_frames.exe')
         motion = frames(scene, stage, compiler)
         report = scene.manifest()
         payload = {'stage.bin': stage, 'poses.bin': motion, 'opening.wav64': wave64(*soundtrack())}
         payload.update(n64_menu.payload(wave64, replay_menu))
-        payload['play.bin'] = campaign_replay.payload('n64', play=True)
-        payload['font.bin'] = campaign_replay.hud_font_bytes()
+        payload['play.bin'] = gameplay(campaign)
+        payload['hud.bin'] = n64_menu.game_hud()
+        for i,(rate,samples) in enumerate(gameplay_sounds(62 if campaign else 0)):
+            payload[f'play{i}.wav64'] = wave64(rate,samples)
     report['bytes'] = {}
     report['movies'] = [movie.receipt() for movie in movies]
     payload.update((movie.name, movie.data) for movie in movies)

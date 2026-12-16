@@ -1,24 +1,19 @@
 // PS1 character viewer. The host supplies a bind mesh and bone transforms,
 // never posed vertices or rendered frames. All skinning runs on the R3000A.
 namespace marcus {
-struct Header {
-    uint32_t magic;
-    uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer;
-    uint8_t upperBegin, upperEnd;
-    bool walking()const{return upperEnd!=0;}
-    bool wretch()const{return clips==5 && !walking() && !lancer;}
-};
-struct Vec { int16_t x,y,z; };  // 1/64 of a mesh unit.
-struct Skin { Vec a,b; uint8_t first,second,mix; int8_t nx,ny,nz; uint8_t pad[2]; };
-struct Face { uint16_t a,b,c; uint8_t u0,v0,u1,v1,u2,v2,page,pad; };
-struct Pose { int16_t r[9]; Vec t; };
-static_assert(sizeof(Header)==32 && sizeof(Skin)==20 && sizeof(Face)==14 && sizeof(Pose)==24);
-const Header* header;
-const Skin* vertices;
-const Face* faces;
-const Pose* animation;
+#include "steps_rig.inc"
+#ifdef ENG_PACKED_PLAYER
+#include "steps_compact.inc"
+constexpr unsigned playerBytes=preload::roomOffset,playerMagic=0x3243524d;
+#else
+constexpr unsigned playerBytes=1024*1024,playerMagic=0x3143524d;
+#endif
 struct Projected { int x,y,z; psyqo::Color color; };
+#ifdef ENG_PACKED_PLAYER
+Projected* viewPoints;
+#else
 Projected viewPoints[600];
+#endif
 const char* const names[]={"IDLE","WALK","RUN","ROADIE RUN","KICK","GET UP","HEADSET"};
 const char* const creatureNames[]={"RUN A","SWIPE","PRISON A","PRISON B","CLIMB TURN"};
 int clip=0, step=0, angle=36, zoom=0, elevation=0, previousButtons=0;
@@ -55,6 +50,8 @@ void effectsTick();
 int component(const int16_t* axis,Vec v,int base);
 Vec pose(const Pose& m,Vec v);
 void mixPose(Pose& out,const Pose& a,const Pose& b,int w);
+Vec skinPoint(const Pose*,const Skin&);
+void idlePose(Pose*,const Pose*,int,int);
 #include "dom.inc"
 #endif
 #if defined(ENG_OBS)
@@ -94,7 +91,13 @@ void prisonStart(){
     motion.Begin();
     motion.Passage=yard::room::seam!=0;
     motion.Z=motion.CameraZ=-352*64;
-    if(yard::room::mode==5){
+    if(yard::room::mode>=7){
+        motion.Block=motion.Passage=true;
+        motion.X=motion.CameraX=1010*64;
+        motion.Z=motion.CameraZ=112*64;
+        motion.Facing=motion.Yaw=16384;
+        motion.ViewSin=1024;motion.ViewCos=0;
+    }else if(yard::room::mode==5){
         motion.X=motion.CameraX=576*64;
         motion.Z=motion.CameraZ=112*64;
         motion.Facing=motion.Yaw=16384;
@@ -106,7 +109,7 @@ void prisonStart(){
 #endif
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
-    check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
+    check(header->magic==playerMagic && header->vertices<=600 && header->faces<=768 &&
           (header->clips==7 || header->wretch()) && header->joints>0 && header->joints<=108);
     constexpr int locomotionFrames[]={50,40,40,40,40,16,4*20+10+4*8};
     unsigned total=0;
@@ -115,38 +118,66 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
         check(n>0 && (!header->walking() || n==locomotionFrames[i]));
         total+=header->wretch()?(n+1)/2:n;
     }
-    check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
-        +header->faces*sizeof(Face)+total*header->joints*sizeof(Pose)<=block.Length);
+    check(total==header->poses);
     metrics::sceneVram=4*256*256*2;
+#ifdef ENG_PACKED_PLAYER
+    check(preload::roomIndex==preload::readyPages && preload::image && offset+playerBytes<=block.Length);
+#ifndef ENG_RETAIL_CAMPAIGN
+    const auto* tex=preload::image;
+#endif
+#else
+    check(offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
+        +header->faces*sizeof(Face)+total*header->joints*sizeof(Pose)<=block.Length);
     const auto* tex=reinterpret_cast<const uint16_t*>(header+1);
+#endif
+#ifndef ENG_RETAIL_CAMPAIGN
     for(int j=0;j<4;++j){
         gpu.uploadToVRAM(tex,psyqo::Rect{int16_t(j&1?768:320),int16_t((j>>1)*256),256,256});
         tex+=256*256;
     }
+#endif
+#ifdef ENG_PACKED_PLAYER
+    vertices=reinterpret_cast<const Skin*>(header+1);
+#else
     vertices=reinterpret_cast<const Skin*>(tex);
+#endif
     faces=reinterpret_cast<const Face*>(vertices+header->vertices);
+#ifdef ENG_PACKED_PLAYER
+    animation=reinterpret_cast<const Pose*>(preload::poses);
+#else
     animation=reinterpret_cast<const Pose*>(faces+header->faces);
+#endif
     if(header->lancer)angle=916;
     if(header->walking()){
         check(header->upperBegin<header->upperEnd && header->upperEnd<=header->joints);
+#ifdef ENG_PACKED_PLAYER
+        const auto* hud=preload::output;
+#else
         const auto* end=reinterpret_cast<const uint8_t*>(animation+total*header->joints);
         const unsigned hudOffset=(unsigned(end-(block.Data+offset))+3u)&~3u;
         constexpr unsigned hudBytes=4+64*54*2;
         check(hudOffset+hudBytes<=1024*1024-4-2*duration*sizeof(Axes) &&
               offset+hudOffset+hudBytes<=block.Length);
         const auto* hud=block.Data+offset+hudOffset;
+#endif
         check(hud[0]=='H' && hud[1]=='U' && hud[2]=='D' && hud[3]=='1');
         gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(hud+4),psyqo::Rect{576,64,64,54});
         metrics::sceneVram+=64*54*2;
         motion.Begin();
         angle=512;
 #if defined(ENG_OBS)
-        constexpr unsigned roomOffset=1024*1024;
+        constexpr unsigned roomOffset=playerBytes;
         metrics::sceneVram+=(64*8+192*384)*2;
 #if defined(ENG_STEPS)
-        metrics::sceneVram+=64*64*2;
-#endif
+#if defined(ENG_CAMPAIGN) || defined(ENG_STEPS_STREAM)
         constexpr unsigned domOffset=roomOffset+yard::room::bytes;
+#else
+        constexpr unsigned domOffset=roomOffset+2*yard::room::bytes;
+#endif
+        metrics::sceneVram+=64*64*2;
+#else
+        constexpr unsigned domOffset=roomOffset+yard::room::bytes;
+#endif
         constexpr unsigned trackOffset=domOffset+dom::bytes;
         check(block.Length>=offset+trackOffset);
         yard::room::load(gpu,block.Data+offset+roomOffset);
@@ -170,7 +201,15 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
         check(f.a<header->vertices && f.b<header->vertices && f.c<header->vertices && f.page<4);
     }
     // One small radial studio backdrop, behind all polygon buckets.
+#ifdef ENG_PACKED_PLAYER
+    auto* shadeMap=preload::image;
+#elif defined(ENG_RECYCLE_PACKETS)
+    // The first blocking skin upload has completed. This one-shot scratch
+    // is dead by the time the room places its two command lists here.
+    auto* shadeMap=reinterpret_cast<uint16_t*>(const_cast<Header*>(header)+1);
+#else
     static uint16_t shadeMap[64*64];
+#endif
     for(int y=0;y<64;++y)for(int x=0;x<64;++x){
         int a=x-32,b=y-32;
         int v=clamp(6-(a*a+b*b)/180,1,6);
@@ -209,12 +248,18 @@ void creatureTick(int edge){
 void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
+#ifndef ENG_PACKED_PLAYER
     if(header->wretch()){creatureTick(edge);return;}
+#endif
 #if defined(ENG_OBS)
     if(yard::room::touring()){tickTour(edge);return;}
-    if(!yard::room::mode || yard::room::mode==6){obs::tick(edge);return;}
+    if(!yard::room::mode || yard::room::mode==6 || motion.RecordedPassage){obs::tick(edge);return;}
     if(edge&Siege::L3)prisonStart();
 #endif
+#ifdef ENG_PACKED_PLAYER
+    // MRC2 accepts a validated walking rig and OBS motion only.
+    {
+#else
     if(header->walking()){
         if(replay){
             if(edge&(Siege::Triangle|Siege::X)){
@@ -239,18 +284,24 @@ void tick(int buttons,const Sample& s){
             if(cursor<duration+7)++cursor;
             return;
         }
+#endif
         if(edge&Siege::Start)paused=!paused;
+#if defined(ENG_STEPS)
+        if(edge&Siege::Circle)info=!info;
+#else
         if(edge&Siege::Square)info=!info;
+#endif
 #if !defined(ENG_OBS)
         if(edge&Siege::L3)motion.Begin();
 #endif
         if(!paused){
+            int actions=Engrenagens::padActions(buttons);
 #if defined(ENG_STEPS)
-            if(path::tick(buttons,false))motion.Tick(0,0,0,0);
-            else
+            if(path::tick(actions,false))motion.Tick(0,0,0,0);
+            else Engrenagens::applyActions(motion,s.lx,s.ly,s.rx,s.ry,actions&~path::timeline.blocked);
+#else
+            Engrenagens::applyActions(motion,s.lx,s.ly,s.rx,s.ry,actions);
 #endif
-            motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0,
-                        (buttons&Siege::L1)!=0,(buttons&Siege::L2)!=0,(buttons&Siege::R2)!=0);
 #if defined(ENG_OBS)
             obs::bounds();
             dom::clock=(dom::clock+1)%50;
@@ -274,128 +325,16 @@ void tick(int buttons,const Sample& s){
     zoom=clamp(zoom+((buttons&Siege::R1)?9:0)-((buttons&Siege::L1)?9:0),-110,440);
     if(edge&Siege::L3){zoom=elevation=0;angle=header->lancer?916:36;spin=false;}
 }
-int component(const int16_t* axis,Vec v,int base){
-    return base+((axis[0]*v.x+axis[1]*v.y+axis[2]*v.z)>>12);
-}
-Vec pose(const Pose& m,Vec v){
-    return {int16_t(component(m.r,v,m.t.x)),int16_t(component(m.r+3,v,m.t.y)),
-            int16_t(component(m.r+6,v,m.t.z))};
-}
-int sine(int n){return blend(sn(n>>2),sn((n>>2)+1),(n&3)*64);}
-// Linear crossfade in model space, once per joint before vertex skinning.
-// A diagonal combines the two adjacent cycles at the same fractional frame.
-Pose current[108];
-void mixPose(Pose& out,const Pose& a,const Pose& b,int w){
-    for(int i=0;i<9;i++)out.r[i]=int16_t(blend(a.r[i],b.r[i],w));
-    out.t={int16_t(blend(a.t.x,b.t.x,w)),int16_t(blend(a.t.y,b.t.y,w)),int16_t(blend(a.t.z,b.t.z,w))};
-}
-const Pose* walkingPose(){
-    const auto& m=motion;
-    const int count=header->joints;
-    const Pose* idle=animation+m.Idle*count;
-    if(!m.Weight)return idle;
-    int weights[]={m.Forward,m.Back,m.Left,m.Right};
-    int sum=0;
-    for(int i=0;i<4 && m.RoadieWeight<256;i++)if(weights[i]){
-        sum+=weights[i];
-        const int ratio=weights[i]*256/sum;
-        const Pose* walk=animation+(50+i*40)*count;
-        const Pose* jog=animation+(226+i*20)*count;
-        const int phase=m.Phase/2;
-        const Pose* a=walk+(m.Phase>>8)*count;
-        const Pose* b=walk+((m.Phase>>8)+1)%40*count;
-        const Pose* c=jog+(phase>>8)*count;
-        const Pose* d=jog+((phase>>8)+1)%20*count;
-        for(int j=0;j<count;j++){
-            Pose p;
-            if(m.JogWeight<256)mixPose(p,a[j],b[j],m.Phase&255);
-            if(m.JogWeight>0){
-                Pose running;
-                mixPose(running,c[j],d[j],phase&255);
-                if(m.JogWeight==256)p=running;
-                else mixPose(p,p,running,m.JogWeight);
-            }
-            if(sum==weights[i])current[j]=p;
-            else mixPose(current[j],current[j],p,ratio);
-        }
-    }
-    if(m.RoadieWeight){
-        // All cycles start with the same planted foot. Preserve that contact
-        // during a transition instead of restarting the run on button down.
-        const int phase=m.Phase*16/40;
-        const Pose* cycle=animation+210*count;
-        const Pose* a=cycle+(phase>>8)*count;
-        const Pose* b=cycle+((phase>>8)+1)%16*count;
-        for(int j=0;j<count;j++){
-            Pose p;
-            mixPose(p,a[j],b[j],phase&255);
-            if(m.RoadieWeight==256)current[j]=p;
-            else mixPose(current[j],current[j],p,m.RoadieWeight);
-        }
-    }
-    if(m.Weight<256)for(int j=0;j<count;j++)mixPose(current[j],idle[j],current[j],m.Weight);
-    return current;
-}
-const Pose* locomotionPose(){
-    const auto& m=motion;
-    if(!m.RaiseWeight)return walkingPose();
-    const Pose* base=m.RaiseWeight<256?walkingPose():nullptr;
-    const int count=header->joints;
-    const Pose* aim=animation+306*count;
-    const int lateral=m.Left+m.Right;
-    const int ratio=m.Weight?lateral*256/m.Weight:0;
-    const int forward=m.Back?1:0, side=m.Right?3:2;
-    const int pitch=m.Pitch+165*m.Flash;
-    const int sine=m.Wave(pitch), cosine=m.Wave(pitch+16384);
-    // The two directional samples and the idle loop retain the phase of the
-    // underlying locomotion even across rapid L2 presses.
-    for(int j=0;j<count;j++){
-        auto sample=[&](Pose& dst,int start,int frames,int phase){
-            const Pose* cycle=aim+start*count+j;
-            int frame=phase>>8;
-            mixPose(dst,cycle[frame*count],cycle[((frame+1)%frames)*count],phase&255);
-        };
-        Pose p;
-        if(m.Weight){
-            sample(p,10+(ratio==256?side:forward)*8,8,m.Phase/5);
-            if(ratio && ratio<256){
-                Pose strafe;
-                sample(strafe,10+side*8,8,m.Phase/5);
-                mixPose(p,p,strafe,ratio);
-            }
-        }
-        if(m.Weight<256){
-            Pose idle;
-            sample(idle,0,10,m.Idle*256/5);
-            if(!m.Weight)p=idle;
-            else mixPose(p,idle,p,m.Weight);
-        }
-        if(j>=header->upperBegin && j<header->upperEnd){
-            // Pitch the chest, arms, hands and attached prop together before
-            // skinning. Rotate the basis as well as the joint positions.
-            for(int k=0;k<3;k++){
-                int y=p.r[3+k],z=p.r[6+k];
-                p.r[3+k]=int16_t((cosine*y-sine*z)>>10);
-                p.r[6+k]=int16_t((sine*y+cosine*z)>>10);
-            }
-            int y=p.t.y-8*64,z=p.t.z-114*64;
-            p.t.y=int16_t((8-m.Flash)*64+((cosine*y-sine*z)>>10));
-            p.t.z=int16_t(114*64+((sine*y+cosine*z)>>10));
-        }
-        if(base)mixPose(current[j],base[j],p,m.RaiseWeight);
-        else current[j]=p;
-    }
-    return current;
-}
+#include "steps_pose.inc"
 void hudSprite(int x,int y,int w,int h,int u,int v,int tw,int th,int layer,int color=0x808080){
     v+=64;
     quad({x,y,0,u,v},{x+w,y,0,u+tw,v},{x,y+h,0,u,v+th},{x+w,y+h,0,u+tw,v+th},
          color,layer,9,0,Mix::Half);
 }
 void aimHud(){
-    if(motion.AimWeight>=128 || motion.ActionTicks)hudSprite(144,104,32,32,0,0,32,32,1,0xb0b0b0);
-    if(!motion.HudTicks)return;
-    int value=motion.Rounds,segments=(24*motion.Gauge+65)/66;
+    if(Engrenagens::CampaignHud::Reticle(motion.AimWeight,motion.ActionTicks))hudSprite(144,104,32,32,0,0,32,32,1,0xb0b0b0);
+    if(!Engrenagens::CampaignHud::ShowAmmo(motion.HudTicks))return;
+    int value=motion.Rounds,segments=Engrenagens::CampaignHud::Segments(motion.Gauge);
     // Leave the top scanlines clear for the capture's CPU/RAM label.
     constexpr int top=23;
     hudSprite(227,top,80,22,0,36,64,18,4);
@@ -473,14 +412,43 @@ void renderEffects(const Pose* joints,int c,int s){
         newFlash=false;
     }
 }
+#if defined(ENG_OBS) && defined(ENG_STEPS)
+void traceInterest(bool rendered){
+    static int lastSample=-1;
+    if(obs::frame<=0 || obs::ticks<=840 || !motion.EventActive || lastSample==obs::frame ||
+       !(path::impactMask || path::motorSmall || path::motorLarge || path::eventFrame%6==0))return;
+    lastSample=obs::frame;
+    // At stock speed more than one update can precede a draw. Resolve the
+    // previous view before advancing it and label that sample as undrawn.
+    const int yaw=motion.Yaw,sin=motion.ViewSin,cos=motion.ViewCos;
+    if(!rendered){
+        motion.Yaw=path::viewYaw();
+        motion.ViewSin=motion.Wave(motion.Yaw);
+        motion.ViewCos=motion.Wave(motion.Yaw+16384);
+        yard::setup(true);
+    }
+    ramsyscall_printf("ENG_INTEREST tick=%d event=%d look=%d yaw=%d sin=%d cos=%d lens=%d mask=%u roll=%d side=%d height=%d small=%u large=%u rendered=%d\n",
+        obs::frame-1,path::eventFrame,motion.LookTicks,motion.Yaw,
+        yard::tiltSin,yard::tiltCos,yard::lens,path::impactMask,yard::rollSin,
+        yard::shoulder,yard::pivot,path::motorSmall,path::motorLarge,int(rendered));
+    if(!rendered){
+        motion.Yaw=yaw;
+        motion.ViewSin=sin;
+        motion.ViewCos=cos;
+    }
+}
+#endif
 void render(){
 #if defined(ENG_OBS)
     if(yard::room::touring()){renderTour();return;}
 #endif
-    const bool creature=header->wretch();
+#ifdef ENG_PACKED_PLAYER
+    constexpr bool walking=true,creature=false;
+#else
+    const bool walking=header->walking(),creature=header->wretch();
+#endif
     int frame=creature?step/2:step;
     for(int n=0;n<clip;++n)frame+=creature?(header->lengths[n]+1)/2:header->lengths[n];
-    const bool walking=header->walking();
     const Pose* joints=walking?locomotionPose():animation+frame*header->joints;
     if(creature && (step&1) && step+1<header->lengths[clip]){
         for(int j=0;j<header->joints;++j)mixPose(current[j],joints[j],joints[j+header->joints],128);
@@ -489,11 +457,14 @@ void render(){
 #if defined(ENG_OBS)
 #if defined(ENG_STEPS)
     const int savedYaw=motion.Yaw,savedSin=motion.ViewSin,savedCos=motion.ViewCos;
-    motion.Yaw=path::cameraYaw();
+    motion.Yaw=path::viewYaw();
     motion.ViewSin=motion.Wave(motion.Yaw);
     motion.ViewCos=motion.Wave(motion.Yaw+16384);
 #endif
     yard::setup(true);
+#if defined(ENG_STEPS)
+    traceInterest(true);
+#endif
 #else
     if(walking)yard::setup(replay!=nullptr);
 #endif
@@ -509,13 +480,10 @@ void render(){
     for(int i=0;i<header->vertices;++i){
         const Skin& v=vertices[i];
         const Pose& m=joints[v.first];
-        Vec p=pose(m,v.a);
-        if(v.mix){
-            Vec q=pose(joints[v.second],v.b);
-            p={int16_t(blend(p.x,q.x,v.mix)),int16_t(blend(p.y,q.y,v.mix)),int16_t(blend(p.z,q.z,v.mix))};
-        }
-        const int side=(p.x*c-p.y*s)>>10;
-        int forward=(p.x*s+p.y*c)>>10;
+        Vec p=skinPoint(joints,v);
+        const Point local=yard::facingPoint(p.x,p.y,p.z,c,s);
+        const int side=local.x;
+        int forward=local.z;
         if(creature){
             int up=p.z-height*64;
             p.z=int16_t(height*64+((up*pitchC+forward*pitchS)>>10));
@@ -570,7 +538,7 @@ void render(){
         used=drawn;
         yard::render();
 #if defined(ENG_OBS)
-        dom::draw(!yard::room::mode || yard::room::mode==6?obs::frame:dom::clock);
+        if(yard::room::mode<7)dom::draw(!yard::room::mode || yard::room::mode==6?obs::frame:dom::clock);
 #endif
         if(analog && !paused && !pulse){
             renderEffects(joints,c,s);

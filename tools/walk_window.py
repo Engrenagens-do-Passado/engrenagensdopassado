@@ -44,7 +44,7 @@ def show(xid, key, proc):
             name = 'h'
         if name == 'Escape':
             win.destroy()
-        elif name in ('w','a','s','d','q','e','u','i','x','z','v','h','j','k','Return') and down != (name in held):
+        elif name in ('w','a','s','d','q','e','u','i','x','z','v','h','j','k','f','c','Tab','Return') and down != (name in held):
             key(name,int(down))
             (held.add if down else held.discard)(name)
         return True

@@ -20,23 +20,24 @@ async function review(page){
   await page.waitForFunction(()=>row?.feature==='campaign' && row.clock?.length &&
     [ref,ps].every(v=>v.readyState>=2 && !v.seeking))
   assert.ok(await page.evaluate(()=>row.logos && !sourceGap && !campaignChoice.hidden &&
-    ref.src.includes('fd6bc7fb1dd6') && ps.src.includes('cba8f8b4f6a2') &&
-    Math.abs(ref.currentTime-612/60)<.002 && Math.abs(ps.currentTime-.2224)<.002 &&
+    ref.src.includes('fd6bc7fb1dd6') && ps.src.endsWith(row.clip) &&
+    takes.some(t=>t.key===row.clip && standardPs1(t) && t.metrics.segment==='studios' && t.metrics.panelFrames>0) &&
+    Math.abs(ref.currentTime-612/60)<.002 && Math.abs(ps.currentTime-row.clock[0][1])<.002 &&
     $('now').textContent==='00:00.000' && $('openTake').hash==='#footage/'+row.clip))
   await page.locator('#marks button').filter({hasText:'Microsoft Game Studios'}).click()
   await page.waitForFunction(()=>!ref.seeking && !ps.seeking && location.hash==='#features/steps@microsoft')
   assert.ok(await page.evaluate(()=>Math.abs(ref.currentTime-965/60)<.002 &&
-    Math.abs(ps.currentTime-6.5249)<.002))
+    Math.abs(ps.currentTime-row.clock[1][1])<.002))
   await page.evaluate(()=>seek(row.start+19.65))
   await page.locator('#play').click()
   await page.waitForFunction(()=>!row.logos && ref.currentTime>8 && [ref,ps].every(v=>!v.paused))
   await page.locator('#play').click()
-  assert.ok(await page.evaluate(()=>ref.src.includes('f4b3c5228738') && ps.src.includes('continuous-campaign') &&
+  assert.ok(await page.evaluate(()=>ref.src.includes('f4b3c5228738') && ps.src.includes('continuous-retail-campaign') &&
     $('openTake').hash==='#footage/'+row.clip && Math.abs(ps.currentTime-campaignTime(row.clock,ref.currentTime).time)<.08))
   await page.locator('#reset').click()
   await page.waitForFunction(()=>row.logos && !ref.seeking && !ps.seeking && Math.abs(ref.currentTime-612/60)<.002)
   await page.evaluate(()=>goToFrame(463))
-  await page.waitForFunction(()=>!sourceGap && !ps.seeking && !ref.seeking && ps.currentTime<.002 &&
+  await page.waitForFunction(()=>!sourceGap && [ps,ref].every(v=>v.readyState>=2 && !v.seeking) && ps.currentTime<.002 &&
     Math.abs(ref.currentTime-463/60)<.002)
   await page.evaluate(()=>goToFrame(1571))
   await page.waitForFunction(()=>!sourceGap && !ref.seeking && !ps.seeking)
@@ -46,14 +47,28 @@ async function review(page){
   assert.ok(await page.evaluate(()=>{
     const fast=takes.find(t=>campaignTake(t,'duckstation') && t.metrics.cpu===800)
     const standard=takes.find(t=>t.key===row.clip)
-    return standardPs1(standard) && !!fast && defaultCampaign('duckstation',[fast,standard])===standard &&
+    const trace={...standard,metrics:{...standard.metrics,cameraTrace:true}}
+    const expanded=takes.find(t=>campaignTake(t,'duckstation') && t.metrics.cpu===100 && t.metrics.ram===8)
+    return standardPs1(standard) && standard.metrics.ram===2 && !standard.metrics.cameraTrace &&
+      expanded && defaultCampaign('duckstation',[expanded,standard])===standard &&
+      defaultCampaign('duckstation',[fast,expanded])===expanded &&
+      defaultCampaign('duckstation',[trace,standard])===standard &&
+      !!fast && defaultCampaign('duckstation',[fast,standard])===standard &&
       defaultCampaign('duckstation',[fast])===fast && campaignChoice.value===''
   }))
   const fastKey=await page.evaluate(()=>takes.find(t=>campaignTake(t,'duckstation') && t.metrics.cpu===800).key)
   await page.selectOption('#campaignChoice',fastKey.slice(-16,-4))
   await page.waitForFunction(key=>row.clip===key && !ps.seeking,fastKey)
+  await page.evaluate(()=>goToFrame(studios.first))
+  await page.waitForFunction(()=>row.logos && !ps.seeking && !ref.seeking && ps.readyState>=2)
+  assert.ok(await page.evaluate(()=>takes.some(t=>t.key===row.clip && t.metrics.cpu===800 &&
+    t.metrics.segment==='studios' && t.metrics.panelFrames>0)))
+  await page.evaluate(()=>goToFrame(1571))
+  await page.waitForFunction(key=>row.clip===key && !ps.seeking && !ref.seeking,fastKey)
   await page.selectOption('#campaignChoice','')
   await page.waitForFunction(()=>standardPs1(takes.find(t=>t.key===row.clip)) && !ps.seeking)
+  assert.ok(await page.evaluate(()=>campaignTime(row.clock,9112/60).time!==null &&
+    campaignTime(row.clock,9113/60).time===null))
   const coverage=await page.evaluate(()=>row.campaignRange.map(s=>s.first))
   assert.ok(coverage.includes(463))
   assert.equal(await page.locator('#coverage button').count(),coverage.length)
@@ -113,6 +128,12 @@ async function review(page){
     assert.ok(await controller.isVisible())
     assert.equal(await page.locator('#replayPhase').textContent(),'Abertura · sem comandos')
     assert.equal(await controller.locator('.active,.held').count(),0)
+    assert.ok(await page.evaluate(()=>{
+      const take=takes.find(t=>t.key===row.clip)
+      const opening={...take,metrics:{...take.metrics,gameplay:null,segment:'opening'}}
+      const full={...take,metrics:{...take.metrics,gameplay:{interest:{returned:1219}},segment:'campaign'}}
+      return defaultCampaign('gopher64',[opening,full])===full
+    }))
     assert.ok(await page.evaluate(()=>row.clip.startsWith('n64/') &&
       Math.abs(ps.currentTime-campaignTime(row.clock,ref.currentTime).time)<.1))
     await page.evaluate(()=>goToFrame(row.campaignRange.at(-1).stop))
@@ -122,9 +143,18 @@ async function review(page){
     assert.ok(await controller.isVisible())
     assert.ok(await controller.locator('.stick.active').count())
     assert.ok(await controller.locator('[data-key="C→"].held').count())
-    assert.equal(await page.locator('#replayPhase').textContent(),'Prévia do PC · 30 Hz')
+    const full=await page.evaluate(()=>!!row.n64Replay)
+    assert.equal(await page.locator('#replayPhase').textContent(),full?'Campanha · N64 · 30 Hz':'Prévia do PC · 30 Hz')
     await page.evaluate(()=>goToFrame(5217))
     assert.ok(await controller.locator('[data-key="Z"].held').count())
+    if(full){
+      for(const [frame,held] of [[7175,false],[7177,true],[7327,true],[7401,false],[7423,false],[7504,false]]){
+        await page.evaluate(n=>goToFrame(n),frame)
+        await page.waitForFunction(()=>!sourceGap && !ref.seeking && !ps.seeking && ps.readyState>=2)
+        assert.equal(!!await controller.locator('[data-key="↓"].held').count(),held,'N64 '+frame)
+        assert.ok(await page.evaluate(n=>Math.abs(ps.currentTime-campaignTime(row.clock,n/60).time)<.1,frame))
+      }
+    }
     await page.locator('#tab-duckstation').click()
     assert.deepEqual(await audioOptions(),['PC','PS1 · '+psCpu+'%'])
     assert.ok(await controller.isHidden())
@@ -135,6 +165,28 @@ async function review(page){
     await page.locator('#coverage button').last().click()
     await page.waitForFunction(()=>!sourceGap && ps.currentTime<.1)
     assert.equal(await controller.locator('.active,.held').count(),0)
+  }
+  if(await page.evaluate(()=>defaultCampaign('flycast')?.metrics?.studios===studios.pc)){
+    await page.goto(url+'?emulator=flycast#features/steps',{waitUntil:'domcontentloaded'})
+    await page.waitForFunction(()=>row?.campaignRange && row.logos &&
+      [ref,ps].every(v=>v.readyState>=2 && !v.seeking))
+    const controller=page.locator('#dcPad')
+    assert.ok(await controller.isVisible())
+    const clip=await page.evaluate(()=>row.clip)
+    assert.match(clip,/^dc\/.*-dc-campaign-/)
+    assert.ok(await page.evaluate(()=>Math.abs(ps.currentTime-row.clock[0][1])<.002 && !sourceGap &&
+      !document.querySelector('.sessionPreview') && takes.find(t=>t.key===row.clip).metrics.audio))
+    for(const [frame,key] of [[463,'A'],[6029,'L'],[7175,null],[7177,'Y'],[7327,'Y'],
+                               [7401,null],[7423,null],[9112,null]]){
+      await page.evaluate(n=>goToFrame(n),frame)
+      await page.waitForFunction(()=>!sourceGap && !ref.seeking && !ps.seeking && ps.readyState>=2)
+      assert.equal(await page.evaluate(()=>row.clip),clip)
+      assert.equal(!!await controller.locator('[data-key="Y"].held').count(),key==='Y','Dreamcast '+frame)
+      if(key)assert.ok(await controller.locator('[data-key="'+key+'"].held').count(),key+' '+frame)
+      assert.ok(await page.evaluate(n=>Math.abs(ps.currentTime-campaignTime(row.clock,n/60).time)<.05,frame))
+    }
+    await page.locator('#tab-duckstation').click()
+    assert.ok(await controller.isHidden())
   }
   await page.goto(url+'#features/steps-full@6562',{waitUntil:'domcontentloaded'})
   const ready=()=>page.waitForFunction(()=>row?.feature==='steps' &&

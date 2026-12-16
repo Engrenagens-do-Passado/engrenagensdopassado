@@ -113,6 +113,23 @@ def animation():
     for width, limit, ring in ((0, 32, 16384), (1, 128, 16384), (3, 32, 16384),
                                (3, 128, 16384), (3, 128, 32768)):
         yield 'pose', data, width, limit, ring
+    # Preserve the CIN3 comparison for the separate disc campaign.
+    data = packet(steps=True, compact=True)
+    for width, limit in ((0, 32), (1, 32), (1, 128)):
+        yield 'compact', data, width, limit, 16384
+    # Encoding and input validation are the same as the 32 MiB replay.
+    # These are transport measurements only. The playable profile keeps
+    # the music in RAM and never leases the CD drive to the experiment.
+    from intro_compact import compact_player, compact_rooms
+    from steps_material import prepare
+    material = prepare(door=True)
+    for name, data in (
+        ('opening', packet(steps=True, compact=True, packed=True)),
+        ('player', compact_player(material.player)),
+        ('rooms', compact_rooms(material.prison+material.hall+material.companion)),
+    ):
+        for width, limit in ((0, 32), (1, 32), (1, 128)):
+            yield name, data, width, limit, 16384
 
 
 def installed():

@@ -11,7 +11,7 @@ string assets = Path.Combine(root,"assets");
 // The editor discovers modules below assets/. Materialize a local copy
 // from the same sources used by the native build and the simulation tests.
 Directory.CreateDirectory(Path.Combine(assets,"codebase"));
-foreach (string name in new[] { "Siege.cs", "RaidComponent.cs", "CampaignOpening.cs", "CampaignPanel.cs", "code.module.json" }) {
+foreach (string name in new[] { "Siege.cs", "RaidComponent.cs", "GameCubeView.cs", "GameCubePad.cs", "CampaignOpening.cs", "CampaignPanel.cs", "code.module.json" }) {
     string source = Path.Combine(root,"codebase",name);
     string dest = Path.Combine(assets,"codebase",name);
     if (!File.Exists(dest) || !File.ReadAllBytes(source).SequenceEqual(File.ReadAllBytes(dest)))
@@ -26,13 +26,16 @@ const string path = "scenes/Bastiao.helen";
 const string id = "b157a000000000000000000000000001";
 string projectFile = Path.Combine(root,"project.heproj");
 var project = File.Exists(projectFile) ? (await new ProjectFileReader().ReadAsync(projectFile)).Document :
-    new ProjectFileDocument { Name="Engrenagens do Passado", Version="1.0.0", Created=now, LastOpened=now, SupportedPlatforms=["ps1"] };
+    new ProjectFileDocument { Name="Engrenagens do Passado", Version="1.0.0", Created=now, LastOpened=now };
+foreach (var target in new[] { "ps1", "dc", "gamecube", "n64" })
+    if (!project.SupportedPlatforms.Contains(target)) project.SupportedPlatforms.Add(target);
 project.RequiredEngineVersion=version;
-project.SceneRouting = new ProjectSceneRoutingDocument { Platforms = new() {
-    ["ps1"] = new() { BootSceneId = SceneIdUtility.FromPath(path) }
-}};
+project.SceneRouting ??= new ProjectSceneRoutingDocument { Platforms = new() };
+foreach (var target in project.SupportedPlatforms)
+    project.SceneRouting.Platforms[target] = new() { BootSceneId = SceneIdUtility.FromPath(target=="gamecube" ? GameCubeScene.ScenePath : path) };
 await new ProjectFileWriter().WriteAsync(projectFile,project);
-File.WriteAllText(Path.Combine(root,"settings/project.json"),"{\"activePlatform\":\"ps1\"}");
+if (!File.Exists(Path.Combine(root,"settings/project.json")))
+    File.WriteAllText(Path.Combine(root,"settings/project.json"),"{\"activePlatform\":\"ps1\"}");
 
 var serializer = new AutomaticScriptComponentPersistenceDescriptor(new ScriptComponentReflectionSchemaBuilder());
 var mesh = new GeneratedSceneComponentAuthoringService();
@@ -63,6 +66,21 @@ for(int i=0;i<colors.Length;i++){
     profile.FieldValues["lighting-mode"]="unlit";
     profile.FieldValues["transparency"]="opaque";
     settings.Processor.Platforms["ps1"]=profile;
+    var dc=new MaterialAssetProcessorSettings{SchemaId="dc-standard-v1"};
+    dc.FieldValues["base-color"]=colors[i]+"FF";
+    dc.FieldValues["lighting-mode"]="unlit";
+    dc.FieldValues["transparency"]="opaque";
+    settings.Processor.Platforms["dc"]=dc;
+    var n64=new MaterialAssetProcessorSettings{SchemaId="n64-standard-v1"};
+    n64.FieldValues["base-color"]=colors[i]+"FF";
+    n64.FieldValues["lighting-mode"]="unlit";
+    n64.FieldValues["transparency"]="opaque";
+    settings.Processor.Platforms["n64"]=n64;
+    var gc=new MaterialAssetProcessorSettings{SchemaId="gamecube-standard-textured"};
+    gc.FieldValues["base-color"]=colors[i]+"FF";
+    gc.FieldValues["vertex-color-mode"]="ignore";
+    gc.FieldValues["lighting-mode"]=i is 3 or 6 ? "unlit" : "lit";
+    settings.Processor.Platforms["gamecube"]=gc;
     paths.Add(Path.Combine(assets,mat));
     new MaterialAssetSettingsService(root).Save(paths[i],settings,(i+10).ToString("x32"),Array.Empty<string>());
 }
@@ -123,14 +141,9 @@ var scene=new SceneAsset { Id=path,AuthoringAssetId=id,RootEntities=[arena],Asse
 string scenePath=Path.Combine(assets,path);
 using(var output=File.Create(scenePath)) helengine.files.AssetSerializer.Serialize(output,scene);
 var hash="sha256:"+Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(scenePath))).ToLowerInvariant();
-var reference=helengine.SceneAssetReferenceFactory.CreateFileSystemReference(id,path,hash);
-var config=new EditorProjectBuildConfigDocument { Platforms=[new EditorProjectPlatformBuildConfigDocument{
-    PlatformId="ps1",SelectedSceneReferences=[reference],SceneOrders=[new EditorBuildSceneOrderDocument{SceneReference=reference,OrderNumber=1}]
-}]};
-File.WriteAllText(Path.Combine(root,"settings/build_config.json"),JsonSerializer.Serialize(config,new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase,WriteIndented=true}));
 Console.WriteLine("Bastiao "+hash);
 if(args.Length>2){
-    // Compact PS1 node stream. Each authored mesh retains its transform and material slot.
+    // Shared native node stream. Each authored mesh retains its transform and material slot.
     using var writer=new BinaryWriter(File.Create(Path.Combine(args[2],"stage.bin")));
     writer.Write(palette.Count);
     for(int index=0;index<palette.Count;index++){
@@ -139,3 +152,14 @@ if(args.Length>2){
         writer.Write(Convert.ToUInt32(colors[palette[index]].Substring(1),16));
     }
 }
+// An isolated native build only needs the shared node stream.
+if (args.Length > 3 && args[3] == "--stage-only") return;
+var reference=helengine.SceneAssetReferenceFactory.CreateFileSystemReference(id,path,hash);
+var gcReference=GameCubeScene.Write(assets,scene);
+var config=new EditorProjectBuildConfigDocument { Platforms=[..project.SupportedPlatforms.Select(target=>{
+    var boot=target=="gamecube" ? gcReference : reference;
+    return new EditorProjectPlatformBuildConfigDocument{
+        PlatformId=target,SelectedSceneReferences=[boot],SceneOrders=[new EditorBuildSceneOrderDocument{SceneReference=boot,OrderNumber=1}]
+    };
+})]};
+File.WriteAllText(Path.Combine(root,"settings/build_config.json"),JsonSerializer.Serialize(config,new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase,WriteIndented=true}));

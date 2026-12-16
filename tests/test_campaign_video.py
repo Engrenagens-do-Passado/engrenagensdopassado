@@ -30,7 +30,7 @@ class Movies(unittest.TestCase):
     def test_cached_movies_still_require_local_originals(self):
         with patch.object(films.gears, 'require_game', side_effect=SystemExit), \
                 patch.object(Path, 'read_bytes') as read:
-            for platform in ('ps1', 'n64'):
+            for platform in ('ps1', 'n64', 'dreamcast'):
                 self.assertRaises(SystemExit, films.prepare, platform, Path('cache'))
             read.assert_not_called()
         with patch.object(films.gears, 'require_game'), patch.object(films.gears, 'install', return_value=Path()), \
@@ -40,10 +40,10 @@ class Movies(unittest.TestCase):
     def test_cached_containers_still_pass_the_selected_verifier(self):
         hvid, profile = Mock(), Mock()
         hvid.verify.side_effect = ValueError('invalid CRC')
-        with patch.dict(sys.modules, hvid_format=hvid, n64_movie=profile), \
+        with patch.dict(sys.modules, hvid_format=hvid, n64_movie=profile, dc_movie=profile), \
                 patch.object(films, 'sources', return_value=[(Path('EpicLogo.bik'), 'EPIC.HVD')]), \
                 patch.object(Path, 'exists', return_value=True), patch.object(Path, 'read_bytes', return_value=b'bad'):
-            for platform, expected in (('n64', profile), ('ps1', None)):
+            for platform, expected in (('n64', profile), ('ps1', None), ('dreamcast', profile)):
                 self.assertRaisesRegex(ValueError, 'CRC', films.prepare, platform, Path('cache'))
                 self.assertIs(hvid.verify.call_args.args[1], expected)
                 self.assertEqual(hvid.verify.call_args.args[0].getvalue(), b'bad')

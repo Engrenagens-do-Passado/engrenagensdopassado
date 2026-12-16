@@ -710,7 +710,69 @@ function controllerMode(obs){
 const n64Stick=$('n64Pad').querySelector('.stick')
 const n64Keys=$('n64Pad').querySelectorAll('[data-key]')
 let lastAxes,lastGameplay,lastPhase,lastMenuButton
+function dreamcastView(on){
+  $('dcPad').toggleAttribute('hidden',!on)
+  if(!on)return
+  $('replayPad').hidden=false
+  $('replayPad').querySelector('strong').textContent='Dreamcast'
+  $('n64Buttons').hidden=false
+  $('replayCount').hidden=true
+  lastAxes=undefined
+  displayPads(replayTime(referenceTime())??0)
+}
+function drawDreamcast(axes,active,elapsed,n){
+  const pad=$('dcPad'),time=elapsed+row.start
+  const at=campaignTime(row.clock,time).time
+  const menu=row.menuButtons?.find(([t])=>at!==null && at>=t && at<t+1/30)?.[1]
+  const [,x,y,rx,ry,keys]=active?axes:[0,0,0,0,0,0]
+  const choice=n>=514 && n<550
+  const held={A:menu==='A'||keys&1,X:keys&2,Y:keys&64,B:keys&128,
+    L:keys&(choice?16:32),R:keys&(choice?32:16),'←':rx<0,'→':rx>0,'↑':ry>0,'↓':menu==='DOWN'||ry<0}
+  pad.querySelectorAll('[data-key]').forEach(k=>k.classList.toggle('held',!!held[k.dataset.key]))
+  const stick=pad.querySelector('.dcAxis'),scale=6/Math.max(127,Math.hypot(x,y))
+  stick.setAttribute('transform','translate('+x*scale+' '+(-y*scale)+')')
+  stick.classList.toggle('active',!!(x||y))
+  $('n64Buttons').querySelector('b').textContent=Object.keys(held).filter(k=>held[k]).join(' + ')||'—'
+  $('replayMove').textContent=active?axisName(x,y,false):'—'
+  $('replayLook').textContent=active?axisName(rx,ry,true):'—'
+  $('replayPhase').textContent=at===null?'Sem comandos':active?
+    (choice?'Escolha · L / R':held.Y?'Inspecionar · Y':held.X?'Interagir · X':held.B?'Objetivos · B':'Replay · 30 Hz'):
+    time<5?'Vinhetas':time<1158/60?'Menu':time<1567/60?'Carregamento':'Abertura'
+}
+function gameCubeView(on){
+  $('gcPad').toggleAttribute('hidden',!on)
+  if(!on)return
+  $('replayPad').hidden=false
+  $('replayPad').querySelector('strong').textContent='GameCube'
+  $('n64Buttons').hidden=false
+  $('replayCount').hidden=true
+  lastAxes=undefined
+  displayPads(replayTime(referenceTime())??0)
+}
+function drawGameCube(axes,active,elapsed,choosing){
+  const pad=$('gcPad'), time=elapsed+row.start
+  const [,x,y,rx,ry,buttons]=active?axes:[0,0,0,0,0,0]
+  const at=campaignTime(row.clock,time).time
+  const key=row.menuButtons?.find(([t])=>at!==null && at>=t && at<t+1/30)?.[1]
+  const down={A:key==='A'||buttons&1,'↓':key==='DOWN',X:buttons&2,Y:buttons&64,Z:buttons&128,
+    L:buttons&(choosing?16:32),R:buttons&(choosing?32:16)}
+  pad.querySelectorAll('[data-key]').forEach(k=>k.classList.toggle('held',!!down[k.dataset.key]))
+  pad.querySelectorAll('.gcAxis').forEach((stick,i)=>{
+    const [a,b]=i?[rx,ry]:[x,y]
+    const scale=(i?6:8)/Math.max(127,Math.hypot(a,b))
+    stick.setAttribute('transform','translate('+a*scale+' '+(-b*scale)+')')
+    stick.classList.toggle('active',!!(a||b))
+  })
+  $('n64Buttons').querySelector('b').textContent=Object.keys(down).filter(k=>down[k]).join(' + ')||'—'
+  $('replayPhase').textContent=at===null?'Sem comandos':active?
+    (choosing?'Escolha · L / R':down.Y?'Inspecionar · Y':down.X?'Interagir · X':down.Z?'Objetivos · Z':'Replay · 30 Hz'):
+    time<5?'Vinhetas':time<1158/60?'Menu':time<1575/60?'Carregamento':'Abertura'
+  $('replayMove').textContent=active?axisName(x,y,false):'—'
+  $('replayLook').textContent=active?axisName(rx,ry,true):'—'
+}
 function n64View(on){
+  dreamcastView(false)
+  gameCubeView(false)
   const campaign=on && row.feature==='campaign'
   $('stage').classList.toggle('n64Campaign',campaign)
   $('n64Pad').toggleAttribute('hidden',!on)
@@ -750,13 +812,20 @@ function displayPads(elapsed){
     $('replayMove').textContent=axes[1]+' / '+axes[2]
     $('replayLook').textContent=axes[3]+' / '+axes[4]
   }
+  if(!$('dcPad').hasAttribute('hidden'))drawDreamcast(axes,active,elapsed,tick-gameplay[0])
+  if(!$('gcPad').hasAttribute('hidden')){
+    const n=tick-gameplay[0]
+    drawGameCube(axes,active,elapsed,active && n>=514 && n<550)
+  }
   const n64=!$('n64Pad').hasAttribute('hidden')
   const menu=n64 && row.feature==='campaign' && !row.logos && row.menuButtons &&
     elapsed+row.start>=studios.menu/60-1e-6 && elapsed+row.start<excerpts.campaign.opening/60
   const menuTime=menu?campaignTime(row.clock,elapsed+row.start).time:null
   const menuButton=menu && row.menuButtons.find(([t])=>menuTime>=t && menuTime<t+1/30)?.[1]
+  const replayLabel=row.n64Replay && elapsed+row.start<row.clock.at(-1)[0]?
+    'Campanha · N64 · 30 Hz':'Prévia do PC · 30 Hz'
   const phase=n64 && row.feature==='campaign'?
-    (active?'Prévia do PC · 30 Hz':menu?'Menu · replay do N64':row.logos && elapsed+row.start>=row.clock[0][0]-1e-6 &&
+    (active?replayLabel:menu?'Menu · replay do N64':row.logos && elapsed+row.start>=row.clock[0][0]-1e-6 &&
       elapsed+row.start<row.clock.at(-1)[0]?'Vinhetas · sem comandos':
       row.logos || elapsed+row.start<row.clock[0][0]-1e-6?'Antes da abertura':
       row.campaignRange && elapsed+row.start<row.clock.at(-1)[0]?'Abertura · sem comandos':'Sem comandos'):''
@@ -967,10 +1036,6 @@ function excerptView(tab,item){
 // takes start at OBS frame 463. No recompilation or concatenation of videos.
 const studios={
   pc:'obs/20261216-145049Z-obs-pc-fd6bc7fb1dd6.mp4',
-  ps1:{
-    100:{key:'menu/20261216-190731Z-menu-campaign-20261216-190447-403-1-review-cba8f8b4f6a2.mp4',times:[.2224,6.5249,20.3841]},
-    800:{key:'menu/20261216-192023Z-menu-campaign-20261216-191712-575-1-review-cd4eb25d2688.mp4',times:[.1335,6.3669,20.1064]}
-  },
   epic:612,microsoft:965,menu:463,
   get first(){return this.menu-20*60},
   get second(){return this.first+this.microsoft-this.epic}
@@ -998,7 +1063,9 @@ function campaignTime(points,t){
 function campaignTake(item,emulator){
   const m=item.metrics
   return !item.diagnostic && m?.kind==='campaign' && m.key===item.key && m.emulator===emulator &&
-    m.reference===excerpts.campaign.video && m.clock?.length>=2 && m.clock[0][1]===0 &&
+    m.reference===excerpts.campaign.video && m.clock?.length>=2 &&
+    (m.clock[0][1]===0 || (['dolphin','flycast'].includes(emulator) && m.studios===studios.pc &&
+      Math.round(m.clock[0][0]*60)===studios.first && m.clock[0][1]>0)) &&
     m.clock.every(([x,y],i)=>Number.isFinite(x)&&Number.isFinite(y)&&
       (!i||(x>m.clock[i-1][0]&&y>m.clock[i-1][1])))
 }
@@ -1006,6 +1073,7 @@ const campaignChoice=$('campaignChoice')
 function studioTake(t,id,profile){
   const m=t.metrics
   return !t.diagnostic && m?.kind==='campaign' && m.key===t.key && m.emulator===id &&
+    (id!=='duckstation'||m.panelFrames>0) &&
     m.segment==='studios' && m.reference===studios.pc && m.ram===profile.ram && m.cpu===profile.cpu &&
     m.clock?.length===3 && Math.round(m.clock[0][0]*60)===studios.epic &&
     Math.round(m.clock[1][0]*60)===studios.microsoft && m.clock[0][1]>=0 &&
@@ -1045,10 +1113,12 @@ function sessionPreview(item,title){
   $('empty').hidden=true
 }
 function campaignAttempt(t,id){
+  if(id==='dolphin' && /^(?:gamecube|raw)\/\d{8}-\d{6}Z-gamecube-(?:campaign|capture)-\d{19}-[a-f0-9]{12}\.mp4$/.test(t.key))return true
+  if(id==='flycast' && /^dc\/\d{8}-\d{6}Z-dc-campaign-\d{19}(?:-sync\d*)?-[a-f0-9]{12}\.mp4$/.test(t.key))return true
   if(testSession(t,id))return true
   if(id==='gopher64' && /^n64\/\d{8}-\d{6}Z-n64-opening-(?:raw-)?\d{19}-[a-f0-9]{12}\.mp4$/.test(t.key))return true
   return campaignTake(t,id) || (id==='duckstation' &&
-    /^menu\/\d{8}-\d{6}Z-menu-(?:continuous-)?campaign-\d{8}-\d{6}-\d{3}-\d+-[\w-]+-[a-f0-9]{12}\.mp4$/.test(t.key))
+    /^menu\/\d{8}-\d{6}Z-menu-(?:continuous-)?(?:retail-)?campaign-\d{8}-\d{6}-\d{3}-\d+-[\w-]+-[a-f0-9]{12}\.mp4$/.test(t.key))
 }
 campaignChoice.onchange=()=>{
   pause()
@@ -1059,11 +1129,21 @@ campaignChoice.onchange=()=>{
   showCampaign()
 }
 function standardPs1(t){
-  return t?.metrics?.emulator==='duckstation' && t.metrics.cpu===100 && t.metrics.ram===8
+  const ram=new URLSearchParams(location.search).get('ram')==='8'?8:2
+  return t?.metrics?.emulator==='duckstation' && t.metrics.cpu===100 && t.metrics.ram===ram
 }
 function defaultCampaign(id,library=takes){
   const synced=library.filter(t=>campaignTake(t,id))
-  return (id==='duckstation' && synced.find(standardPs1)) || synced[0] || library.find(t=>campaignAttempt(t,id))
+  if(id==='gopher64'){
+    const playable=synced.find(t=>t.metrics.segment==='campaign' && t.metrics.gameplay?.interest?.returned)
+    if(playable)return playable
+  }
+  if(id==='flycast' || id==='dolphin')return synced.find(t=>t.metrics.studios===studios.pc && t.metrics.audio) ||
+    synced[0] || library.find(t=>campaignAttempt(t,id) && !testSession(t,id)) || library.find(t=>testSession(t,id))
+  const standard=id==='duckstation' && synced.filter(standardPs1)
+  return (standard && (standard.find(t=>!t.metrics.cameraTrace) || standard[0])) ||
+    synced.find(t=>id==='duckstation' && t.metrics.cpu===100 && !t.metrics.cameraTrace) ||
+    synced[0] || library.find(t=>campaignAttempt(t,id))
 }
 function showCampaign(){
   const available=Object.fromEntries(platforms.map(([id])=>[id,defaultCampaign(id)]))
@@ -1077,30 +1157,33 @@ function showCampaign(){
   const groups=['Sincronizadas','Testes e brutos'].map(label=>Object.assign(document.createElement('optgroup'),{label}))
   for(const t of historyItems){
     const ready=campaignTake(t,tab.value)
-    const name=testSession(t,tab.value)?'Bastião':ready?(t.metrics.segment?'Abertura':'Campanha')+' · '+t.metrics.cpu+'%':
-      t.key.includes('-review-')?'Teste':'Bruto'
+    const name=testSession(t,tab.value)?'Bastião':ready?(t.metrics.cameraTrace?'Diagnóstico de câmera':t.metrics.segment?'Abertura':'Campanha')+' · '+t.metrics.cpu+'%'+
+      (tab.value==='duckstation'?' · '+t.metrics.ram+' MiB':''):
+      tab.value==='dolphin'?'Teste sem validação':t.key.includes('-review-')?'Teste':'Bruto'
     groups[+!ready].append(new Option(takeDate(t)+' · '+name,digest(t)))
   }
   const latest=item && campaignTake(available[tab.value],tab.value)?
-    (standardPs1(available[tab.value])?'Última · 100% · 8 MiB':'Última sincronizada'):'Última tentativa'
+    (standardPs1(available[tab.value])?'Última · 100% · '+available[tab.value].metrics.ram+' MiB':'Última sincronizada'):'Última tentativa'
   campaignChoice.replaceChildren(new Option(latest,''),...groups.filter(g=>g.children.length))
   campaignChoice.value=pinned?requested:''
   campaignChoice.hidden=!item
   consoleLabels(row.consoleName,synced?item.metrics.cpu:null)
   // The PS1 log timestamps are relative to MediaCapture start. Never show
   // its films as footage of another machine or an unsynchronised raw take.
-  const psFilms=synced && tab.value==='duckstation' && item.metrics.ram===8 && studios.ps1[item.metrics.cpu]
-  const archived=psFilms && takes.some(t=>t.key===psFilms.key)
-  const recording=synced && takes.find(t=>studioTake(t,tab.value,item.metrics))
-  const filmClock=recording?recording.metrics.clock.map(([x,y])=>[row.start+(x-studios.epic/60),y]):
-    archived?[row.start,studios.second/60,studios.menu/60].map((x,i)=>[x,psFilms.times[i]]):null
+  const recording=synced && !item.metrics.studios && takes.find(t=>studioTake(t,tab.value,item.metrics))
+  const filmClock=recording?recording.metrics.clock.map(([x,y])=>[row.start+(x-studios.epic/60),y]):null
   const films=row.logos && filmClock
-  const clip=films?(recording?.key||psFilms.key):item?.key
-  row.clock=films?filmClock:synced?item.metrics.clock:null
+  const clip=films?recording.key:item?.key
+  let clock=synced?item.metrics.clock:null
+  // Earlier PS1 takes included an encoder flush after the last input.
+  // Keep the sync marker in Footage, outside the playable interval.
+  if(clock && tab.value==='duckstation' && Math.round(clock.at(-2)[0]*60)===9113 &&
+      clock.at(-1)[0]-clock.at(-2)[0]<1)clock=clock.slice(0,-1)
+  row.clock=films?filmClock:clock
   row.menuButtons=synced && item.metrics.menu?.buttons
+  row.n64Replay=synced && tab.value==='gopher64' && !!item.metrics.gameplay?.interest
   row.campaignRange=null
   if(synced){
-    const clock=item.metrics.clock
     const first=Math.round(clock[0][0]*60),stop=Math.min(Math.round(clock.at(-1)[0]*60),Math.round(end*60))
     row.campaignRange=[{first,stop,clip:0}]
     if(filmClock)row.campaignRange.unshift({first:studios.first,stop:Math.round(filmClock.at(-1)[0]*60),clip:0})
@@ -1117,6 +1200,8 @@ function showCampaign(){
   $('openTake').hidden=!item
   $('dualPad').hidden=!synced || tab.value!=='duckstation'
   if(synced && tab.value==='gopher64')n64View(true)
+  if(synced && tab.value==='flycast')dreamcastView(true)
+  if(synced && tab.value==='dolphin' && item.metrics.studios)gameCubeView(true)
   $('stage').classList.toggle('reserved',!synced)
   if(item && !synced)sessionPreview(item,testSession(item,tab.value)?'Bastião':'Gravação de teste')
   $('featureNote').hidden=false
@@ -1126,7 +1211,12 @@ function showCampaign(){
     'Tentativa de '+takeDate(item)+' · Sem sincronização com o OBS. Pode estar incompleta.'
   if(films && recording){
     const m=recording.metrics
-    $('featureNote').textContent='Epic Games e Microsoft Game Studios · '+m.presented+' de '+m.ticks+' quadros apresentados. A segunda faixa leva à abertura da prisão.'
+    const next=m.emulator==='duckstation' || row.menuButtons?'ao menu':'à abertura da prisão'
+    $('featureNote').textContent='Epic Games e Microsoft Game Studios · '+m.presented+' de '+m.ticks+' quadros apresentados. A segunda faixa leva '+next+'.'
+  }else if(row.n64Replay){
+    const play=item.metrics.gameplay
+    $('featureNote').textContent='Campanha até o retorno da câmera · '+play.presented+' de '+play.ticks+
+      ' quadros de jogo. No quadro 7177, ↓ no direcional corresponde a Q no PC.'
   }else if(synced && item.metrics.segment==='opening'){
     $('featureNote').textContent='Prévia da abertura da prisão · '+item.metrics.presented+' de '+item.metrics.ticks+' quadros apresentados. Clique na faixa amarela para ir até a cena.'
   }
