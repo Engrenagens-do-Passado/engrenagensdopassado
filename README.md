@@ -149,6 +149,33 @@ A abertura exibe **CINZAS** e **14 ANOS APÓS O DIA E**. As falas de gameplay s�
 
 A [gravação integral do PC](http://192.168.15.12:8794/#footage/obs/20261216-145049Z-obs-pc-fd6bc7fb1dd6.mp4) fica no arquivo. O recorte de comparação usa os quadros 3014 a 3540, 3670 a 6428 e 6562 a 8241, inclusive, a 60 Hz. A pausa e a tela preta ficam de fora. O resultado tem 4966 quadros em 82,77 s. O vídeo fica fora do PS1. O replay requer o CSV local identificado pela assinatura em `native/obs.py`.
 
+### Áudio de `-Steps`
+
+O lançador verifica o Gears instalado e confere o SHA-256 dos pacotes de áudio em `references/entrada/CookedPC`. O FFmpeg local decodifica os SoundNodeWaves em memória. O banco ADPCM e as legendas passam juntos para o PS1. A gravação de 16/12/2026 às 11h50m49s fornece os tempos das falas e serve para conferir o resultado. O lançador não lê a trilha do vídeo.
+
+A voz 23 da SPU usa `Ps1HvidAudio` para tocar o ambiente e os efeitos da abertura a 22.050 Hz. As vozes 11 a 16 reproduzem o ambiente contínuo da cela, os diálogos, a entrada no corredor e os contatos dos pés. O jogo dispara cada fala da abertura na apresentação do quadro com a legenda. Os passos acompanham a fase da animação. A pergunta e as respostas de Dom e Marcus acompanham a escolha do jogador.
+
+Na rota Combate, duas gravações do Marcus têm a mesma legenda inglesa. A fala usada no PC aos 73,532 s é `MARCUS_E3_07A`, exportação 162 de `SP_Prison_Cine_Start_LOC_int.war`. O pacote marca a exportação 193 como provisória. O conversor rejeita amostras com a indicação `placeholder` nos metadados e aceita a chave antiga `Marcus_PrisonV2_02LetsTakeThePrisonBlocks` apenas para ler a tradução. O verificador compara as 11 falas da abertura e as três da rota com a gravação do PC.
+
+No tick 1643, a abertura devolve 3 MiB da cena e 1,25 MiB do áudio à mesma área reutilizável. A fila de 32 KiB na SPU toca o fim da cena sobre a entrada no jogo. O pico reservado na SPU é 475.280 dos 524.288 bytes, incluindo 8 KiB iniciais, 40 KiB da engine, 393.360 bytes do banco e a fila. Ao terminar a fila, ficam 374.080 bytes reservados. Os eventos `ENG_AUDIO` no log registram as falas, o tamanho da fila, as interrupções por falta de dados e os passos.
+
+O atalho interno `ToggleMediaCapture` grava o vídeo e a saída da SPU no mesmo MP4. Funciona inclusive com o backend de reprodução `Null` no modo rápido. Para gravar em tempo real, use `-Fast:$false`. A captura fica isolada da saída de som do desktop. O recorte usa os mesmos marcadores nas duas trilhas e reamostra o AAC a 44.100 Hz. O replay tem 4.966 quadros a 60 Hz.
+
+Com as dependências Python do projeto, FFmpeg e ffprobe disponíveis, execute `python -B tests/test_steps_audio.py` para conferir o banco e `python -B tools/check_steps_audio.py caminho-do-take.mp4` para medir o MP4 final do replay. O verificador compara as ondas sonoras com os pacotes, localiza as legendas nos quadros e informa desvios, duração, volume integrado e pico real. Ele procura silêncios de pelo menos 50 ms abaixo de −55 dBFS.
+
+#### Medições de 16/12/2026
+
+Os quatro replays usaram o mesmo executável em 8 MiB no DuckStation isolado. A velocidade indica a razão entre a duração do bruto e o tempo de gravação. Os dois takes em tempo real ocultam o painel da engine. Os desvios são os maiores valores absolutos entre o início de cada uma das 11 vozes da abertura e o primeiro quadro da legenda ou o início da fala na [referência de PC](http://192.168.15.12:8794/footage/obs/20261216-145049Z-obs-steps-pc-a27acf4a39fa.mp4).
+
+| CPU | Velocidade | Arquivos | Voz e legenda | Voz e PC | Primeiro passo | Pico real |
+| --- | --- | --- | --- | --- | --- | --- |
+| 800% | 5,67× | [Take](http://192.168.15.12:8794/footage/obs/20261216-155004Z-obs-steps800-121a23c6b556.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-154953Z-obs-test-b7d27515131b.mp4) | 23 ms | 10 ms | 56,978 s | −1,3 dBTP |
+| 100% | 6,36× | [Take](http://192.168.15.12:8794/footage/obs/20261216-155021Z-obs-steps100-ad1f17854f06.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-155013Z-obs-test-b762c060dea0.mp4) | 23 ms | 37 ms | 57,074 s | −1,3 dBTP |
+| 800% | 1,00× | [Take](http://192.168.15.12:8794/footage/obs/20261216-155457Z-obs-steps800-clean-e76249448eb3.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-155447Z-obs-test-15926e8e5843.mp4) | 22 ms | 11 ms | 56,977 s | −0,5 dBTP |
+| 100% | 1,00× | [Take](http://192.168.15.12:8794/footage/obs/20261216-155520Z-obs-steps100-clean-1eaa22d23d41.mp4) · [Bruto](http://192.168.15.12:8794/footage/raw/20261216-155512Z-obs-test-35213cf6c90a.mp4) | 22 ms | 96 ms | 57,082 s | −1,3 dBTP |
+
+Todos os takes têm 82,767 s de vídeo, 82,766 s de áudio e volume integrado de −15,5 LUFS. Não houve esvaziamento prematuro da fila, saturação ou silêncio detectável pelo critério acima. Cada replay registrou 19 contatos dos pés e três falas da rota Combate. O maior desvio entre voz e legenda nessa conversa foi 55 ms. Em relação ao PC, o maior desvio nessa conversa foi 135 ms. O pico de RAM medido pelo painel foi 6.084 KiB. Durante o controle, o máximo foi 1.864 KiB a 800% e 1.862 KiB a 100%.
+
 ## Primeira cutscene da prisão
 
 [Compare a abertura com a referência](http://192.168.15.12:8794/#intro). Na aba Footage, o filtro **Abertura da prisão** reúne os takes com painel e sem painel.

@@ -160,10 +160,12 @@ ENG_ROOM source=123 triangles=123 patches=8 mode=6
         self.assertEqual(blank[16:],bytes(gears.payload_size(**flags)))
         play=(b'X'*gears.TILE_BYTES+b'MRC1'.ljust(gears.MARCUS_BYTES,b'\0')+
               b'S01A'.ljust(gears.ROOM_BYTES,b'\0')+b'DOM1'.ljust(gears.DOM_BYTES,b'\0')+
-              b'P'*gears.OBS_BYTES)
+              b'P'*gears.OBS_BYTES+b'SPU2'.ljust(gears.STEPS_AUDIO_BYTES,b'\0'))
         with self.assertRaisesRegex(ValueError,'opening'):
             gears.session_image(blank,play+bytes(gears.INTRO_BYTES),**flags)
         full=play+b'CIN2'.ljust(gears.INTRO_BYTES,b'\0')
+        with self.assertRaisesRegex(ValueError,'audio'):
+            gears.session_image(blank,full.replace(b'SPU2',b'XXXX'),**flags)
         with self.assertRaisesRegex(ValueError,'Dom'):
             gears.session_image(blank,full.replace(b'DOM1',b'XXXX'),**flags)
         image=gears.session_image(blank,full,**flags)

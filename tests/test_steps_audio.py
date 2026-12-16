@@ -1,0 +1,115 @@
+"""Exercise the SPU format, launch boundary and the supplied prison cues."""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'native'))
+import gears
+import intro_captions
+import steps_audio as audio
+from prison_ue3 import Level
+import wretch
+
+
+def decode(data):
+    # Independent reconstruction, including signed low-nibble-first residuals.
+    samples = [0,0]
+    for block in range(0,len(data),16):
+        mode,shift = divmod(data[block],16)
+        a,b = [(0,0),(60,0),(115,-52),(98,-55),(122,-60)][mode]
+        for byte in data[block+2:block+16]:
+            for nibble in (byte&15,byte>>4):
+                predicted = (a*samples[-1]+b*samples[-2]+32)>>6
+                value = predicted+(((nibble+8)%16-8)<<(12-shift))
+                samples.append(min(32767,max(-32768,value)))
+    return np.array(samples[2:])/32767
+
+
+class AudioTest(unittest.TestCase):
+    def test_signed_samples_packet_resets_and_flags(self):
+        x = .7*np.sin(np.arange(903)*.116)
+        encoded = audio.adpcm(x,stream=True)
+        self.assertEqual(len(encoded),33*16)
+        self.assertFalse(any(encoded[1::16]))
+        self.assertTrue(all(header<13 for header in encoded[::256]))
+        y = np.concatenate([decode(encoded[i:i+256]) for i in range(0,len(encoded),256)])
+        self.assertLess(np.sqrt(np.mean((y[:len(x)]-x)**2)),.02)
+        self.assertEqual(audio.adpcm(x)[-15],1)
+        loop = audio.adpcm(x,loop=True)
+        self.assertEqual((loop[1],loop[-15]),(4,3))
+
+    def test_game_required_before_loading_reference_packages(self):
+        with patch.object(gears,'require_game',side_effect=SystemExit),patch.object(audio,'Level') as read:
+            self.assertRaises(SystemExit,audio.packet)
+            read.assert_not_called()
+
+    def test_combat_reply_uses_final_recording_despite_duplicate_subtitle(self):
+        speech = Level(audio.ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
+        line = audio.path_ui.LINES[1]
+        self.assertEqual((line,audio.path_ui.EXPORTS[line]),('MARCUS_E3_07A',162))
+        text = audio.path_ui.dialogue(None)[4].encode('ascii')
+        for index in (162,193):
+            self.assertIn(text,speech.objects[index][3])
+        with self.assertRaisesRegex(ValueError,'Placeholder audio'):
+            audio.wave(speech,audio.path_ui.OLD_COMBAT_KEY)
+        self.assertAlmostEqual(len(audio.wave(speech,line))/audio.RATE,4.193,places=3)
+
+    def test_dialogue_matches_the_original_english_voice_packages(self):
+        scene = Level(audio.ROOT,wretch.SCENE,wretch.SCENE_HASH)
+        speech = Level(audio.ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
+        voices = {actor:(audio.ROOT/f'Sounds/INT/Human_{actor}_Dialog.upk').read_bytes()
+                  for actor in ('Marcus','Dom')}
+        opening = [name for _,_,name,_ in intro_captions.dialogue(scene)]
+        for name in opening+list(audio.path_ui.LINES):
+            with self.subTest(name=name):
+                index, = (i for i,(kind,key,*_) in speech.objects.items()
+                          if kind=='SoundNodeWave' and key==name and i==audio.path_ui.EXPORTS.get(name,i))
+                _,data = speech.properties(index)
+                ogg = data[32:32+audio.word(data,20)]
+                self.assertTrue(ogg.startswith(b'OggS'))
+                actor = name.split('_')[0].title()
+                self.assertEqual(voices[actor].count(ogg),1)
+
+    def test_real_bank_and_caption_lifetimes(self):
+        bank = audio.packet()
+        self.assertEqual(len(bank),gears.STEPS_AUDIO_BYTES)
+        magic,size,choice,stream,*table = audio.HEADER.unpack_from(bank)
+        offset,replies = table[:17],table[17:]
+        self.assertEqual(magic,b'SPU2')
+        self.assertEqual(offset,sorted(set(offset)))
+        self.assertTrue(all(v%16==0 for v in [*offset,size,choice,stream]))
+        self.assertLessEqual(audio.BASE+size,audio.LIMIT)
+        self.assertEqual(replies[0],offset[6])
+        self.assertLessEqual(replies[1],offset[12])
+        self.assertLessEqual(replies[0]+choice,offset[14])
+        self.assertLess(choice-(replies[1]-replies[0]),(gears.HANDOFF_TICK-1515)*1024)
+        data = bank[audio.HEADER.size:]
+        self.assertEqual((data[1],data[offset[1]-15]),(4,3))
+        self.assertTrue(all(data[end-15]==1 for end in [*offset[2:],size,size+choice]))
+        self.assertTrue(all(data[size+end-replies[0]-15]==1 for end in replies[1:]))
+        bed = data[size+choice:size+choice+stream]
+        self.assertFalse(any(bed[1::16]))
+        self.assertTrue(all(header<=12 for header in bed[::256]))
+        tail = stream-gears.HANDOFF_TICK*420*657/655
+        self.assertTrue(0<tail<32768-512)
+        scene = Level(audio.ROOT,wretch.SCENE,wretch.SCENE_HASH)
+        speech = Level(audio.ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
+        reply = speech.objects[19][3]
+        self.assertIn(audio.path_ui.dialogue(None)[5].encode('ascii'),reply)
+        cues = audio.timed(intro_captions.dialogue(scene))
+        lines,_ = intro_captions.typeset(cues,30)
+        ticks = tuple(line[0] for line in intro_captions.CAPTION.iter_unpack(lines))
+        self.assertEqual(ticks,audio.TICKS)
+        for i,(_,duration,*_) in enumerate(cues):
+            end = (offset+[size])[7+i]
+            self.assertAlmostEqual((end-offset[6+i])/12600,duration,delta=.01)
+            self.assertLess(ticks[i]+duration*30,gears.HANDOFF_TICK)
+            if i<6:self.assertLess(ticks[i]+duration*30,1330)
+            if i<8:self.assertLess(ticks[i]+duration*30,1515)
+
+
+if __name__=='__main__':
+    unittest.main()

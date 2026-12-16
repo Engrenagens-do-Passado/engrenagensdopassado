@@ -1,5 +1,8 @@
 # Use the platform's external objects, linker, PSYQo flags and image writer.
 override SRCS := game/native/bastiao.cpp src/platform/ps1/Ps1Video.cpp src/platform/ps1/rendering/Ps1FrameContext.cpp archive.s
+ifeq ($(STEPS),1)
+override SRCS += src/platform/ps1/video/Ps1HvidAudio.cpp
+endif
 ifeq ($(OBS),1)
 CPPFLAGS += -DENG_OBS=1
 endif
@@ -11,7 +14,8 @@ endif
 include Makefile
 ifeq ($(STEPS),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_STEPS=1
-$(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc game/native/steps.inc game/native/path.inc
+$(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc game/native/steps.inc game/native/path.inc game/native/steps_audio.inc
+$(call ps1_objects,src/platform/ps1/video/Ps1HvidAudio.cpp): CPPFLAGS += -O3
 endif
 ifeq ($(INTRO),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_INTRO=1

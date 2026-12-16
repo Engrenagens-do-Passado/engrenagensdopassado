@@ -43,6 +43,7 @@ def inventory():
                ('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
                ('obs',build/'cross'),('obs',build/'cross1x'),
                ('obs',build/'steps'),('obs',build/'steps1x'),
+               ('obs',build/'stepsaudio'),('obs',build/'stepsaudio1x'),
                ('cuts',build/'comparador/media')]
     entries = {}
     for path in sorted(root.glob('*/*')):

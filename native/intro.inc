@@ -344,11 +344,11 @@ void chapter(){
     rule(195,166,72,light/4);
     rule(63,185,194,light/6);
 }
-void subtitles(){
+void subtitles(int tick){
     for(unsigned i=0;i<captionCount;++i){
         const Caption& c=captions[i];
-        if(cursor<c.first)return;
-        if(cursor>=c.end)continue;
+        if(tick<c.first)return;
+        if(tick>=c.end)continue;
         if(c.text[0].y<210)rect(0,200,320,10,0,2);
         for(const Glyph& g:c.text){
             if(!g.x)break;
@@ -358,7 +358,7 @@ void subtitles(){
         return;
     }
 }
-void render(){
+void render(int captionTick=-1){
     drawn=0;
     if(cursor>=0 && cursor<playbackTicks()){
         camera=cameras+cursor;
@@ -383,7 +383,7 @@ void render(){
             }
         }
         rect(0,0,320,30,0,2);rect(0,210,320,30,0,2);
-        subtitles();
+        subtitles(captionTick<0?cursor:captionTick);
         chapter();
     }
     if(pulse)rect(16,24,24,24,0x00ffff,1);

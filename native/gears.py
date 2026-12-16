@@ -16,6 +16,7 @@ DOM_BYTES = 64*1024
 OBS_TICKS = 3602
 HANDOFF_TICK = 1643
 STEPS_TICKS = 840
+STEPS_AUDIO_BYTES = 1280*1024
 OBS_BYTES = OBS_TICKS*8
 
 
@@ -101,7 +102,7 @@ def payload_size(menu, marcus=False, obs=False, intro=False, steps=False):
         raise ValueError('OBS requires the walk profile')
     if menu and marcus:
         raise ValueError('Choose one PS1 profile')
-    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (ROOM_BYTES+DOM_BYTES+OBS_BYTES if obs else 0) + (INTRO_BYTES if steps else 0)
+    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (ROOM_BYTES+DOM_BYTES+OBS_BYTES if obs else 0) + (STEPS_AUDIO_BYTES+INTRO_BYTES if steps else 0)
 
 
 def blank_slot(menu, marcus=False, obs=False, intro=False, steps=False):
@@ -126,6 +127,8 @@ def session_image(template, layers, menu, marcus=False, obs=False, intro=False, 
         raise ValueError('Missing S01 room')
     if steps and not layers.startswith(b'CIN2',len(layers)-INTRO_BYTES):
         raise ValueError('Missing opening scene')
+    if steps and not layers.startswith(b'SPU2',len(layers)-INTRO_BYTES-STEPS_AUDIO_BYTES):
+        raise ValueError('Missing opening audio')
     if obs and not layers.startswith(b'DOM1',TILE_BYTES+MARCUS_BYTES+ROOM_BYTES):
         raise ValueError('Missing Dom data')
     if menu and not any(layers[TILE_BYTES:]):

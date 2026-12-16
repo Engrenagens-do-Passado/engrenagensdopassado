@@ -1,6 +1,6 @@
 """Run only inside our private xvfb-run display."""
 import ctypes as ct, time, os, subprocess as sp, sys, re
-from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES, INTRO_BYTES, HANDOFF_TICK, STEPS_TICKS
+from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES, INTRO_BYTES, HANDOFF_TICK, STEPS_TICKS, STEPS_AUDIO_BYTES
 if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
     raise RuntimeError("Use a private xvfb-run display for game capture")
 dev8="--dev8" in sys.argv
@@ -20,6 +20,7 @@ fast="--fast" in sys.argv
 wretch="--wretch" in sys.argv
 intro="--intro" in sys.argv
 steps="--steps" in sys.argv
+internal=fast or steps
 if fast and (play or not (intro or wretch or (walk and (obs or room))) or not dev8 or '--video' not in sys.argv):
     raise RuntimeError('Unlimited capture requires an autonomous replay or tour')
 if cpu100 and not (obs and marcus and walk and dev8):
@@ -131,7 +132,7 @@ R1 = Keyboard/R
 L2 = Keyboard/J
 R2 = Keyboard/K
 """)
-if fast:
+if internal:
     with (cfg/'settings.ini').open('a') as bindings:
         bindings.write(f"""
 [MediaCapture]
@@ -142,14 +143,17 @@ VideoBitrate = 16000
 VideoAutoSize = false
 VideoWidth = 640
 VideoHeight = 480
+AudioCodec = aac
+AudioBitrate = 192
 [Folders]
 Videos = {base}
 [Hotkeys]
-ToggleVideoCapture = Keyboard/F8
+{'ToggleMediaCapture' if steps else 'ToggleVideoCapture'} = Keyboard/F8
 """)
 if play:
     # DuckStation supports multiple bindings for each half-axis.
     with (cfg/'settings.ini').open('a') as bindings:
+        if internal:bindings.write("\n[Pad1]\n")
         bindings.write("""LLeft = SDL-0/-LeftX
 LRight = SDL-0/+LeftX
 LUp = SDL-0/-LeftY
@@ -168,6 +172,10 @@ Start = SDL-0/Start
 """)
 env=dict(os.environ,SDL_AUDIO_DRIVER='disk',SDL_DISKAUDIOFILE=str(base/'game.raw'),SDL_AUDIO_DISK_OUTPUT_FILE=str(base/'game.raw'),PULSE_SERVER='unix:'+str(base/'no-sound'),ALSA_CONFIG_PATH=str(base/'asound.conf'),XDG_DATA_HOME=str(base/'data'),XDG_CONFIG_HOME=str(base/'config'),XDG_CACHE_HOME=str(base/'cache'),QT_QPA_PLATFORM='xcb',LIBGL_ALWAYS_SOFTWARE='1')
 (base/'asound.conf').write_text('pcm.!default { type null }')
+if steps:
+    # MediaCapture reads the emulated SPU before the host playback backend.
+    # No desktop device or separate wall-clock recording participates.
+    env['SDL_AUDIO_DRIVER']='dummy'
 lvp=Path('/usr/share/vulkan/icd.d/lvp_icd.json')
 if lvp.exists():
     env.update(VK_DRIVER_FILES=str(lvp),VK_ICD_FILENAMES=str(lvp))
@@ -210,10 +218,30 @@ def finish_internal(clip,start,hold):
         raise RuntimeError('DuckStation did not finalize its MP4')
     width,height,duration,frames=result.stdout.strip().split(',')
     clip.replace(base/'test.mp4')
-    print(f'ENG_CAPTURE unlimited wall={elapsed:.3f}s video={duration}s frames={frames} '
+    print(f'ENG_CAPTURE {"unlimited" if fast else "realtime"} wall={elapsed:.3f}s video={duration}s frames={frames} '
           f'speed={float(duration)/elapsed:.2f}x size={width}x{height}',flush=True)
     if (width,height)!=('640','480') or not 58<float(frames)/float(duration)<61:
         raise RuntimeError('Unexpected internal video format')
+    if steps:
+        audio=sp.check_output(['ffprobe','-v','error','-select_streams','a:0','-show_entries',
+                               'stream=duration','-of','csv=p=0','test.mp4'],text=True).strip()
+        if not audio or abs(float(audio)-float(duration))>.15:
+            raise RuntimeError(f'Missing or truncated SPU capture: {audio!r} vs {duration}s')
+
+def check_steps_sound(path,frames):
+    # Check what the muxer actually wrote, including AAC priming and the tail.
+    duration=sp.check_output(['ffprobe','-v','error','-select_streams','a:0','-show_entries',
+                              'stream=duration','-of','csv=p=0',path],text=True).strip()
+    if not duration or abs(float(duration)-frames/60)>.01:
+        raise RuntimeError(f'Audio length mismatch in {path}: {duration!r}')
+    report=sp.run(['ffmpeg','-hide_banner','-nostdin','-i',path,'-vn','-af',
+                   'silencedetect=noise=-55dB:d=0.08,volumedetect','-f','null','-'],
+                  check=True,stderr=sp.PIPE,text=True).stderr
+    peak=re.search(r'max_volume: ([-.\d]+) dB',report)
+    if 'silence_start:' in report or not peak or float(peak[1]) < -35:
+        raise RuntimeError(f'Quiet or interrupted game sound in {path}')
+    print(f'ENG_CAPTURE audio={duration}s peak={peak[1]}dBFS',flush=True)
+
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
@@ -277,9 +305,9 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
         if marcus and not walk and not intro and not wretch:
             snap('model')
         if '--video' in sys.argv:
-            if fast:
+            if internal:
                 if obs and 'replay_tick=' not in log_text:raise RuntimeError('Rebuild -Obs for unlimited capture')
-                log.write('ENG_CAPTURE unlimited\n')
+                log.write('ENG_CAPTURE unlimited\n' if fast else 'ENG_CAPTURE realtime\n')
                 log.flush()
                 clip,record_start=internal_video(proc,hold)
             else:
@@ -462,7 +490,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                     snap('pausa')
                     time.sleep(.6)
             finally:
-                if fast:finish_internal(clip,record_start,hold)
+                if internal:finish_internal(clip,record_start,hold)
                 else:video.communicate(input=b'q',timeout=10)
         elif '--preview' in sys.argv:
             # Wait for DuckStation's development RAM and clock warning to expire.
@@ -536,7 +564,8 @@ if marcus:
         print('R2 events per pass',list(map(len,passes)),flush=True)
     shots=[]
     if play:
-        sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-vf',stamp('setsar=1'),
+        audio=['-map','0:v:0','-map','0:a:0','-c:a','copy'] if steps else []
+        sp.run(['ffmpeg','-v','error','-y','-i','test.mp4',*audio,'-vf',stamp('setsar=1'),
                 '-c:v','libx264','-crf','12','-preset','veryfast','-threads','3','-movflags','+faststart','session.mp4'],check=True)
     elif intro:
         clean='--clean-only' in sys.argv
@@ -579,6 +608,11 @@ if marcus:
                       f'ENG_STEPS handoff tick={HANDOFF_TICK} available=3145728 dropped=0' not in runtime or
                       'ENG_S02 first=' not in runtime):
             raise RuntimeError('Missing handoff from the opening to gameplay')
+        if steps and ('ENG_AUDIO handoff lines=11 ' not in runtime or
+                      not re.search(r'ENG_AUDIO drained samples=\d+ underruns=0 ',runtime) or
+                      not re.search(r'ENG_AUDIO end contacts=[1-9]',runtime) or
+                      'ENG_AUDIO route=0 ' not in runtime):
+            raise RuntimeError('Missing game audio or SPU underrun. Rebuild -Steps and inspect emulator.log')
         if steps and not all(marker in runtime for marker in (
                 'ENG_PATH begin=202 ', 'ENG_PATH prompt=496', 'ENG_PATH selected=542 route=1',
                 'ENG_PATH return=745 route=1 lines=63')):
@@ -586,7 +620,7 @@ if marcus:
         ticks=STEPS_TICKS if steps else 900 if s02 else OBS_TICKS
         target_frames=2*(HANDOFF_TICK+ticks) if steps else 1800 if s02 else 7203
         h=2166136261
-        track_end=len(layers)-(INTRO_BYTES if steps else 0)
+        track_end=len(layers)-(INTRO_BYTES+STEPS_AUDIO_BYTES if steps else 0)
         for byte in layers[track_end-OBS_BYTES:track_end-OBS_BYTES+ticks*8]:
             h=((h^byte)*16777619)&0xffffffff
         rows=[tuple(map(int,row)) for row in re.findall(
@@ -625,9 +659,21 @@ if marcus:
             # Seeking first can round across the final marker at 59.817 Hz.
             filters=(f'fps=60,trim=start_frame={first}:end_frame={last},setpts=(PTS-STARTPTS)*{target_frames}/{last-first},'
                      'fps=60,tpad=stop_mode=clone:stop_duration=0.12,setsar=1')
-            sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-an','-vf',stamp(filters),
-                    '-frames:v',str(target_frames),'-c:v','libx264','-preset','veryfast','-crf','12',
+            output=['-an','-frames:v',str(target_frames)]
+            if steps:
+                # One time transform for both tracks. Limiting the video with
+                # -frames:v can terminate AAC early, so trim inside each filter.
+                samples=735*target_frames
+                rate=round(44100*(last-first)/target_frames)
+                audio=(f'aresample=44100,atrim=start_sample={735*first}:end_sample={735*last},'
+                       f'asetpts=PTS-STARTPTS,asetrate={rate},aresample=44100,atrim=end_sample={samples},'
+                       f'afade=t=in:ns=220,afade=t=out:ss={samples-1323}:ns=1323')
+                output=['-map','0:v:0','-map','0:a:0','-af',audio,'-c:a','aac','-b:a','192k']
+                filters+=f',trim=end_frame={target_frames}'
+            sp.run(['ffmpeg','-v','error','-y','-i','test.mp4',*output,'-vf',stamp(filters),
+                    '-c:v','libx264','-preset','veryfast','-crf','12',
                     '-threads','3','-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
+            if steps:check_steps_sound(name+'.mp4',target_frames)
     elif room or play:
         pass
     elif match_inputs:

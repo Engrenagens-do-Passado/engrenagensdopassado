@@ -256,7 +256,7 @@ def scenery(scene):
     return parts
 
 
-def packet():
+def packet(steps=False):
     intro.verify()
     scene = intro.Level(package=wretch.SCENE,checksum=wretch.SCENE_HASH)
     xyz,basis = camera_path(scene,np.arange(END)/intro.FPS)
@@ -265,7 +265,11 @@ def packet():
     if [HEADER.unpack_from(p)[2] for p in parts]!=sorted(
             (HEADER.unpack_from(p)[2] for p in parts),reverse=True):
         raise ValueError('Scene blocks must be stacked in lifetime order')
-    lines,font = captions.typeset(captions.dialogue(scene),intro.FPS)
+    cues = captions.dialogue(scene)
+    if steps:
+        from steps_audio import timed
+        cues = timed(cues)
+    lines,font = captions.typeset(cues,intro.FPS)
     data = camera+lines+b''.join(parts)
     raw = struct.pack('<4sIHH',b'CIN2',12+len(data),END,len(parts))+data
     print('Opening data:',len(raw))

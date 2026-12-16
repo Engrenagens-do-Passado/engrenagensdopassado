@@ -16,7 +16,7 @@ if($Room){
         $env:HELENGINE_LOD_CHECK="$build\bin\CheckLods\release\CheckLods.dll"
         $deps=Join-Path (Split-Path $build -Parent) 'ue3-audit\deps'
         if(Test-Path $deps){$env:PYTHONPATH="$deps;$previousPath"}
-        foreach($test in 'test_prison_lods','test_dom_lods','test_wretch','test_prison_ps1','test_intro'){
+        foreach($test in 'test_prison_lods','test_dom_lods','test_wretch','test_prison_ps1','test_intro','test_steps_audio'){
             python -B "$PSScriptRoot/tests/$test.py"
             if($LASTEXITCODE){throw $test}
         }

@@ -13,14 +13,18 @@ import intro_captions as captions
 LOCAL = captions.TRANSLATION.with_name('prison.pt-BR.json')
 # Several SoundNodeWaves share the name Dom_E3. Keep the text and the
 # response heard on the PC route tied to the same localized export.
-EXPORTS = {'Dom_E3':19}
-LINES = ('Dom_Prison_12TwoOptions', 'Marcus_PrisonV2_02LetsTakeThePrisonBlocks',
+EXPORTS = {'Dom_E3':19, 'MARCUS_E3_07A':162}
+# The original translation key names a placeholder with identical spoken text.
+OLD_COMBAT_KEY = 'Marcus_PrisonV2_02LetsTakeThePrisonBlocks'
+LINES = ('Dom_Prison_12TwoOptions', 'MARCUS_E3_07A',
          'Dom_E3', 'Marcus_PrisonE3_02LetsTakeQuarters', 'Dom_Prison_14Smart')
 
 
 def dialogue(translation=LOCAL):
     if translation and translation.is_file():
         local = json.loads(translation.read_text(encoding='utf-8-sig'))
+        if OLD_COMBAT_KEY in local and LINES[1] not in local:
+            local[LINES[1]] = local.pop(OLD_COMBAT_KEY)
     else:
         local = {}
     level = captions.Level(package=captions.LOCALIZED,checksum=captions.CHECKSUM)

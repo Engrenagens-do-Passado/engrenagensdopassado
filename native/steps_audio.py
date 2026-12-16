@@ -1,0 +1,142 @@
+"""Cook the supplied PC SoundNodeWaves in memory for a single PS1 session."""
+from pathlib import Path
+import struct
+import subprocess
+
+import numpy as np
+from scipy.signal import resample_poly
+
+import gears
+import intro_captions
+import path_ui
+from prison_ue3 import Level, LEVEL, LEVEL_HASH, word
+import wretch
+
+ROOT = Path(__file__).resolve().parents[1]/'references/entrada/CookedPC'
+ROOM = 'Maps/SP_Prison/SP_Prison_S01_Audio.war'
+ROOM_HASH = 'bef555b973d03daee8aa4ef7d5a096e1b69e31087eefd03b06b93f45d86ce2ba'
+# Cross-correlation peaks against the PC take 20261216-145049Z, rounded to 30 Hz.
+# FaceFX and InterpTrackSound have different offsets. Use one clock for text and voice.
+TICKS = (559,813,864,1087,1200,1297,1318,1425,1506,1555,1614)
+HEADER = struct.Struct('<4sIII17I5I')
+BASE = 0xc000  # After the engine's ten effects. HVID owns 0x70000..0x77fff.
+LIMIT = 0x70000
+RATE = 22050
+
+
+def timed(cues):
+    return [(tick/30,duration,name,text) for tick,(_,duration,name,text) in zip(TICKS,cues,strict=True)]
+
+
+def wave(level, name, rate=RATE, *, export=None):
+    index, = (i for i,(kind,key,*_) in level.objects.items()
+              if kind=='SoundNodeWave' and key==name and (export is None or i==export))
+    props,data = level.properties(index)
+    raw = level.objects[index][3]
+    if b'placeholder' in raw[:len(raw)-len(data)].lower():
+        raise ValueError(f'Placeholder audio: {name} (export {index})')
+    size = word(data,20)
+    if size<=0 or size!=word(data,24) or 32+size>len(data) or data[32:36]!=b'OggS':
+        raise ValueError('Bad SoundNodeWave bulk data: '+name)
+    pcm = subprocess.check_output(['ffmpeg','-v','error','-nostdin','-f','ogg','-i','pipe:0',
+                                   '-ac','1','-ar',str(rate),'-f','f32le','pipe:1'],input=data[32:32+size])
+    samples = np.frombuffer(pcm,'<f4')
+    # UE3 stores the aggregate duration across the channels of these cooked waves.
+    if abs(len(samples)/rate-props['Duration']/props['NumChannels'])>.05 or not np.isfinite(samples).all():
+        raise ValueError('Truncated audio: '+name)
+    return samples
+
+
+def adpcm(samples, *, stream=False, loop=False):
+    """Encode independent 256-byte packets. Track the decoder's quantized history."""
+    if not len(samples) or (stream and loop):
+        raise ValueError('Expected a non-empty SPU sample or stream')
+    blocks = (len(samples)+27)//28
+    padded = (blocks+15)//16*16
+    pcm = np.rint(np.clip(samples,-1,1)*32767).astype(np.int32)
+    pcm = np.pad(pcm,(0,padded*28-len(pcm))).reshape(-1,16,28)
+    out = np.zeros((*pcm.shape[:2],16),np.uint8)
+    a = np.array([0,60,115,98,122],np.int32)
+    b = np.array([0,0,-52,-55,-60],np.int32)
+    prev = older = np.zeros(len(pcm),np.int32)
+    for j in range(16):
+        x = pcm[:,j]
+        # Estimate predictor/scale on the original samples, then close the
+        # feedback loop around the actual signed four-bit residuals.
+        history = np.column_stack((older,prev,x))
+        error = x[:,None,:]-((history[:,None,1:-1]*a[:,None]+history[:,None,:-2]*b[:,None]+32)>>6)
+        peaks = np.max(np.abs(error),axis=2)
+        filt = np.argmin(peaks,axis=1) if j else np.zeros(len(x),np.int32)
+        peak = peaks[np.arange(len(x)),filt]
+        shift = np.clip(np.ceil(np.log2(np.maximum(peak,1)/7)),0,12).astype(np.int32)
+        out[:,j,0] = (filt<<4)+(12-shift)
+        nibbles = np.empty_like(x)
+        for k in range(28):
+            prediction = (prev*a[filt]+older*b[filt]+32)>>6
+            q = np.clip((x[:,k]-prediction+((1<<shift)>>1))>>shift,-8,7)
+            older,prev = prev,np.clip(prediction+(q<<shift),-32768,32767)
+            nibbles[:,k] = q&15
+        out[:,j,2:] = nibbles[:,::2] | nibbles[:,1::2]<<4
+    out = out.reshape(-1,16)[:blocks]
+    if not stream:
+        out[0,1] = 4 if loop else 0
+        out[-1,1] = 3 if loop else 1
+    return out.tobytes()
+
+
+def mix(tracks, rate):
+    parts = [(round(start*rate),gain*samples) for start,gain,samples in tracks]
+    output = np.zeros(max(start+len(x) for start,x in parts),np.float32)
+    for start,x in parts:
+        output[start:start+len(x)] += x
+    return np.tanh(output)
+
+
+def packet():
+    gears.require_game()
+    scene = Level(ROOT,wretch.SCENE,wretch.SCENE_HASH)
+    speech = Level(ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
+    room = Level(ROOT,ROOM,ROOM_HASH)
+    floor = Level(ROOT,LEVEL,LEVEL_HASH)
+    # The six-channel prison cue contains the cell effects. Dialogue and
+    # foot contacts remain separate SPU voices, driven by the game.
+    bed = mix([(1.399,.77,wave(scene,'1_1_PrisonIntro')),
+               (.988,.60,wave(scene,'stinger_scare01')),
+               (.259,.48,wave(scene,'stinger_scare22')),
+               (4.509,.45,wave(scene,'stinger_scare16'))],RATE)
+    # DuckStation measures 59.81733 video fields/s. The HVID voice runs at
+    # exactly 22050 Hz while the game advances one tick every two fields.
+    stream = adpcm(resample_poly(bed,657,655),stream=True)
+    half = RATE//2
+    air = wave(room,'interior_room01',half)
+    wind = wave(room,'exterior_wind27',half)
+    # Stretch the wind to the same loop length instead of splicing a second
+    # copy in the middle of the room tone.
+    ambience = air*.9+np.interp(np.linspace(0,len(wind)-1,len(air)),np.arange(len(wind)),wind)*.45
+    # Crossfade the wrap and align it to a whole SPU block.
+    length = (len(air)-half//4)//28*28
+    fade = np.linspace(0,1,len(air)-length)
+    ambience[:len(fade)] = ambience[length:]*(1-fade)+ambience[:len(fade)]*fade
+    bank = [adpcm(ambience[:length],loop=True)]
+    for n in range(1,5):
+        bank.append(adpcm(wave(floor,f'Footsteps_Marcus_Tile0{n}')))
+    entry = mix([(0,.86,wave(room,'stinger_calming02',half)),
+                 (2.67,.64,wave(room,'helicopter_flyby04',half))],half)
+    bank.append(adpcm(entry))
+    for _,_,name,_ in timed(intro_captions.dialogue(scene)):
+        bank.append(adpcm(wave(speech,name)*.9))
+    # Use the localized recordings matched to the PC take, including Marcus's
+    # final read. The alternate placeholder has exactly the same subtitles.
+    routes = [adpcm(wave(speech,name,half if i else RATE,export=path_ui.EXPORTS.get(name))*.9)
+              for i,name in enumerate(path_ui.LINES)]
+    choice = b''.join(routes)
+    offsets = np.cumsum([0]+[len(x) for x in bank])
+    replies = offsets[6]+np.cumsum([0]+[len(x) for x in routes])
+    if BASE+offsets[-1]>LIMIT or replies[1]>offsets[12] or replies[-1]>offsets[14]:
+        raise ValueError('Prison voices exceed the SPU allocation')
+    header = HEADER.pack(b'SPU2',offsets[-1],len(choice),len(stream),*offsets[:-1],*replies[:-1])
+    data = header+b''.join(bank)+choice+stream
+    if len(data)>gears.STEPS_AUDIO_BYTES:
+        raise ValueError('PS1 audio exceeds the launch slot')
+    print(f'Steps audio: {len(data)} bytes, SPU bank {offsets[-1]}, stream {len(stream)}')
+    return data.ljust(gears.STEPS_AUDIO_BYTES,b'\0')

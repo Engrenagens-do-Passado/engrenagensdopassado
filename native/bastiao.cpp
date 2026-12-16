@@ -18,6 +18,9 @@
 #include "psyqo/kernel.hh"
 #include "common/syscalls/syscalls.h"
 #include "psyqo/spu.hh"
+#if defined(ENG_STEPS)
+#include "platform/ps1/video/Ps1HvidAudio.hpp"
+#endif
 #define public
 #define sealed
 #define class struct

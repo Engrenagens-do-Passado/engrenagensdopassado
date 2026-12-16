@@ -66,7 +66,8 @@ def main():
             layers=layers[:track_start]+pack(layers[track_start:])
     if steps:
         from intro_ps1 import packet
-        layers += packet()
+        from steps_audio import packet as sound_bank
+        layers += sound_bank()+packet(steps=True)
     if len(layers) != payload_size(menu,marcus,room or '--obs' in flags,intro,steps):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode

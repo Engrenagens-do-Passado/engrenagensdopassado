@@ -10,16 +10,18 @@ namespace playing {
 namespace marcus {
 namespace movie=cinematic::marcus;
 namespace walk=playing::marcus;
+#include "steps_audio.inc"
 Ps1EmbeddedAsset gameplay;
 unsigned gameOffset;
 bool playingNow=false,info=true,pulse=false;
 
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     constexpr unsigned sceneBytes=3*1024*1024;
-    check(block.Length>offset+sceneBytes);
-    gameplay={block.Data,block.Length-sceneBytes};
+    check(block.Length>offset+sceneBytes+stepsAudio::bytes);
+    gameplay={block.Data,block.Length-sceneBytes-stepsAudio::bytes};
     gameOffset=offset;
-    movie::load(gpu,block,gameplay.Length);
+    movie::load(gpu,block,block.Length-sceneBytes);
+    stepsAudio::load(block.Data+gameplay.Length);
 }
 
 void tick(int buttons,const Sample& s){
@@ -29,7 +31,10 @@ void tick(int buttons,const Sample& s){
         pulse=movie::pulse;
         if(movie::cursor==0)ramsyscall_printf("ENG_STEPS start\n");
         if(movie::cursor>=0)replayTick=movie::cursor+1;
-        if(movie::cursor<handoffTick)return;
+        if(movie::cursor<handoffTick){
+            stepsAudio::movieTick(movie::cursor);
+            return;
+        }
 
         // The last cinematic ordering table has drained and CIN2 is free.
         check(!movie::pool.used && !movie::count);
@@ -43,8 +48,11 @@ void tick(int buttons,const Sample& s){
         playingNow=true;
         ramsyscall_printf("ENG_STEPS handoff tick=%d available=%u dropped=%u\n",
                           handoffTick,metrics::reusableBytes,movie::dropped);
+        stepsAudio::handoff();
     }
+    const int oldPhase=walk::motion.Phase;
     walk::tick(buttons&~Siege::Triangle,s);
+    stepsAudio::gameTick(oldPhase);
     if(walk::obs::frame>=0)
         replayTick=handoffTick+clamp(walk::obs::frame,0,walk::obs::ticks);
     info=walk::info;
@@ -62,7 +70,12 @@ void submit(psyqo::GPU& gpu){
 }
 }
 void render(){
-    if(playingNow)walk::render();
-    else movie::render();
+    if(playingNow){
+        walk::render();
+        stepsAudio::gameFrame();
+    }else{
+        movie::render(stepsAudio::captionTick());
+        stepsAudio::submitted();
+    }
 }
 }
