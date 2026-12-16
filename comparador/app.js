@@ -597,7 +597,10 @@ function displayMetrics(seconds){
   }
 }
 function stockView(fast,normal){
-  if(fast?.metrics && normal?.metrics && fast.metrics.track!==normal.metrics.track)normal=null
+  // A second capture may still be uploading. Never match the previous room
+  // to the new one merely because their controller input hashes are equal.
+  if(fast?.metrics?.track!==normal?.metrics?.track ||
+     fast?.metrics?.scene!==normal?.metrics?.scene)normal=null
   const src=normal?'/footage/'+normal.key:''
   if((stock.getAttribute('src')||'')!==src){
     stock.pause()
@@ -757,6 +760,10 @@ function takeName(item) {
   })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    if(name==='walk-dom'||name==='walk-dom-clean')
+      return 'Dom · Espera na porta'+(name.endsWith('-clean')?' · Sem painel':'')
+    if(name==='walk-prison'||name==='walk-prison-clean')
+      return 'Prisão · Sala inicial'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-aim'||name==='walk-aim-clean')
       return 'Marcus · Mira com L2'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-gaits'||name==='walk-gaits-clean')

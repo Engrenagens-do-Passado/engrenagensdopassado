@@ -10,13 +10,25 @@ void load(const uint8_t* data,unsigned bytes){
     track=reinterpret_cast<const Input*>(data);
     ramsyscall_printf("ENG_OBS ready=1 inputs=%d\n",ticks);
 }
+void bounds(){
+    // Collision envelope for the centre cell, its door and the main hall.
+    motion.X=clamp(motion.X,-402*64,405*64);
+    motion.Z=clamp(motion.Z,-539*64,318*64);
+    // Keep the actor in front of the four columns and the bent door.
+    // Leave a channel through the gate in the centre of the row.
+    if(motion.Z < -84*64 && ab(motion.X)>61*64){
+        if(motion.CameraZ < -114*64)
+            motion.X=clamp(motion.X,-65*64,65*64);
+        else motion.Z=-84*64;
+    }
+}
 void tick(int edge){
     if(edge&Siege::Square)info=!info;
     if(edge&Siege::Triangle){
         frame=-8;
         padHash=2166136261u;
         motion.Begin();
-        motion.Z=motion.CameraZ=-325*64;
+        motion.Z=motion.CameraZ=-352*64;
         pulse=true;
     }
     if(frame==-1 && !pulse)return;
@@ -36,6 +48,7 @@ void tick(int edge){
     const bool active=frame>=first && frame<last;
     motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8),
                 active && (input.keys&32),active && (input.keys&16));
+    bounds();
     effectsTick();
     if(frame%300==0 || frame==first || frame==last)
         ramsyscall_printf("ENG_OBS tick=%d yaw=%d pitch=%d x=%d z=%d\n",frame,motion.Yaw,motion.Pitch,motion.X,motion.Z);

@@ -8,6 +8,11 @@ import sys
 
 def windows(log):
     rows = {}
+    room = re.search(r'ENG_ROOM source=(\d+) triangles=(\d+) patches=(\d+) mode=0\b', log)
+    scene = 'S01-'+'-'.join(room.groups()) if room else 'test'
+    dom = re.search(r'ENG_DOM triangles=(\d+) bones=(\d+) keys=(\d+) x=(-?\d+) z=(-?\d+)', log)
+    if dom:
+        scene += '-Dom-'+'-'.join(dom.groups())
     start = None
     for time, event in re.findall(r'\[ *([\d.]+)\].*?\b(ENG_(?:OBS|STATS) [^\n\x1b]+)', log):
         now = float(time)
@@ -24,7 +29,7 @@ def windows(log):
             # becomes visible at the end of the window, just like the overlay.
             for sample in samples:
                 sample[0] = round((sample[0]-start)*120050/(now-start))
-            rows[match[1]] = dict(track=match[2], samples=samples)
+            rows[match[1]] = dict(track=match[2], scene=scene, samples=samples)
             start = None
     if not rows or start is not None:
         raise ValueError('No complete performance window')

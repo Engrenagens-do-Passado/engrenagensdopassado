@@ -37,7 +37,8 @@ def inventory():
     # Scan only the dedicated game outputs, never the longplay or unpacked resources.
     sources = [('retail',build),('dev8',build/'dev8'),('menu',build/'menu'),
                ('marcus',build/'marcus'),('lancer',build/'lancer'),('preview',build/'preview'),
-               ('walk',build/'walk'),('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
+               ('walk',build/'walk'),('walk',build/'room'),('walk',build/'dom'),
+               ('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
                ('cuts',build/'comparador/media')]
     entries = {}
     for path in sorted(root.glob('*/*')):

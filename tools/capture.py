@@ -12,6 +12,8 @@ aim="--aim" in sys.argv
 play="--play" in sys.argv
 match_inputs="--match" in sys.argv
 obs="--obs" in sys.argv
+room="--room" in sys.argv
+dom="--dom" in sys.argv
 cpu100="--cpu100" in sys.argv
 if cpu100 and not (obs and marcus and walk and dev8):
     raise RuntimeError('CPU comparison requires the OBS scene')
@@ -148,8 +150,8 @@ def snap(name):
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
-    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs)+1)
-    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs))
+    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs or room)+1)
+    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs or room))
     proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
@@ -199,6 +201,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             raise RuntimeError('Missing analog reference. Rebuild with -Walk.')
         if obs and 'ENG_OBS ready=1' not in log_text:
             raise RuntimeError('Rebuild with -Obs')
+        if room and 'ENG_ROOM source=' not in log_text:
+            raise RuntimeError('Rebuild the S01 room with -Obs')
         if marcus and not walk:
             snap('model')
         if '--video' in sys.argv:
@@ -211,6 +215,18 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 if play:
                     from walk_window import show
                     show(window,key,proc)
+                elif room:
+                    begins=[]
+                    start=time.monotonic()
+                    time.sleep(.7)
+                    for i,buttons in enumerate(('t','zt')):
+                        begins.append(time.monotonic()-start)
+                        hold(buttons,.18)
+                        while Path('emulator.log').read_text(errors='replace').count('ENG_TOUR end ')<=i:
+                            if proc.poll() is not None or time.monotonic()-start-begins[-1]>26:
+                                raise RuntimeError('Incomplete S01 tour')
+                            time.sleep(.15)
+                        time.sleep(.7)
                 elif obs:
                     time.sleep(.65)
                     for index,name in enumerate(obs_names):
@@ -430,7 +446,19 @@ if marcus:
     shots=[]
     if play:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+    elif room:
+        results=re.findall(r'ENG_TOUR end hud=(\d) peak=(\d+) dropped=(\d+)',runtime)
+        print('S01 tour',results)
+        if [v[0] for v in results]!=['1','0'] or any(v[2]!='0' for v in results):
+            raise RuntimeError('Incomplete S01 tour or dropped geometry')
+        if dom and 'ENG_DOM tick=' not in runtime:
+            raise RuntimeError('Dom did not render in the doorway')
+        names=('dom','dom-clean') if dom else ('prison','prison-clean')
+        for name,start in zip(names,begins):
+            extract(name,start,20.05)
     elif obs:
+        if 'ENG_DOM tick=' not in runtime:
+            raise RuntimeError('No visible Dom animation in S01')
         h=2166136261
         for byte in layers[-OBS_BYTES:][:OBS_TICKS*8]:
             h=((h^byte)*16777619)&0xffffffff

@@ -28,6 +28,8 @@ WALK_CLIPS = (CLIPS[0], CLIPS[1], ('BACK', 357806, 40),
               ('AIM BACK', 1191830, 40), ('AIM LEFT', 1603782, 40), ('AIM RIGHT', 1049690, 40))
 FACES = 768
 BONES = 108
+HAND_ATTACHMENT = 52
+PROP_BASIS = np.array([[0,-1,0],[1,0,0],[0,0,1]])
 PAGES = 4
 PAGE_BYTES = 256*256*2
 
@@ -210,18 +212,32 @@ def atlas(data, scene, faces, uv, points, tri, prop=None):
     """
     tex = decode_texture(data,24389387,2048,2048,True,'Marcus diffuse')
     pixels = np.asarray(tex)[:,:,:3]
+    return bake_islands(pixels,scene,faces,uv,points,tri,prop)
+
+
+def bake_islands(pixels,scene,faces,uv,points,tri,prop,small=False):
     surface = points[tri]
     areas = np.linalg.norm(np.cross(surface[:,1]-surface[:,0],surface[:,2]-surface[:,0]),axis=1)
     priority = areas*np.where(surface.mean(axis=1)[:,2]>138,2.6,1.)
+    if small:
+        centers = surface.mean(axis=1)
+        priority += 1e5*((centers[:,2]>141)&(centers[:,1]>4))
     # Eighty 32-pixel tiles occupy the first 320 cells, all others are 16x16.
     order = np.argsort(-priority)
     slots = np.zeros((len(tri),7),dtype='B')
     pages = np.zeros((PAGES,256,256),dtype='<u2')
-    for indexes,side,base in ((order[:80],32,0),(order[80:],16,320)):
+    groups = ((order[:80],32,0),(order[80:],16,320))
+    if small:
+        # Two 4-bit pages share the remaining 128 words above the room.
+        # Put 24 large islands in the top 40 scanlines of the first page.
+        pages = np.zeros((2,120,256,3),dtype='B')
+        groups = ((order[:24],20,0),(order[24:],10,100))
+    for indexes,side,base in groups:
         cells = np.arange(len(indexes))+base
-        page = cells//((256//side)**2)
+        rows = (120 if small else 256)//side
+        page = cells//((256//side)*rows)
         x = cells%(256//side)*side
-        y = cells//(256//side)%(256//side)*side
+        y = cells//(256//side)%rows*side
         slots[indexes] = np.column_stack((x+1,y+1,x+side-2,y+1,x+1,y+side-2,page))
         dy,dx = np.indices((side,side))
         out = np.zeros((len(indexes),side,side,3))
@@ -241,11 +257,14 @@ def atlas(data, scene, faces, uv, points, tri, prop=None):
                 texcoord = np.einsum('ik,ikj->ij',weights,coords[orig])
                 px,py = ((texcoord%1)*image.shape[0]).astype(int).T
                 out[mask] += image[py,px].reshape(-1,side,side,3)
+        if small:
+            pages[page[:,None,None],y[:,None,None]+dy,x[:,None,None]+dx] = np.rint(255*np.power(out/(4*255),.82))
+            continue
         # Lift shadow detail in the unlit diffuse before quantizing to PS1 BGR555.
         rgb = np.rint(31*np.power(out/(4*255),0.87)).astype('<u2')
         packed = rgb[:,:,:,0] | rgb[:,:,:,1]<<5 | rgb[:,:,:,2]<<10
         pages[page[:,None,None],y[:,None,None]+dy,x[:,None,None]+dx] = np.where(packed,packed,0x8000)
-    return pages.tobytes(), slots
+    return (pages if small else pages.tobytes()), slots
 
 
 def quantize(values,scale):
@@ -255,23 +274,20 @@ def quantize(values,scale):
     return q.astype('<i2')
 
 
-def viewer_data(lancer=False, walk=False):
-    data = package()
-    pos,faces,uv,bones,weights = mesh(data)
-    rig = skeleton(data)
-    points,tri = simplify(pos,faces,624 if lancer else FACES)
+def bind_character(body,rig,points,tri,accessory_budget):
+    pos,faces,uv,bones,weights = body
     scene = surface_scene(pos,faces)
     ids,w = influences(points,scene,faces,bones,weights)
     prop = None
     body_count = len(points)
-    if lancer:
+    if accessory_budget:
         src,original,texcoords,image = prop_mesh()
-        extra,polys = simplify(src,original,FACES-len(tri))
+        extra,polys = simplify(src,original,accessory_budget)
         prop = (len(tri),surface_scene(src,original),original,texcoords,image)
         print(f'Body {len(tri)}, Lancer {len(polys)} triangles')
         tri = np.vstack((tri,polys+body_count))
         points = np.vstack((points,extra))
-        ids = np.vstack((ids,np.full((len(extra),2),52)))
+        ids = np.vstack((ids,np.full((len(extra),2),HAND_ATTACHMENT)))
         w = np.concatenate((w,np.zeros(len(extra),dtype='B')))
     palette, mapping = np.unique(ids,return_inverse=True)
     mapping = mapping.reshape(ids.shape)
@@ -285,13 +301,23 @@ def viewer_data(lancer=False, walk=False):
         np.add.at(normals,tri[:,k],cross)
     normals /= np.maximum(1.e-8,np.linalg.norm(normals,axis=1,keepdims=True))
     normals[:body_count] = np.einsum('iba,ib->ia',br[0,ids[:body_count,0]],normals[:body_count])
-    if lancer:
+    if accessory_budget:
         # UE3 mesh RotOrigin, -90 degrees around local Z. No gameplay behavior.
-        basis = np.array([[0,-1,0],[1,0,0],[0,0,1]])
-        local[body_count:] = (extra@basis)[:,None,:]
-        normals[body_count:] = normals[body_count:]@basis
+        local[body_count:] = (extra@PROP_BASIS)[:,None,:]
+        normals[body_count:] = normals[body_count:]@PROP_BASIS
     vert = b''.join(struct.pack('<6h3B3b2x',*xyz.flatten(),*indices,weight,*normal)
                     for xyz,indices,weight,normal in zip(quantize(local,64),mapping,w,quantize(normals,126)))
+    return points,tri,palette,vert,scene,prop
+
+
+def viewer_data(lancer=False, walk=False):
+    data = package()
+    body = mesh(data)
+    pos,faces,uv,_,_ = body
+    rig = skeleton(data)
+    points,tri = simplify(pos,faces,624 if lancer else FACES)
+    points,tri,palette,vert,scene,prop = bind_character(
+        body,rig,points,tri,FACES-len(tri) if lancer else 0)
     pages,slots = atlas(data,scene,faces,uv,points,tri,prop)
     polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
     motion = bytearray()

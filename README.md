@@ -48,6 +48,39 @@ Use `.\capture.ps1 -Match` para gravar a passarela e o portão com e sem painel.
 
 Use `.\capture.ps1 -Run` para gravar a [demonstração dos três ritmos](http://192.168.15.12:8794/#footage/walk/20261216-030633Z-walk-gaits-164f7aecd5c7.mp4) com e sem painel. No [primeiro avanço da gravação de PC](http://192.168.15.12:8794/#features@4572), W sozinho aciona a corrida normal. O replay converte Espaço em cruz e Shift em L1.
 
+### Sala inicial da prisão
+
+Veja a sala sem personagem em [percurso com painel](http://192.168.15.12:8794/#footage/walk/20261216-125219Z-walk-prison-38935283f82c.mp4) ou [percurso limpo](http://192.168.15.12:8794/#footage/walk/20261216-125221Z-walk-prison-clean-15ee4365b674.mp4). A câmera percorre a cela central, entra no salão e gira em direção à saída, às portas e às três janelas. A geometria é estática.
+
+1. Compile com `.\ps1.ps1 -Obs`. O mesmo executável atende aos quatro modos e fica bloqueado sem o lançador.
+2. Use `.\capture.ps1 -Room` para gravar o percurso de 20 segundos no Linux com e sem painel.
+3. Use `.\capture.ps1 -Dom` para gravar a espera na porta [com painel](http://192.168.15.12:8794/#footage/walk/20261216-131724Z-walk-dom-46ab2ffc14bb.mp4) ou [sem painel](http://192.168.15.12:8794/#footage/walk/20261216-131726Z-walk-dom-clean-281feef13d86.mp4).
+4. Para controlar o Marcus na sala, use `.\capture.ps1 -Room -Play`. O Dom já espera na porta e se vira para o Marcus. Para comparar com a gravação de PC, use os comandos de replay abaixo.
+
+O leitor em `native/prison_ue3.py` recupera o modelo BSP, as malhas estáticas, os materiais e as transformações do mapa `SP_Prison_S01.war`. A soleira se estende até o ponto de espera e termina antes do próximo setor. A iluminação, a extensão da soleira, o fundo além da porta e as marcas no piso são aproximações. A colisão cobre a cela central, a passagem e os limites do salão. Os objetos menores não têm colisão individual.
+
+No nível mais econômico, `native/prison_room.py` projeta os detalhes das superfícies nas texturas. O conjunto de peças usado para as projeções soma 80.579 triângulos antes da redução, contando cada instância completa uma vez e as faces BSP selecionadas. A malha exibe 920 triângulos em 33 grades antes do recorte de câmera. O número efetivamente enviado à GPU varia com a vista.
+
+O adaptador `native/prison.py` empacota o modelo para a GPU do PS1 somente durante o lançamento. A sala usa 144 KiB para as texturas em 4 bits e 1 KiB para paletas. As texturas ocupam a área livre da VRAM abaixo da interface. A engine recebe uma lista de desenho separada para o cenário, preservando o espaço do personagem.
+
+### LODs e animação na Helengine
+
+O projeto monta os assets HELE v26 em memória após conferir a instalação do Gears. Cada nível tem um identificador próprio. A coordenada vertical é Y e a origem fica no piso do salão. Uma unidade de distância corresponde a uma unidade UE3.
+
+| Nível | Sala | Corpo do Dom | Lancer | Textura do corpo |
+|---|---:|---:|---:|---:|
+| LOD0 | 84.743 triângulos | 12.244 | 1.530 | 2.048 × 2.048 |
+| LOD1 | 46.239 triângulos | 1.536 | 384 | 1.024 × 1.024 |
+| LOD2 | 920 triângulos | 384 | 96 | 256 × 256 |
+
+Em `native/prison_lods.py`, `room_lod(LODS[i])` monta uma variante da sala. Os dois primeiros níveis preservam malhas individuais. O terceiro usa a projeção das superfícies visíveis, com uma seleção própria de peças. Em `native/dom_lods.py`, `dom_lods(details=(detail_for_distance(distancia),))` escolhe uma variante do Dom. Os limites iniciais são 400 e 800 unidades. O jogo de PS1 usa sempre o LOD2, com texturas adaptadas à VRAM.
+
+Cada variante expõe `.assets()` com pares de identificador e bytes. O corpo e o acessório têm modelos, materiais e texturas separados. O clipe `.hanimclip` contém 108 trilhas. Os pesos, as matrizes de bind inversas e o vínculo do acessório com a mão ficam em um `TextAsset` HELE lido pelo projeto. A deformação por CPU tem uma implementação de referência em `posed_positions`. O `ModelAsset` sozinho não aplica os pesos.
+
+Em `SP_Prison_S01_Scripting.war`, a sequência `time2Go` aponta para o nó 62 e mantém o foco no Marcus. A demo começa com o Dom já no destino. O script não fixa um clipe nessa ação. Usamos o ciclo original `AR_Idle_Ready` do conjunto compartilhado dos soldados com a pose de referência do Dom. O PS1 interpola dez amostras do ciclo de 50 quadros, a 30 Hz. O personagem permanece na porta durante toda a sessão.
+
+Execute `.\verify.ps1 -Room` com a instalação do PC, o SDK da Helengine e as dependências Python. Os testes conferem o piso sob o marcador nos três níveis, os leitores de assets do editor e do runtime, os 50 quadros da espera, a mão e os limites do pacote para PS1. As demais plataformas ainda precisam de integração e execução próprias.
+
 ### Gravar os comandos no Gears para PC
 
 1. Abra `.\record.ps1` no Windows e inicie o vídeo pelo OBS. O gravador abre em espera.
@@ -58,11 +91,11 @@ O arquivo registra milissegundos desde o início, direção de WASD (direita e f
 
 ### Repetir a sessão do OBS no PS1
 
-Em [Features](http://192.168.15.12:8794/#features), o vídeo inteiro do PC fica à esquerda. As outras duas colunas mostram o PS1 a 400% e 100% de CPU no DuckStation. As duas usam 8 MiB de RAM e desenham o personagem na sala de teste durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
+Em [Features](http://192.168.15.12:8794/#features), o vídeo inteiro do PC fica à esquerda. As outras duas colunas mostram o PS1 a 400% e 100% de CPU no DuckStation. As duas usam 8 MiB de RAM e desenham o personagem na sala inicial da prisão durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
 
 Compile uma vez com `.\ps1.ps1 -Obs`. Execute `.\capture.ps1 -Obs` para gravar a 400% e `.\capture.ps1 -Cpu100` para gravar a 100% com o mesmo executável. Cada comando gera uma passagem com painel e outra sem painel. Acrescente `-CleanOnly` para repetir apenas a segunda. Este perfil requer o Gears e o CSV local desta tomada em `footage/inputs`. O lançador confere a assinatura do CSV e anexa 28.816 bytes de comandos aos recursos do personagem. O vídeo do OBS fica exclusivamente no comparador e no arquivo de gravações. O PS1 calcula o hash das 3.602 amostras recebidas e informa os descartes de geometria no fim de cada passagem.
 
-O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito do mouse aciona [Mira L2](http://192.168.15.12:8794/#features@6096) e o esquerdo aciona [Disparo R2](http://192.168.15.12:8794/#features@6412). O ganho do mouse e o enquadramento são aproximações. As colisões são as da sala de teste.
+O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito do mouse aciona [Mira L2](http://192.168.15.12:8794/#features@6096) e o esquerdo aciona [Disparo R2](http://192.168.15.12:8794/#features@6412). O ganho do mouse e o enquadramento são aproximações. A colisão usa os limites simplificados da sala.
 
 ### Painel de desempenho
 

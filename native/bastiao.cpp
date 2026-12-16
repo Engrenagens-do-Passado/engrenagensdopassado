@@ -698,7 +698,13 @@ class Level final: public psyqo::Scene {
         const auto updateEnd=metrics::now();
         ctx=&buffers[gpu().getParity()&1];
         check(ctx->Begin(++seq,Ps1FrameContext::TriangleCapacity,&packetBudget));
+#if defined(ENG_OBS)
+        marcus::yard::room::begin(gpu());
+#endif
         draw();
+#if defined(ENG_OBS)
+        marcus::yard::room::submit(gpu());
+#endif
         if((unsigned)used>maxPackets)maxPackets=used;
         if(ctx->HighWaterBytes()>peak) peak=ctx->HighWaterBytes();
 #if defined(ENG_DEMO_PANEL)

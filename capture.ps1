@@ -1,5 +1,28 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom)
 $ErrorActionPreference='Stop'
+function Invoke-EngrenagensFootageSync {
+    # Profiles can record concurrently. Only one copy process should inspect
+    # the archive and create missing PC/Drive files at a time.
+    $mutex=[System.Threading.Mutex]::new($false,'Local\EngrenagensFootageSync')
+    $owned=$false
+    try {
+        try { $owned=$mutex.WaitOne() }
+        catch [System.Threading.AbandonedMutexException] { $owned=$true }
+        python -B "$PSScriptRoot/tools/footage.py"
+        if($LASTEXITCODE){throw 'Arquivo incompleto. Verifique o Drive e o servidor e repita tools/footage.py.'}
+    } finally {
+        if($owned){$mutex.ReleaseMutex()}
+        $mutex.Dispose()
+    }
+}
+if($Dom){
+    if($Play -or $Room){throw 'Use -Dom sozinho ou -Room -Play para jogar.'}
+    $Room=$true
+}
+if($Room){
+    if($Run -or $Aim -or $Match -or $Obs -or $Cpu100 -or $CleanOnly){throw 'Use -Room ou -Room -Play.'}
+    $Walk=$true
+}
 if($Cpu100){$Obs=$true}
 if($Aim -and ($Run -or $Play -or $Obs -or $Match)){throw 'Use -Aim sozinho.'}
 if($Run -and ($Play -or $Obs -or $Match)){throw 'Use -Run sozinho.'}
@@ -23,6 +46,8 @@ $native="$b\native"
 if(!$Retail){
     $profileName=if($Menu){'menu'}elseif($Walk){'walk'}elseif($Lancer){'lancer'}elseif($Marcus){'marcus'}elseif($Preview){'preview'}else{'dev8'}
     if($Obs){$profileName='obs'}
+    if($Room){$profileName='room'}
+    if($Dom){$profileName='dom'}
     if($Cpu100){$profileName='obs1x'}
     $remote+="/$profileName"
     $b+="\$profileName"
@@ -32,14 +57,13 @@ if(!$Retail){
         New-Item -ItemType Directory -Force -Path $b | Out-Null
     }
     $game='dev8'
-    if($Cpu100){
+    if($Cpu100 -or $Room){
         $native=Join-Path (Split-Path -Parent $b) 'obs'
         New-Item -ItemType Directory -Force -Path $b | Out-Null
     }
 }
 if($Preview -and ($Video -or $Retail)){throw 'Use -Preview sozinho para conferir a imagem e a entrada no jogo.'}
-python -B "$PSScriptRoot/tools/footage.py"
-if($LASTEXITCODE){throw 'Arquivo anterior incompleto. Verifique o Drive e o servidor antes de regravar.'}
+Invoke-EngrenagensFootageSync
 ssh -o BatchMode=yes $server "mkdir -p $remote"
 if($LASTEXITCODE){throw 'SSH'}
 scp -q "$native\out\helengine_ps1.ps-exe" "${server}:$remote/$game.exe"
@@ -64,6 +88,8 @@ if(!$Retail){
     if($Walk){
         $flag+=' --walk'
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
+        if($Room){$flag+=' --room'; $files='prison.mp4','prison-clean.mp4'}
+        if($Dom){$flag+=' --dom'; $files='dom.mp4','dom-clean.mp4'}
         if($Play){$flag+=' --play'; $files='session.mp4'}
         if($Run){$flag+=' --run'; $files='gaits.mp4','gaits-clean.mp4'}
         if($Aim){$flag+=' --aim'; $files='aim.mp4','aim-clean.mp4'}
@@ -93,6 +119,11 @@ try {
     if($Marcus){$launchArgs+='--marcus'}
     if($Lancer){$launchArgs+='--lancer'}
     if($Walk){$launchArgs+='--walk'}
+    if($Room){
+        $launchArgs+='--room'
+        if($Dom){$launchArgs+='--dom'}
+        if($Play){$launchArgs+='--play'}
+    }
     if($Match){$launchArgs+='--match'}
     if($Obs){$launchArgs+='--obs'}
     if($Cpu100){$launchArgs+='--cpu100'}
@@ -103,8 +134,7 @@ try {
 $runCode=$LASTEXITCODE
 scp -q "${server}:$remote/emulator.log" "$b\emulator.log"
 $logCode=$LASTEXITCODE
-python -B "$PSScriptRoot/tools/footage.py"
-if($LASTEXITCODE){throw 'Sincronizacao incompleta. Confira os destinos e repita tools/footage.py.'}
+Invoke-EngrenagensFootageSync
 if($logCode -or $runCode){throw 'DuckStation'}
 if($Obs){
     $review='dev/helworks/builds/helengine-ps1/engrenagens/comparador/data'
@@ -134,6 +164,5 @@ if($Obs){
     }
 }
 if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
-    python -B "$PSScriptRoot/tools/footage.py"
-    if($LASTEXITCODE){throw 'Falha ao arquivar o recorte.'}
+    Invoke-EngrenagensFootageSync
 }

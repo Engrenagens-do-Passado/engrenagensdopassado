@@ -1,6 +1,10 @@
 // Shoulder camera. World and skinned coordinates use 1/64 mesh units.
 namespace yard {
+#if defined(ENG_OBS)
+constexpr int lens=206;
+#else
 constexpr int lens=252;
+#endif
 int focusX,focusZ;
 int centre, pivot, distance, shoulder, tiltCos, tiltSin, horizon, sideSin, sideCos;
 Point actor;
@@ -25,6 +29,20 @@ void setup(bool close){
     pivot=blend((close?124:90)*64-motion.RoadieWeight*8,141*64,a);
     distance=blend((close?200:304)*64,44*64,a);
     shoulder=blend((close?45:25)*64,41*64,a);
+#if defined(ENG_OBS)
+    // Keep the eye inside the room, including the trip through the doorway.
+    int eyeX=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
+    int eyeZ=focusZ-((motion.ViewSin*shoulder+motion.ViewCos*distance)>>10);
+    // The angled door reaches Z=-146. Push the eye forward as it leaves
+    // the open channel. Clamping only to the back wall puts the camera
+    // behind the door when facing the exit along the hall.
+    int through=clamp((motion.Z+180*64)/24,0,256);
+    int gate=clamp((ab(eyeX)-48*64)/16,0,256);
+    int eyeLimit=blend(-568*64,-105*64,through*gate>>8);
+    int edge=eyeZ<-130*64?blend(68*64,466*64,through):466*64;
+    focusZ+=clamp(eyeZ,eyeLimit,332*64)-eyeZ;
+    focusX+=clamp(eyeX,-edge,edge)-eyeX;
+#endif
     centre=blend(close?151:122,120,a);
     int pitch=blend(close?960:1780,0,a)-motion.Pitch;
     tiltSin=motion.Wave(pitch);
@@ -138,46 +156,12 @@ void parapet(){
     }
 }
 #if defined(ENG_OBS)
-// Enclosed movement test with barred clerestories and repeated masonry bays.
-void cell(){
-    panel({0,0},{320,0},{0,240},{320,240},0x171d1b,255);
-    for(int i=0;i<4;i++){
-        sideCos=(i==0)-(i==2);
-        sideSin=(i==1)-(i==3);
-        if(sideCos*motion.ViewCos+sideSin*motion.ViewSin<-690)continue;
-        for(int x=-864;x<864;x+=288){
-            auto p=facade(x+144,150,864);
-            if(p.z< -100*64 || ab(p.x)>p.z*2/3+260*64)continue;
-            wall(x,0,864,288,488,0x292e29,253);
-            wall(x,5,863,288,82,0x383c36,252);
-            wall(x,88,862,288,5,0x151b18,251);
-            wall(x,93,860,288,3,0x505247,250);
-            wall(x,0,842,32,460,0x171d1c,241);
-            wall(x,0,840,7,452,0x44473d,240);
-            wall(x-6,0,836,44,48,0x30312b,239);
-            wall(x-6,48,835,44,6,0x4a4c42,238);
-            wall(x+78,186,860,154,118,0x101414,248);
-            wall(x+88,197,858,134,98,0xbdbba0,247);
-            for(int j=0;j<5;j++)wall(x+96+27*j,197,857,6,98,0x303329,246);
-            wall(x+88,239,857,134,6,0x34342d,245);
-            wall(x+74,183,850,162,6,0x696752,244);
-            wall(x,344,846,288,32,0x111614,243);
-            wall(x,343,845,288,6,0x3e4238,242);
-        }
-    }
-    for(int j=-6;j<6;j++)for(int i=-6;i<6;i++){
-        int x=i*144,z=j*144;
-        auto p=world(x+72,0,z+72);
-        if(p.z< -64*64 || ab(p.x)>p.z*2/3+184*64)continue;
-        slab(x+1,z+1,142,142,0x32352d+((i*3+j*5)&3)*0x040403,235);
-        if(i==3 || i==-4)slab(x+8,z+10,128,84,0x585744,234);
-    }
-}
+#include "prison.inc"
 #endif
 void render(){
     triangles=0;
 #if defined(ENG_OBS)
-    cell();
+    room::render();
 #else
     sky();
     for(int i=0;i<4;i++){

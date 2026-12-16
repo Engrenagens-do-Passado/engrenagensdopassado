@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>CHECK_LODS</DefineConstants>
+    <EngineBin Condition="'$(EngineBin)' == ''">C:\dev\helworks\builds\helengine-ps1\engrenagens\sdk\bin\Author\debug</EngineBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="CheckLods.cs" />
+    <Reference Include="helengine.core" HintPath="$(EngineBin)\helengine.core.dll"/>
+    <Reference Include="helengine.files" HintPath="$(EngineBin)\helengine.files.dll"/>
+    <Reference Include="helengine.animation" HintPath="$(EngineBin)\helengine.animation.dll"/>
+    <Reference Include="helengine.animation.runtime" HintPath="$(EngineBin)\helengine.animation.runtime.dll"/>
+  </ItemGroup>
+</Project>

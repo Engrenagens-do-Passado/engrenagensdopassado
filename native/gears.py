@@ -10,6 +10,8 @@ SLOT = b'ENG:GEARS:V2'
 TILE_BYTES = 32*32*2
 MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
 MARCUS_BYTES = 1024*1024
+ROOM_BYTES = 160*1024
+DOM_BYTES = 64*1024
 OBS_TICKS = 3602
 OBS_BYTES = OBS_TICKS*8
 
@@ -90,7 +92,7 @@ def payload_size(menu, marcus=False, obs=False):
         raise ValueError('OBS requires the walk profile')
     if menu and marcus:
         raise ValueError('Choose one PS1 profile')
-    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (OBS_BYTES if obs else 0)
+    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (ROOM_BYTES+DOM_BYTES+OBS_BYTES if obs else 0)
 
 
 def blank_slot(menu, marcus=False, obs=False):
@@ -111,6 +113,10 @@ def session_image(template, layers, menu, marcus=False, obs=False):
         raise ValueError('Missing or incomplete Gears of War PC data')
     if marcus and layers[TILE_BYTES:TILE_BYTES+4] != b'MRC1':
         raise ValueError('Missing Marcus viewer data')
+    if obs and layers[TILE_BYTES+MARCUS_BYTES:TILE_BYTES+MARCUS_BYTES+4] != b'S01A':
+        raise ValueError('Missing S01 room')
+    if obs and layers[-OBS_BYTES-DOM_BYTES:][:4] != b'DOM1':
+        raise ValueError('Missing Dom data')
     if menu and not any(layers[TILE_BYTES:]):
         raise ValueError('Missing menu layers')
     header = struct.pack('<4sI8x', b'GOW2', len(layers))

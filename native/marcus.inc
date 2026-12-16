@@ -34,6 +34,10 @@ int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
 void effectsTick();
 #if defined(ENG_OBS)
 #include "obs.inc"
+int component(const int16_t* axis,Vec v,int base);
+Vec pose(const Pose& m,Vec v);
+void mixPose(Pose& out,const Pose& a,const Pose& b,int w);
+#include "dom.inc"
 #endif
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
@@ -70,7 +74,14 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
         motion.Begin();
         angle=512;
 #if defined(ENG_OBS)
-        obs::load(block.Data+offset+1024*1024,block.Length-offset-1024*1024);
+        constexpr unsigned roomOffset=1024*1024;
+        constexpr unsigned domOffset=roomOffset+yard::room::bytes;
+        constexpr unsigned trackOffset=domOffset+dom::bytes;
+        check(block.Length>=offset+trackOffset);
+        yard::room::load(gpu,block.Data+offset+roomOffset);
+        dom::load(gpu,block.Data+offset+domOffset);
+        obs::load(block.Data+offset+trackOffset,block.Length-offset-trackOffset);
+        motion.Z=motion.CameraZ=-352*64;
 #else
         const uint8_t* tail=block.Data+block.Length-4-2*duration*sizeof(Axes);
         if(tail[0]=='P' && tail[1]=='A' && tail[2]=='D' && tail[3]=='1'){
@@ -104,8 +115,16 @@ void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
 #if defined(ENG_OBS)
-    obs::tick(edge);
-    return;
+    if(yard::room::mode==1 || yard::room::mode==3){
+        using namespace yard::room;
+        if(edge&Siege::Square)info=!info;
+        if(edge&Siege::Triangle)tour=0;
+        if(tour>=0 && tour<600 && ++tour==600)
+            ramsyscall_printf("ENG_TOUR end hud=%d peak=%u dropped=%u\n",int(info),yard::peak,dropped);
+        return;
+    }
+    if(!yard::room::mode){obs::tick(edge);return;}
+    if(edge&Siege::L3){motion.Begin();motion.Z=motion.CameraZ=-352*64;dom::clock=0;}
 #endif
     if(header->walking()){
         if(replay){
@@ -133,10 +152,16 @@ void tick(int buttons,const Sample& s){
         }
         if(edge&Siege::Start)paused=!paused;
         if(edge&Siege::Square)info=!info;
+#if !defined(ENG_OBS)
         if(edge&Siege::L3)motion.Begin();
+#endif
         if(!paused){
             motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0,
                         (buttons&Siege::L1)!=0,(buttons&Siege::L2)!=0,(buttons&Siege::R2)!=0);
+#if defined(ENG_OBS)
+            obs::bounds();
+            dom::clock=(dom::clock+1)%50;
+#endif
             effectsTick();
         }
         return;
@@ -304,7 +329,7 @@ void effectsTick(){
     sound(3);
 #if defined(ENG_OBS)
     yard::setup(true);
-    const int wall=837*64;
+    const int wall=470*64;
 #else
     yard::setup(false);
     const int wall=954*64;
@@ -354,6 +379,15 @@ void renderEffects(const Pose* joints,int c,int s){
     }
 }
 void render(){
+#if defined(ENG_OBS)
+    if(yard::room::mode==1 || yard::room::mode==3){
+        yard::triangles=0;
+        yard::room::camera();
+        yard::room::render();
+        if(yard::room::mode==3)dom::draw(yard::room::tour);
+        return;
+    }
+#endif
     int frame=step;
     for(int n=0;n<clip;++n)frame+=header->lengths[n];
     const bool walking=header->walking();
@@ -422,6 +456,9 @@ void render(){
     if(walking){
         used=drawn;
         yard::render();
+#if defined(ENG_OBS)
+        dom::draw(yard::room::mode==2?dom::clock:obs::frame);
+#endif
         if(analog && !paused && !pulse){
             renderEffects(joints,c,s);
             aimHud();

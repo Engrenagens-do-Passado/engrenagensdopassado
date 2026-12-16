@@ -51,7 +51,8 @@ class SessionTest(unittest.TestCase):
             sample(0,dx=20),sample(72047,-1,1,11,-3,right_mouse=1),
             sample(72051,-1,1,12,-4),sample(72120),sample(115299)])
         self.assertEqual(len(data),3602*8)
-        self.assertEqual(gears.payload_size(False,True,True)-gears.payload_size(False,True),len(data))
+        self.assertEqual(gears.payload_size(False,True,True)-gears.payload_size(False,True),
+                         gears.ROOM_BYTES+gears.DOM_BYTES+len(data))
         self.assertEqual(data[:2235*8],bytes(2235*8))
         tick=(72047+obs.OFFSET_MS)*30//1000
         # The two mouse reports straddle the start of a new simulation tick.
@@ -97,6 +98,24 @@ class SessionTest(unittest.TestCase):
             gears.check_template(blank, False)
         with self.assertRaises(ValueError):
             gears.payload_size(True, True)
+
+    def test_room_slot_is_empty_on_disk_and_precedes_inputs(self):
+        blank=gears.blank_slot(False,True,True)
+        self.assertNotIn(b'S01A',blank)
+        self.assertEqual(blank[16:],bytes(len(blank)-16))
+        actor=b'X'*gears.TILE_BYTES+b'MRC1'+bytes(gears.MARCUS_BYTES-4)
+        replay=b'P'*gears.OBS_BYTES
+        with self.assertRaisesRegex(ValueError,'Missing S01'):
+            gears.session_image(blank,actor+bytes(gears.ROOM_BYTES+gears.DOM_BYTES)+replay,False,True,True)
+        room=b'S01A'+bytes(gears.ROOM_BYTES-4)
+        with self.assertRaisesRegex(ValueError,'Missing Dom'):
+            gears.session_image(blank,actor+room+bytes(gears.DOM_BYTES)+replay,False,True,True)
+        dom=b'DOM1'+bytes(gears.DOM_BYTES-4)
+        image=gears.session_image(blank,actor+room+dom+replay,False,True,True)
+        self.assertEqual(image[-gears.OBS_BYTES:],replay)
+        self.assertEqual(len(blank),len(image))
+        with self.assertRaises(ValueError):
+            gears.check_template(image,False,True,True)
 
     def test_blank_template_and_single_session(self):
         for menu in (False, True):
