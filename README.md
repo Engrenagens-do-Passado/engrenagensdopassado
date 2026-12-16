@@ -150,14 +150,22 @@ Cada take inicia uma sessão isolada no DuckStation do Linux com CPU a 400% e 8 
 
 O perfil independente roda 1.724 passos a 30 Hz. O R3000A interpola as poses de 15 Hz, deforma as malhas e projeta a cena em tempo real. A câmera segue a trilha Camera03. A posição do segundo Wretch, a entrada do Marcus de armadura e o enquadramento final receberam ajustes para a geometria reduzida. A iluminação e os efeitos são aproximações. A cena ainda é silenciosa e termina em preto, sem transição para a fase jogável.
 
+[Veja Jack na porta](http://192.168.15.12:8794/#intro@2355). O drone usa a matriz de repouso da raiz e quatro lentes reconstruídas com o mapa emissivo do jogo. Ajustei o tamanho e o percurso de recuo para manter a silhueta visível no corredor reduzido. A dissolução começa no evento `Jack_FadeOUT` e dura um segundo.
+
+### Legendas
+
+A abertura usa os tempos de FaceFX e das trilhas de som de Matinee. O lançador consulta `SP_Prison_Cine_Start_LOC_int.war` para obter o texto e a duração das 11 falas. Se existir `references/entrada/intro.pt-BR.json`, usa a tradução local. Esse arquivo UTF-8 associa cada nome de fala a uma frase e fica fora do Git. Sem ele, o idioma é inglês.
+
+O lançamento precisa de Arial Bold, Liberation Sans Bold ou DejaVu Sans para montar os caracteres. O PS1 usa a faixa preta inferior para desenhar até duas linhas. As legendas continuam visíveis com `-CleanOnly`, que oculta o painel de desempenho. Os 32 KiB usados para enviar os caracteres à VRAM voltam a ficar disponíveis depois da transferência.
+
 ### Memória da cena
 
-O pacote CIN1 ordena os blocos pela última utilização. A área de trabalho de 15 KiB fica no topo da pilha. Quando um personagem sai, o jogo retira essa área, devolve o bloco do personagem e recria a área de trabalho no espaço liberado. Os pacotes de desenho guardam cópias dos vértices transformados. O painel desconta a memória reutilizável da cena da ocupação de RAM. A reserva continua separada do heap geral.
+O pacote CIN2 ordena os blocos pela última utilização. A área de trabalho de 15 KiB fica no topo da pilha. Quando um personagem sai, o jogo retira essa área, devolve o bloco do personagem e recria a área de trabalho no espaço liberado. Os pacotes de desenho guardam cópias dos vértices transformados. O painel desconta a memória reutilizável da cena da ocupação de RAM. A reserva continua separada do heap geral.
 
 | Instante | Evento | RAM devolvida à pilha |
 | --- | --- | ---: |
 | 14,90 s | Saem os dois Wretches | 633.064 bytes |
-| 26,63 s | Jack sai | 73.024 bytes |
+| 27,63 s | Jack sai | 78.772 bytes |
 | 35,87 s | Sai Marcus_NoArmor | 369.696 bytes |
 | 38,60 s | Marcus de armadura reutiliza a página de textura e a paleta | 0 bytes |
 | 57,47 s | A cena termina | Toda a reserva de 3 MiB fica livre |

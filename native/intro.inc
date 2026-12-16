@@ -1,4 +1,4 @@
-// CIN1 lives directly in the launch slot in PS1 RAM. The GPU receives copies
+// CIN2 lives directly in the launch slot in PS1 RAM. The GPU receives copies
 // of transformed vertices, never pointers into an actor or its animation.
 namespace marcus {
 struct Vec {int16_t x,y,z;};
@@ -11,6 +11,12 @@ struct Actor {
     uint8_t page,kind,image,step;
 };
 struct Header {uint32_t magic,size; uint16_t ticks,count;};
+struct Glyph {uint16_t x; uint8_t y,cell;};
+struct Caption {uint16_t first,end; Glyph text[64];};
+static_assert(sizeof(Caption)==260);
+constexpr unsigned captionCount=11,fontBytes=128*128*2;
+const Caption* captions;
+unsigned seenCaptions=0;
 static_assert(sizeof(Actor)==20 && sizeof(Skin)==20 && sizeof(Face)==12 && sizeof(Pose)==24);
 constexpr unsigned textureBytes=512+256*240;
 constexpr int16_t pageX[]={320,448,768,896,320,448,576,704,832};
@@ -57,10 +63,18 @@ void upload(const Actor& a){
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     device=&gpu;
     metadata=*reinterpret_cast<const Header*>(block.Data+offset);
-    check(header->magic==0x314e4943 && header->count==11 && header->ticks==1724);
+    check(header->magic==0x324e4943 && header->count==11 && header->ticks==1724);
     cameras=reinterpret_cast<const Pose*>(block.Data+offset+sizeof(Header));
     pool={const_cast<uint8_t*>(block.Data+offset),unsigned(sizeof(Header)+header->ticks*sizeof(Pose)),block.Length-offset};
-    check(pool.used<header->size && header->size<=pool.capacity);
+    check(pool.used+captionCount*sizeof(Caption)<header->size && header->size+fontBytes<=pool.capacity);
+    captions=static_cast<const Caption*>(pool.take(captionCount*sizeof(Caption)));
+    for(unsigned i=0;i<captionCount;++i){
+        const auto& c=captions[i];
+        check(c.first<c.end && c.end<=header->ticks && (!i || c.first>=captions[i-1].end));
+    }
+    // This region sits immediately below the title atlas in the same page.
+    gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(pool.base+pool.capacity-fontBytes),
+                     psyqo::Rect{640,128,128,128});
     unsigned end=header->ticks;
     for(unsigned i=0;i<header->count;++i){
         check(sizeof(Actor)<=header->size-pool.used);
@@ -127,9 +141,11 @@ void tick(int buttons,const Sample&){
             actors[count]=nullptr;
         }
         cameras=nullptr;
+        pool.pop(captions,captionCount*sizeof(Caption));
+        captions=nullptr;
         pool.pop(pool.base,sizeof(Header)+header->ticks*sizeof(Pose));
         metrics::reusableBytes=pool.capacity;
-        ramsyscall_printf("ENG_INTRO closed available=%u\n",metrics::reusableBytes);
+        ramsyscall_printf("ENG_INTRO closed available=%u captions=%u\n",metrics::reusableBytes,seenCaptions);
     }
     if(cursor==header->ticks+8){
         pulse=false;
@@ -210,7 +226,10 @@ void transform(const Actor& a,const Skin* vertices,const Pose* frames){
         int light=clamp(139+((nz*3-ny*2-nx)>>2),78,244);
         if(a.kind==2)light=light*(65+clamp(cursor-1505,0,97)*2)>>8;
         if(a.kind==4)light=clamp(21+((nz+ny)>>2),12,61);
-        if(a.kind==5)light=light*clamp(a.end-cursor,0,18)/18;
+        if(a.kind==5){
+            if(v.pad[0])light=228;
+            else if(a.end-cursor<30)light=clamp(light+60,0,255);
+        }
         scratch->view[i]=view(p,light);
     }
 }
@@ -265,6 +284,9 @@ void drawActor(const Actor& a){
     transform(a,v,reinterpret_cast<const Pose*>(f+a.faces));
     auto* points=scratch->view;
     for(int j=0;j<a.faces;++j,++f){
+        // The Kismet event starts a one-second phase-out. Stable thresholds
+        // keep the missing facets from flickering back as Jack disappears.
+        if(a.kind==5 && (j*17)%30>=a.end-cursor)continue;
         const Point& x=points[f->a];const Point& y=points[f->b];const Point& z=points[f->c];
         if(x.z<nearZ && y.z<nearZ && z.z<nearZ)continue;
         Corner src[]={{x,f->u,f->v},{y,f->s,f->t},{z,f->h,f->k}};
@@ -277,6 +299,20 @@ void drawActor(const Actor& a){
         }
         emit(a,dst[0],dst[1],dst[2]);
         if(n==4)emit(a,dst[0],dst[2],dst[3]);
+    }
+}
+void subtitles(){
+    for(unsigned i=0;i<captionCount;++i){
+        const Caption& c=captions[i];
+        if(cursor<c.first)return;
+        if(cursor>=c.end)continue;
+        if(c.text[0].y<210)rect(0,200,320,10,0,2);
+        for(const Glyph& g:c.text){
+            if(!g.x)break;
+            rect(g.x,g.y,12,14,0x808080,1,(g.cell%10)*12,128+(g.cell/10)*14,12,14);
+        }
+        seenCaptions|=1u<<i;
+        return;
     }
 }
 void render(){
@@ -303,6 +339,7 @@ void render(){
             }
         }
         rect(0,0,320,30,0,2);rect(0,210,320,30,0,2);
+        subtitles();
         if(cursor>69 && cursor<192){
             rect(75,153,170,1,0x524f4a,2);
             center(145,"A S H E S",0xddd7cd);

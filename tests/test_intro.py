@@ -10,6 +10,7 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'native'))
 import gears
 import intro
+import intro_captions as captions
 import intro_ps1 as ps1
 
 
@@ -19,6 +20,9 @@ class OpeningTest(unittest.TestCase):
         cls.data = ps1.packet()
         _,cls.end,ticks,count = struct.unpack_from('<4sIHH',cls.data)
         offset = 12+ticks*24
+        cls.captions = [captions.CAPTION.unpack_from(cls.data,offset+i*captions.CAPTION.size)
+                        for i in range(captions.COUNT)]
+        offset += captions.COUNT*captions.CAPTION.size
         cls.blocks = []
         for _ in range(count):
             fields = ps1.HEADER.unpack_from(cls.data,offset)
@@ -36,7 +40,7 @@ class OpeningTest(unittest.TestCase):
         tile = b'\x01'*gears.TILE_BYTES
         image = gears.session_image(slot,tile+self.data,False,True,intro=True)
         self.assertEqual(image[:4],b'GOW2')
-        self.assertEqual(image[16+len(tile):][:4],b'CIN1')
+        self.assertEqual(image[16+len(tile):][:4],b'CIN2')
         with self.assertRaises(ValueError):
             gears.session_image(slot,tile+bytes(gears.INTRO_BYTES),False,True,intro=True)
         with self.assertRaises(ValueError):
@@ -67,13 +71,46 @@ class OpeningTest(unittest.TestCase):
             self.assertLess(uv.max(),240)
             self.assertEqual(offset+m*12+joints*frames*24,start+size)
 
+    def test_captions(self):
+        self.assertEqual([c[0] for c in self.captions],
+                         [563,827,870,1100,1206,1302,1333,1430,1520,1561,1620])
+        end = 0
+        for start,stop,*text in self.captions:
+            self.assertTrue(end<=start<stop<=intro.FRAMES)
+            self.assertTrue(text[0])
+            for glyph in filter(None,text):
+                self.assertTrue(0<(glyph&65535)<=308)
+                self.assertTrue(200<=((glyph>>16)&255)<=232-14)
+                self.assertLess(glyph>>24,90)
+            end = stop
+        self.assertTrue(any(self.data[-captions.FONT_BYTES:]))
+        scene = intro.Level(package=intro.wretch.SCENE,checksum=intro.wretch.SCENE_HASH)
+        en,font = captions.typeset(captions.dialogue(scene),intro.FPS,translation=None)
+        self.assertEqual(len(en),captions.CAPTION.size*11)
+        self.assertEqual(len(font),captions.FONT_BYTES)
+
+    def test_jack_faces_the_camera_and_clears_the_pillar(self):
+        start,fields = next((p,a) for p,a in self.blocks if a[8]==5)
+        _,first,end,n,m,joints,frames,page,kind,image,step = fields
+        offset = start+ps1.HEADER.size+ps1.TEXTURE
+        skin = np.ndarray((n,3),'<i2',self.data,offset,(20,2))/64
+        lamps = skin[-16:].reshape(4,4,3).mean(axis=1)
+        offset += n*20+m*12
+        pose = np.frombuffer(self.data,'<i2',frames*12,offset).reshape(-1,12)
+        for tick in (753,769,789):
+            row = pose[(tick-first)//step]
+            xyz = lamps @ row[:9].reshape(3,3).T/4096+row[9:]/16
+            self.assertTrue(np.all((xyz[:,1]>768)&(xyz[:,1]<895)))
+            self.assertGreater(xyz[1,2]-xyz[0,2],5)
+            self.assertGreater(abs(xyz[0,0]-xyz[2,0]),12)
+
     def test_retire_without_moving_live_actors(self):
         self.assertEqual(len(self.data),gears.INTRO_BYTES)
-        self.assertFalse(any(self.data[self.end:]))
+        self.assertFalse(any(self.data[self.end:-captions.FONT_BYTES]))
         top = self.end
         self.assertGreaterEqual(len(self.data)-top,15360)
         blocks = self.blocks.copy()
-        for tick,kind in [(447,7),(447,6),(799,5),(1076,4)]:
+        for tick,kind in [(447,7),(447,6),(829,5),(1076,4)]:
             pos,fields = blocks.pop()
             self.assertEqual((fields[2],fields[8]),(tick,kind))
             self.assertEqual(pos+fields[0],top)

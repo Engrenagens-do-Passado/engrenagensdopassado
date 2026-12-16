@@ -7,6 +7,7 @@ from PIL import Image
 import dom
 import gears
 import intro
+import intro_captions as captions
 import marcus
 import wretch
 from dom_lods import _atlas, simplify_body
@@ -84,6 +85,41 @@ def material(p,f,s,body,pixels,prop):
     return image,uv.reshape(-1,6)
 
 
+def jack_motion(scene,rig,times):
+    xyz,rotation = intro.transform(scene,2667,1683,times)
+    # Keep the retreating drone in front of the simplified hall pillar.
+    # The weld is behind the closed door. After it, Jack rises past Dom.
+    u = np.clip((times-23.35)/1.1,0,1)
+    u = (u*u*(3-2*u))[:,None]
+    xyz += u*np.column_stack((-23+3*(times-25),-124-21*(times-25),15+3*(times-25)))
+    # Skin positions are in the root's local coordinates. Include the rest
+    # matrix even for a rigid body, or Jack tips onto his back.
+    placement = xyz,rotation*.71
+    bind = marcus.compose(rig[0],rig[2][None].copy(),rig[3][None].copy())
+    return intro.world(placement,bind)
+
+
+def jack_lights(scene,rig,vertices,faces,atlas):
+    # Each pair of lenses uses the same island in COG_BOT_CP_Emissive.
+    # The coarse LOD loses the lens faces. Restore them in mesh space so
+    # the depth table still occludes them behind the door and the actors.
+    source = scene.texture(3254)[206:222,70:86,2].astype(float)
+    glow = np.clip((source-12)/max(1.,source.max()-12),0,1)
+    colors = np.array([10,25,110])+glow[:,:,None]*[159,172,145]
+    atlas = np.pad(atlas,((0,0),(0,16),(0,0)))
+    atlas[:,240:] = np.tile(colors.astype('B'),(15,1,1))
+    for x in (-11,11):
+        for y,z in ((20,4),(21,14)):
+            base = len(vertices)//20
+            points = np.array([[x+dx,y,z+dz] for dz in (4,-4) for dx in (-4,4)])
+            local = (points-rig[2][0]) @ rig[3][0]
+            for p in marcus.quantize(local,64):
+                vertices += struct.pack('<3h12xBx',*p,1)
+            faces += FACE.pack(base,base+1,base+2,241,1,254,1,241,14)
+            faces += FACE.pack(base+2,base+1,base+3,241,14,254,1,254,14)
+    return vertices,faces,atlas
+
+
 def cast(scene):
     cue = {k:int(np.ceil(t*intro.FPS)) for k,t in intro.events(scene).items()}
     parts = []
@@ -92,6 +128,8 @@ def cast(scene):
         p,f,pal,v,s,prop = marcus.bind_character(body,rig,p,f,100 if kind in (1,2) else 0)
         atlas,uv = material(p,f,s,body,pixels,prop)
         faces = b''.join(FACE.pack(*a,*b) for a,b in zip(f,uv,strict=True))
+        if kind==5:
+            v,faces,atlas = jack_lights(scene,rig,v,faces,atlas)
         ticks = np.arange(first,last,2)
         t,r = motion(ticks/intro.FPS)
         if kind==2:
@@ -126,10 +164,10 @@ def cast(scene):
     body,rig,pixels = intro.cinematic_mesh(scene,2659)
     actor(4,1,390,cue['TurnoffShadowMarcus'],body,rig,pixels,512,motion(rig,2665,1687,23,1657))
     body,rig,pixels = intro.cinematic_mesh(scene,2658)
-    def jack(times):
-        translation,rotation = intro.transform(scene,2667,1683,times)
-        return translation[:,None],(rotation @ intro.axes(0,0,-90))[:,None]
-    actor(5,2,465,cue['Jack_FadeOUT'],body,rig,pixels,282,jack)
+    # Jack_FadeOUT begins a delay before the hide/destroy action.
+    delay = scene.properties(2606)[0]['FloatValue']
+    actor(5,2,465,cue['Jack_FadeOUT']+round(delay*intro.FPS),body,rig,pixels,490,
+          lambda t:jack_motion(scene,rig,t))
     body,rig,pixels,clips,keys,_ = wretch.source()
     for kind,group,key in ((6,(2664,1686),'Wretch02'),(7,(2668,1684),'Wretch04')):
         actor(kind,3,30,cue['TurnOffWretches'],body,rig,pixels,448,
@@ -148,6 +186,10 @@ def scenery(scene):
         for i,key in enumerate(names):
             x,y = (i%2)*128,(i//2)*120
             image = Image.fromarray(room.tiles[key][:,:,:3])
+            if key=='pillar':
+                # Preserve the opaque width. The rectangular bake also
+                # contains empty margins which otherwise become black bars.
+                image = image.crop((10,0,38,128))
             atlas[y:y+120,x:x+128] = np.asarray(image.resize((128,120)))
         def grid(key,origin,across,down,cols,rows,shade,uv=(0,0,1,1),bone=0):
             pos = len(v)//20
@@ -179,7 +221,7 @@ def scenery(scene):
             grid('windows',(-352,1408,640),(992,0,0),(0,0,-512),9,4,189)
             grid('roof',(-352,768,628),(992,0,0),(0,640,0),8,4,144)
             for x in (-256,0,256,512):
-                grid('pillar',(x-48,895,528),(96,0,0),(0,0,-400),2,4,128)
+                grid('pillar',(x-28,895,528),(56,0,0),(0,0,-400),2,4,128)
         if page==7:
             for x,w,z,h in ((0,36,400,288),(216,40,400,288),(36,180,400,80)):
                 grid('arch',(x,764,z),(w,0,0),(0,0,-h),max(1,w//34),max(1,h//36),166,
@@ -223,9 +265,10 @@ def packet():
     if [HEADER.unpack_from(p)[2] for p in parts]!=sorted(
             (HEADER.unpack_from(p)[2] for p in parts),reverse=True):
         raise ValueError('Scene blocks must be stacked in lifetime order')
-    data = camera+b''.join(parts)
-    raw = struct.pack('<4sIHH',b'CIN1',12+len(data),END,len(parts))+data
+    lines,font = captions.typeset(captions.dialogue(scene),intro.FPS)
+    data = camera+lines+b''.join(parts)
+    raw = struct.pack('<4sIHH',b'CIN2',12+len(data),END,len(parts))+data
     print('Opening data:',len(raw))
-    if len(raw)+32768>gears.INTRO_BYTES:
+    if len(raw)+captions.FONT_BYTES>gears.INTRO_BYTES:
         raise ValueError('Not enough space for the scene and its scratch buffer')
-    return raw.ljust(gears.INTRO_BYTES,b'\0')
+    return raw.ljust(gears.INTRO_BYTES-captions.FONT_BYTES,b'\0')+font

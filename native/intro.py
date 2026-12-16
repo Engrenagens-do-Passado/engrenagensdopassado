@@ -5,6 +5,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
 import gears
+import intro_captions
 import dom
 import marcus
 import wretch
@@ -25,6 +26,7 @@ def verify():
         marcus.package(name,digest)
     marcus.package()
     marcus.package(marcus.PROP_PACKAGE,marcus.PROP_HASH)
+    marcus.package(intro_captions.LOCALIZED,intro_captions.CHECKSUM)
 
 
 def axes(roll,pitch,yaw):

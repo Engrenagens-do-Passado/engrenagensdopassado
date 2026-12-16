@@ -116,7 +116,7 @@ def session_image(template, layers, menu, marcus=False, obs=False, intro=False):
     blank = check_template(template, menu, marcus, obs, intro)
     if len(layers) != payload_size(menu,marcus,obs,intro) or layers[:2] == b'\0\0':
         raise ValueError('Missing or incomplete Gears of War PC data')
-    if marcus and layers[TILE_BYTES:TILE_BYTES+4] != (b'CIN1' if intro else b'MRC1'):
+    if marcus and layers[TILE_BYTES:TILE_BYTES+4] != (b'CIN2' if intro else b'MRC1'):
         raise ValueError('Missing Marcus viewer data')
     if obs and layers[TILE_BYTES+MARCUS_BYTES:TILE_BYTES+MARCUS_BYTES+4] != b'S01A':
         raise ValueError('Missing S01 room')

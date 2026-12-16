@@ -532,7 +532,8 @@ if marcus:
                 int(records[0][2])<100 or records[0][3]!='0' or
                 'ENG_RELEASE model=Marcus_NoArmor tick=1076 ' not in runtime or
                 'ENG_REUSE page=1 model=Marcus ' not in runtime or
-                'ENG_INTRO closed available=3145728' not in runtime):
+                'ENG_RELEASE model=Jack tick=829 ' not in runtime or
+                'ENG_INTRO closed available=3145728 captions=2047' not in runtime):
             raise RuntimeError('Incomplete opening, memory handoff or dropped geometry')
         names=('opening-clean' if clean else 'opening',)
         target_frames=3448
