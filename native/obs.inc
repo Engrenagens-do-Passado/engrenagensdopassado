@@ -1,18 +1,20 @@
 // Replay the calibrated 30 Hz track only. No video or host-rendered frames.
 namespace obs {
-constexpr int ticks=3602, first=2235, last=3504;
+constexpr int capacity=3602, first=2235, last=3504;
+int ticks=capacity;
 struct Input { Axes sticks; uint8_t keys, spare[3]; };
 static_assert(sizeof(Input)==8);
 const Input* track;
 int frame=-1;
 void load(const uint8_t* data,unsigned bytes){
-    check(bytes==ticks*sizeof(Input));
+    check(bytes==capacity*sizeof(Input));
+    ticks=yard::room::mode==6?900:capacity;
     track=reinterpret_cast<const Input*>(data);
     ramsyscall_printf("ENG_OBS ready=1 inputs=%d\n",ticks);
 }
 void bounds(){
     // Collision envelope for the centre cell, its door and the main hall.
-    motion.X=clamp(motion.X,-402*64,405*64);
+    motion.X=clamp(motion.X,-402*64,(motion.Passage?844:405)*64);
     motion.Z=clamp(motion.Z,-539*64,318*64);
     // Keep the actor in front of the four columns and the bent door.
     // Leave a channel through the gate in the centre of the row.
@@ -28,6 +30,7 @@ void tick(int edge){
         frame=-8;
         padHash=2166136261u;
         motion.Begin();
+        motion.Passage=motion.RecordedPassage=yard::room::mode==6;
         motion.Z=motion.CameraZ=-352*64;
         pulse=true;
     }
@@ -45,12 +48,12 @@ void tick(int edge){
     const auto* raw=reinterpret_cast<const uint8_t*>(&input);
     for(unsigned i=0;i<sizeof(Input);++i)padHash=(padHash^raw[i])*16777619u;
     const auto a=input.sticks;
-    const bool active=frame>=first && frame<last;
+    const bool active=motion.RecordedPassage || (frame>=first && frame<last);
     motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8),
                 active && (input.keys&32),active && (input.keys&16));
     bounds();
     effectsTick();
-    if(frame%300==0 || frame==first || frame==last)
+    if(frame%300==0 || frame==first || frame==last || (motion.RecordedPassage && frame%30==0))
         ramsyscall_printf("ENG_OBS tick=%d yaw=%d pitch=%d x=%d z=%d\n",frame,motion.Yaw,motion.Pitch,motion.X,motion.Z);
     ++frame;
 }

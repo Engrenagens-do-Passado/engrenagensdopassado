@@ -52,26 +52,44 @@ Use `.\capture.ps1 -Run` para gravar a [demonstração dos três ritmos](http://
 
 Veja a sala sem personagem em [percurso com painel](http://192.168.15.12:8794/#footage/walk/20261216-125219Z-walk-prison-38935283f82c.mp4) ou [percurso limpo](http://192.168.15.12:8794/#footage/walk/20261216-125221Z-walk-prison-clean-15ee4365b674.mp4). A câmera percorre a cela central, entra no salão e gira em direção à saída, às portas e às três janelas. A geometria é estática.
 
-1. Compile com `.\ps1.ps1 -Obs`. O mesmo executável atende aos quatro modos e fica bloqueado sem o lançador.
+1. Compile com `.\ps1.ps1 -Obs`. O mesmo executável atende aos perfis das duas salas e fica bloqueado sem o lançador.
 2. Use `.\capture.ps1 -Room` para gravar o percurso de 20 segundos no Linux com e sem painel.
 3. Use `.\capture.ps1 -Dom` para gravar a espera na porta [com painel](http://192.168.15.12:8794/#footage/walk/20261216-131724Z-walk-dom-46ab2ffc14bb.mp4) ou [sem painel](http://192.168.15.12:8794/#footage/walk/20261216-131726Z-walk-dom-clean-281feef13d86.mp4).
 4. Para controlar o Marcus na sala, use `.\capture.ps1 -Room -Play`. O Dom já espera na porta e se vira para o Marcus. Para comparar com a gravação de PC, use os comandos de replay abaixo.
 
-O leitor em `native/prison_ue3.py` recupera o modelo BSP, as malhas estáticas, os materiais e as transformações do mapa `SP_Prison_S01.war`. A soleira se estende até o ponto de espera e termina antes do próximo setor. A iluminação, a extensão da soleira, o fundo além da porta e as marcas no piso são aproximações. A colisão cobre a cela central, a passagem e os limites do salão. Os objetos menores não têm colisão individual.
+O leitor em `native/prison_ue3.py` recupera o modelo BSP, as malhas estáticas, os materiais e as transformações do mapa `SP_Prison_S01.war`. No percurso isolado da primeira sala, a soleira se estende até o ponto de espera e termina antes do próximo setor. A iluminação, a extensão da soleira, o fundo além da porta e as marcas no piso são aproximações. A colisão cobre a cela central, a passagem e os limites do salão. Os objetos menores não têm colisão individual.
 
 No nível mais econômico, `native/prison_room.py` projeta os detalhes das superfícies nas texturas. O conjunto de peças usado para as projeções soma 80.579 triângulos antes da redução, contando cada instância completa uma vez e as faces BSP selecionadas. A malha exibe 920 triângulos em 33 grades antes do recorte de câmera. O número efetivamente enviado à GPU varia com a vista.
 
 O adaptador `native/prison.py` empacota o modelo para a GPU do PS1 somente durante o lançamento. A sala usa 144 KiB para as texturas em 4 bits e 1 KiB para paletas. As texturas ocupam a área livre da VRAM abaixo da interface. A engine recebe uma lista de desenho separada para o cenário, preservando o espaço do personagem.
 
+### Segunda sala da prisão
+
+Abra [a travessia com Marcus](http://192.168.15.12:8794/#features/passage@6360) ou veja o percurso sem personagem [com painel](http://192.168.15.12:8794/#footage/walk/20261216-134436Z-walk-passage-90082d9cc1f1.mp4) ou [sem painel](http://192.168.15.12:8794/#footage/walk/20261216-134438Z-walk-passage-clean-7c9095af0f98.mp4). A segunda sala é o corredor fechado entre o salão e o pátio. Dá para atravessar a porta nos dois sentidos. O pátio visto através da saída ainda é um fundo estático.
+
+Depois de compilar com `.\ps1.ps1 -Obs`, use o lançador com o Gears instalado.
+
+| Comando | Resultado |
+|---|---|
+| `.\capture.ps1 -Room -Play` | Jogue a partir da primeira sala. |
+| `.\capture.ps1 -S02 -Play` | Comece na segunda sala. |
+| `.\capture.ps1 -S02` | Grave o percurso de 20 segundos com e sem painel. |
+| `.\capture.ps1 -S02 -Obs` | Grave a travessia a 400% de CPU com 8 MiB. |
+| `.\capture.ps1 -S02 -Cpu100` | Repita a mesma sequência a 100% de CPU com 8 MiB. |
+
+Os dois replays usam o CSV local da [nova gravação de PC](http://192.168.15.12:8794/#footage/obs/20261216-132557Z-obs-pc-d9f4c21852ab.mp4). O relógio do gravador começa 17,795 s após o início do vídeo. O trecho de 1:38 a 2:08 corresponde a 900 passos de simulação a 30 Hz. O PS1 mantém a cena enquanto o jogador escolhe a rota no PC. Nesse intervalo, os movimentos e cliques do mouse sobre o menu não alteram a câmera nem acionam comandos no jogo. O enquadramento e a iluminação são aproximados.
+
+`passage_lods()` em `native/prison_s02.py` lê `SP_Prison_S02.war` e `SP_Prison_S02_Meshes.war`. As duas salas compartilham coordenadas. Na versão conectada, a primeira sala usa 912 triângulos e texturas com metade da largura e da altura. Com os 608 triângulos da segunda, o pacote das duas salas ocupa 150.052 bytes dos 160 KiB reservados. O PS1 descarta o outro setor quando a abertura entre eles fica fora do campo de visão.
+
 ### LODs e animação na Helengine
 
 O projeto monta os assets HELE v26 em memória após conferir a instalação do Gears. Cada nível tem um identificador próprio. A coordenada vertical é Y e a origem fica no piso do salão. Uma unidade de distância corresponde a uma unidade UE3.
 
-| Nível | Sala | Corpo do Dom | Lancer | Textura do corpo |
-|---|---:|---:|---:|---:|
-| LOD0 | 84.743 triângulos | 12.244 | 1.530 | 2.048 × 2.048 |
-| LOD1 | 46.239 triângulos | 1.536 | 384 | 1.024 × 1.024 |
-| LOD2 | 920 triângulos | 384 | 96 | 256 × 256 |
+| Nível | Sala inicial isolada | Segunda sala | Corpo do Dom | Lancer | Textura do corpo |
+|---|---:|---:|---:|---:|---:|
+| LOD0 | 84.743 triângulos | 29.934 | 12.244 | 1.530 | 2.048 × 2.048 |
+| LOD1 | 46.239 triângulos | 12.443 | 1.536 | 384 | 1.024 × 1.024 |
+| LOD2 | 920 triângulos | 608 | 384 | 96 | 256 × 256 |
 
 Em `native/prison_lods.py`, `room_lod(LODS[i])` monta uma variante da sala. Os dois primeiros níveis preservam malhas individuais. O terceiro usa a projeção das superfícies visíveis, com uma seleção própria de peças. Em `native/dom_lods.py`, `dom_lods(details=(detail_for_distance(distancia),))` escolhe uma variante do Dom. Os limites iniciais são 400 e 800 unidades. O jogo de PS1 usa sempre o LOD2, com texturas adaptadas à VRAM.
 

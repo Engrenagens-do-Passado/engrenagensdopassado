@@ -7,6 +7,7 @@ namespace Engrenagens {
     public sealed class Walk {
         public const int LimitX=480*64, LimitZ=560*64, Stride=192, Fade=6;
         public int X, Z, CameraX, CameraZ, Phase, Idle, Speed, Weight;
+        public bool Passage, RecordedPassage;
         public int Forward, Back, Left, Right, Index, SumX, SumZ, Moving;
         public int JogWeight, RoadieTicks, RoadieWeight, AimTicks, AimWeight, HudTicks;
         public int Rounds, Gauge, Refill, FireDelay, Flash, RaiseWeight, ActionTicks;
@@ -39,6 +40,7 @@ namespace Engrenagens {
             return x<0?-angle:angle;
         }
         public void Begin() {
+            Passage=RecordedPassage=false;
             Yaw=Pitch=Facing=ViewSin=0;
             ViewCos=1024;
             X=CameraX=0;
@@ -85,7 +87,8 @@ namespace Engrenagens {
             Index=(Index+1)%Fade;
             int x=SumX/Fade, z=SumZ/Fade;
             int wx=x*ViewCos+z*ViewSin, wz=z*ViewCos-x*ViewSin;
-            bool wallX=(X>=LimitX && wx>0)||(X<=-LimitX && wx<0);
+            int right=Passage?844*64:LimitX;
+            bool wallX=(X>=right && wx>0)||(X<=-LimitX && wx<0);
             bool wallZ=(Z>=LimitZ && wz>0)||(Z<=-LimitZ && wz<0);
             if(wallX)wx=0;
             if(wallZ)wz=0;
@@ -103,8 +106,22 @@ namespace Engrenagens {
             RoadieTicks=Speed==0?0:Clamp(RoadieTicks+((cross && !raised && radius>18)?1:-1),0,Fade);
             RoadieWeight=RoadieTicks*256/Fade;
             int stride=Stride*(256+JogWeight+((512-JogWeight)*RoadieWeight>>8))>>8;
-            X=Clamp(X+wx*stride/(127*1024),-LimitX,LimitX);
-            Z=Clamp(Z+wz*stride/(127*1024),-LimitZ,LimitZ);
+            int before=X;
+            // The second recording traverses the cell along Z and the hall
+            // along X. Calibrate travel per axis only for that recorded take.
+            int stepX=wx*stride/(127*1024), stepZ=wz*stride/(127*1024);
+            X=Clamp(X+(RecordedPassage?stepX*165/100:stepX),-LimitX,right);
+            Z=Clamp(Z+(RecordedPassage?stepZ*139/100:stepZ),-LimitZ,LimitZ);
+            if(Passage) {
+                // The jambs run between X=480 and 512 in the shared frame.
+                // Stop on the side we came from when approaching the solid wall.
+                if(X>428*64 && X<562*64 && (Z<58*64 || Z>166*64)) {
+                    if(before<=428*64) X=428*64;
+                    else if(before>=562*64) X=562*64;
+                    else Z=Clamp(Z,58*64,166*64);
+                }
+                if(X>=562*64) Z=Clamp(Z,36*64,188*64);
+            }
             // Walk and upright run can strafe. Roadie turns into the movement.
             if(Speed>0 || raised){
                 int target=Yaw+(!raised && RoadieWeight>=128?Bearing(x,z):0);

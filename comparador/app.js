@@ -250,7 +250,7 @@ function sync(force=false) {
 }
 function display(t) {
   if(row.feature)displayPads(t-row.start)
-  if(row.feature==='obs')displayMetrics(t-row.start)
+  if(row.recorded)displayMetrics(t-row.start)
   const current=Math.floor(t/frame)
   // Show the frame timestamp while parked at a checkpoint.
   const shown=Math.abs(t-frameTime(current))<.00001 ? current*frame : t
@@ -549,7 +549,7 @@ function displayPads(elapsed){
   lastAxes=axes
   lastGameplay=active
   for(const draw of controllers)draw(axes)
-  if(row.feature==='obs'){
+  if(row.recorded){
     const [,x,y,,,buttons,dx,dy]=axes
     const held=[y>0,x<0,y<0,x>0,buttons&16,buttons&32]
     pcSwitches.forEach((button,i)=>button.classList.toggle('down',!!held[i]))
@@ -618,15 +618,16 @@ function stockView(fast,normal){
     host.hidden=!host.track?.length
     host.sample=null
   })
-  if(fast)displayMetrics(ref.currentTime)
+  if(fast)displayMetrics(ref.currentTime-row.start)
 }
 function featureTake(){
   // The library is newest first. Skip raw, diagnostic and free-play takes.
   const options=$('takeChoice')
   const matches=[...options.options].map(option=>{
     const suffix=option.value==='walk-clean'?'-clean':''
-    const obs=row.feature==='obs'
-    const name=obs?(suffix?'obs-clean':'obs-replay'):'walk-'+row.feature+suffix
+    const obs=row.recorded
+    const name=row.feature==='passage'?'obs-passage400'+suffix:
+      obs?(suffix?'obs-clean':'obs-replay'):'walk-'+row.feature+suffix
     const test=new RegExp('Z-'+name+'-[a-f0-9]{12}\\.mp4$')
     const hit=takes.find(t=>!t.diagnostic && t.key.startsWith(obs?'obs/':'walk/') && test.test(t.key))
     option.disabled=!hit
@@ -642,8 +643,9 @@ function featureTake(){
   $('openTake').hidden=!item
   $('dualPad').hidden=!item
   if(item)$('openTake').href='#footage/'+item.key
-  const stockPattern=options.value==='walk-clean'?/Z-obs-cpu100-clean-[a-f0-9]{12}\.mp4$/:/Z-obs-cpu100-[a-f0-9]{12}\.mp4$/
-  if(row.feature==='obs' && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') && stockPattern.test(t.key)))
+  const stockName=row.feature==='passage'?'passage100':'cpu100'
+  const stockPattern=new RegExp('Z-obs-'+stockName+(options.value==='walk-clean'?'-clean':'')+'-[a-f0-9]{12}\\.mp4$')
+  if(row.recorded && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') && stockPattern.test(t.key)))
   else stockView(null,null)
 }
 function featureLayout(on){
@@ -664,6 +666,8 @@ async function openFeature(){
       excerpts=await response.json()
       if(excerpts.obs && !$('referenceChoice').querySelector('[value="obs"]'))
         $('referenceChoice').prepend(new Option('OBS · 2:00,05','obs'))
+      if(excerpts.passage && !$('referenceChoice').querySelector('[value="passage"]'))
+        $('referenceChoice').prepend(new Option('OBS · Segunda sala','passage'))
     }catch{
       notice('Falha ao carregar os comandos. Recarregue a página.')
       return
@@ -679,21 +683,23 @@ async function openFeature(){
     featureLayout(true)
   }
   const [id,num]=location.hash.slice(1).split('@')
-  const choice=id==='features/portao'?'portao':id==='features/passarela'||!excerpts.obs?'passarela':'obs'
+  const choice=id==='features/passage' && excerpts.passage?'passage':
+    id==='features/portao'?'portao':id==='features/passarela'||!excerpts.obs?'passarela':'obs'
   const {start,video,duration}=excerpts[choice]
-  const obs=choice==='obs'
-  if(row?.feature && (row.feature==='obs')!==obs)featureAt=0
+  const obs=!!video
+  if(row?.feature && row.feature!==choice)featureAt=0
   frame=obs?1/60:longplayFrame
-  row={feature:choice,id:obs?'features':'features/'+choice,start,offset:0}
+  row={feature:choice,id:choice==='obs'?'features':'features/'+choice,start,offset:0,recorded:obs}
   end=start+(duration??20.7)
   $('sourceName').textContent=obs?'Gears · PC':'Longplay'
   $('referenceChoice').setAttribute('aria-label','Gravação de referência')
-  $('featureHint').textContent=obs?
+  $('featureHint').textContent=choice==='passage'?
+    'Trecho de 1:38 a 2:08 do OBS. O PS1 mantém a sala durante a escolha da rota. O vídeo completo está em Footage.':obs?
     'Use Mira L2 ou Disparo R2 para ir direto à ação. Update e Draw mostram o tempo médio de CPU por quadro em cada trecho de meio segundo.':
     'O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.'
   controllerMode(obs)
   $('referenceChoice').value=choice
-  $('title').textContent='Marcus · Movimentação e Câmera'
+  $('title').textContent=choice==='passage'?'Prisão · Segunda sala':'Marcus · Movimentação e Câmera'
   bar.min=start
   bar.max=end
   $('start').textContent=stamp(0)
@@ -750,6 +756,10 @@ function takeName(item) {
   const name=file.slice(17,-17)
   if(group==='obs')return ({
     'obs-pc':'Gears para PC · Gravação do OBS',
+    'obs-passage400':'Segunda sala · PS1 · 400%',
+    'obs-passage400-clean':'Segunda sala · PS1 · 400% · Sem painel',
+    'obs-passage100':'Segunda sala · PS1 · 100%',
+    'obs-passage100-clean':'Segunda sala · PS1 · 100% · Sem painel',
     'obs-hvid-preview':'PS1 · Prévia HVID · 74 s',
     'obs-replay':'PS1 · Replay de teclado e mouse',
     'obs-clean':'PS1 · Replay sem painel',
@@ -760,6 +770,8 @@ function takeName(item) {
   })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    if(name==='walk-passage'||name==='walk-passage-clean')
+      return 'Prisão · Segunda sala'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-dom'||name==='walk-dom-clean')
       return 'Dom · Espera na porta'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-prison'||name==='walk-prison-clean')

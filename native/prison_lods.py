@@ -43,13 +43,13 @@ def _inside(xyz):
                for lo, hi in VOLUMES)
 
 
-def _room_surfaces(level):
+def _room_surfaces(level, connected=False):
     for node, material, points, uv in level.bsp():
         if _inside(points):
             # S01's BSP ends at the stream seam. Carry just the four reveal
             # planes past the wait marker, with the original texel density.
             # Use the same end plane as the projected LOD, without loading S02.
-            if node in (63, 64, 65, 66):
+            if not connected and node in (63, 64, 65, 66):
                 edge = points[:, 0] < -380
                 points, uv = points.copy(), uv.copy()
                 points[edge, 0] = -712
@@ -60,12 +60,19 @@ def _room_surfaces(level):
             normal = np.cross(points[1]-points[0], points[2]-points[0])
             yield material, points[None], uv[None], np.broadcast_to(normal, (1, 3, 3))
 
+    yield from _static_surfaces(level, MESH_DIFFUSE)
+
+
+def _static_surfaces(level, diffuse, selection=None):
     for actor, mesh, points, uv, materials in level.actors():
         # Ignore volumetric lighting and fog planes. These are shader effects.
         if mesh in (3016, 3017, 3018):
             continue
         centre = (points.min((0, 1)) + points.max((0, 1))) * .5
-        if not _inside(centre) and mesh not in (3021, 3022):
+        if selection is not None:
+            if actor not in selection:
+                continue
+        elif not _inside(centre) and mesh not in (3021, 3022):
             continue
         props, _ = level.properties(actor)
         scale = props.get('DrawScale', 1) * np.asarray(props.get('DrawScale3D', (1, 1, 1)))
@@ -80,7 +87,7 @@ def _room_surfaces(level):
         if np.prod(scale) > 0:
             points, uv, normals = points[:, ::-1], uv[:, ::-1], normals[:, ::-1]
         for material in np.unique(materials):
-            if material in MESH_DIFFUSE:
+            if material in diffuse:
                 mask = materials == material
                 yield int(material), points[mask], uv[mask], normals[mask]
 
@@ -121,10 +128,10 @@ def _cluster(points, size):
         reduced[restore] = vertices[restore]
 
 
-def _mesh_lod(level, detail):
+def _mesh_lod(level, detail, surfaces=None, diffuse=MESH_DIFFUSE, sector='s01'):
     by_material = {}
     source_count = 0
-    for material, points, uv, normals in _room_surfaces(level):
+    for material, points, uv, normals in (_room_surfaces(level) if surfaces is None else surfaces):
         source_count += len(points)
         if detail.cluster_size and len(points) > 32:
             points = _cluster(points, detail.cluster_size)
@@ -149,12 +156,12 @@ def _mesh_lod(level, detail):
         parts.append(Submesh(name, start, refs.size))
         first += len(unique)
         start += refs.size
-        rgba = level.texture(MESH_DIFFUSE[material])
+        rgba = level.texture(diffuse[material])
         properties, _ = level.properties(material)
         if properties.get('TwoSided'):
             two_sided.add(name)
         # The PC materials also store non-opacity data in the alpha channel.
-        if material == 900:
+        if sector=='s01' and material == 900:
             mask = Image.fromarray(level.texture(3406)[:, :, 0])
             rgba = rgba.copy()
             rgba[:, :, 3] = mask.resize(rgba.shape[1::-1], Image.Resampling.BILINEAR)
@@ -166,7 +173,7 @@ def _mesh_lod(level, detail):
     model = Model(data[:, :3], data[:, 3:6], data[:, 6:],
                   np.concatenate(indices).astype(np.uint16 if first <= 65536 else np.uint32),
                   tuple(parts))
-    return RoomLod(detail, model, textures, source_count, two_sided=frozenset(two_sided))
+    return RoomLod(detail, model, textures, source_count, two_sided=frozenset(two_sided), sector=sector)
 
 
 def _positions(xyz):
@@ -249,10 +256,11 @@ class RoomLod:
     source_count: int
     draw_settings: tuple = ()
     two_sided: frozenset[str] = frozenset()
+    sector: str = 's01'
 
     def assets(self):
         """Yield (canonical asset ID, HELE bytes) without creating asset files."""
-        prefix = 'rooms/sp_prison_s01/' + self.detail.name.lower()
+        prefix = 'rooms/sp_prison_' + self.sector + '/' + self.detail.name.lower()
         model_id = prefix + '.model'
         yield model_id, self.model.serialize(model_id)
         for slot, rgba in self.textures.items():
@@ -271,7 +279,7 @@ def _size_limit(rgba, limit):
     return np.asarray(image)
 
 
-def room_lods(root=None, details=LODS):
+def room_lods(root=None, details=LODS, connected=False):
     """Convert only the requested variants. Share the verified map for one call."""
     require_game()
     level = Level(root)
@@ -280,14 +288,16 @@ def room_lods(root=None, details=LODS):
             from prison_room import Room
             room = Room(level)
             room.bake()
-            room.model()
+            room.model(connected=connected)
+            if connected:
+                del room.tiles['outside']
             tiles = {k: _size_limit(v, detail.texture_limit) for k, v in room.tiles.items()}
             yield RoomLod(detail, projected_lod(room.patches), tiles,
                           sum(room.source.values()), tuple(room.draw_settings), frozenset(tiles))
         else:
-            yield _mesh_lod(level, detail)
+            yield _mesh_lod(level, detail, _room_surfaces(level, connected))
 
 
-def room_lod(detail, root=None):
+def room_lod(detail, root=None, connected=False):
     """Load one variant without constructing any more expensive levels."""
-    return next(room_lods(root, (detail,)))
+    return next(room_lods(root, (detail,), connected))

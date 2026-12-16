@@ -38,6 +38,19 @@ int component(const int16_t* axis,Vec v,int base);
 Vec pose(const Pose& m,Vec v);
 void mixPose(Pose& out,const Pose& a,const Pose& b,int w);
 #include "dom.inc"
+void prisonStart(){
+    motion.Begin();
+    motion.Passage=yard::room::seam!=0;
+    motion.Z=motion.CameraZ=-352*64;
+    if(yard::room::mode==5){
+        motion.X=motion.CameraX=576*64;
+        motion.Z=motion.CameraZ=112*64;
+        motion.Facing=motion.Yaw=16384;
+        motion.ViewSin=1024;
+        motion.ViewCos=0;
+    }
+    dom::clock=0;
+}
 #endif
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
@@ -81,7 +94,7 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
         yard::room::load(gpu,block.Data+offset+roomOffset);
         dom::load(gpu,block.Data+offset+domOffset);
         obs::load(block.Data+offset+trackOffset,block.Length-offset-trackOffset);
-        motion.Z=motion.CameraZ=-352*64;
+        prisonStart();
 #else
         const uint8_t* tail=block.Data+block.Length-4-2*duration*sizeof(Axes);
         if(tail[0]=='P' && tail[1]=='A' && tail[2]=='D' && tail[3]=='1'){
@@ -115,7 +128,7 @@ void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
 #if defined(ENG_OBS)
-    if(yard::room::mode==1 || yard::room::mode==3){
+    if(yard::room::touring()){
         using namespace yard::room;
         if(edge&Siege::Square)info=!info;
         if(edge&Siege::Triangle)tour=0;
@@ -123,8 +136,8 @@ void tick(int buttons,const Sample& s){
             ramsyscall_printf("ENG_TOUR end hud=%d peak=%u dropped=%u\n",int(info),yard::peak,dropped);
         return;
     }
-    if(!yard::room::mode){obs::tick(edge);return;}
-    if(edge&Siege::L3){motion.Begin();motion.Z=motion.CameraZ=-352*64;dom::clock=0;}
+    if(!yard::room::mode || yard::room::mode==6){obs::tick(edge);return;}
+    if(edge&Siege::L3)prisonStart();
 #endif
     if(header->walking()){
         if(replay){
@@ -380,7 +393,7 @@ void renderEffects(const Pose* joints,int c,int s){
 }
 void render(){
 #if defined(ENG_OBS)
-    if(yard::room::mode==1 || yard::room::mode==3){
+    if(yard::room::touring()){
         yard::triangles=0;
         yard::room::camera();
         yard::room::render();
@@ -457,7 +470,7 @@ void render(){
         used=drawn;
         yard::render();
 #if defined(ENG_OBS)
-        dom::draw(yard::room::mode==2?dom::clock:obs::frame);
+        dom::draw(!yard::room::mode || yard::room::mode==6?obs::frame:dom::clock);
 #endif
         if(analog && !paused && !pulse){
             renderEffects(joints,c,s);

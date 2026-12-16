@@ -178,6 +178,11 @@ class ReviewTest(TestCase):
         source.write_bytes(b'012345')
         self.addCleanup(source.unlink)
         self.assertEqual(json.loads(self.request('/api/motion'))['obs']['video'],key)
+        passage=server.ROOT/'data/passage.json'
+        passage.write_text(json.dumps(dict(video=key,start=98,duration=30)))
+        self.addCleanup(passage.unlink)
+        tracks=json.loads(self.request('/api/motion'))
+        self.assertEqual((tracks['obs']['duration'],tracks['passage']['start']),(120.05,98))
         self.assertEqual(self.request('/footage/'+key,Range='bytes=2-3',status=206),b'23')
         self.request('/footage/inputs/private.csv',status=404)
 

@@ -14,6 +14,11 @@ CSV = 'inputs/20261216-023342372Z-gears.csv'
 OFFSET_MS = 4150   # Median camera lag measured against the captured optical flow
 GAMEPLAY = (2235,3504)
 BUTTONS = ('space','e','r','shift','left_mouse','right_mouse')
+PASSAGE_VIDEO = 'obs/20261216-132557Z-obs-pc-d9f4c21852ab.mp4'
+PASSAGE_CSV = 'inputs/20261216-132615854Z-gears.csv'
+PASSAGE_START = 98
+PASSAGE_MS = 17795
+PASSAGE_TICKS = 900
 
 
 def sticks(dx,dy):
@@ -27,8 +32,10 @@ def sticks(dx,dy):
     return round(x*scale),round(y*scale)
 
 
-def timeline(rows):
-    values=[[0,0,0,0,0] for _ in range(OBS_TICKS)]
+def timeline(rows, passage=False):
+    count=PASSAGE_TICKS if passage else OBS_TICKS
+    offset=PASSAGE_MS-PASSAGE_START*1000 if passage else OFFSET_MS
+    values=[[0,0,0,0,0] for _ in range(count)]
     until=0
     lx=ly=buttons=0
     last=-1
@@ -37,8 +44,10 @@ def timeline(rows):
         if ms<last:
             raise ValueError('Non-monotonic recording')
         last=ms
-        tick=(ms+OFFSET_MS)*30//1000
-        if tick>=OBS_TICKS:
+        tick=(ms+offset)*30//1000
+        if tick<0:
+            continue
+        if tick>=count:
             break
         while until<tick:
             values[until][0:2]=lx,ly
@@ -49,14 +58,22 @@ def timeline(rows):
         values[tick][2]+=int(row['mouse_dx'])
         values[tick][3]+=int(row['mouse_dy'])
         values[tick][4]|=buttons
-    while until<OBS_TICKS:
+    while until<count:
         values[until][0:2]=lx,ly
         values[until][4]|=buttons
         until+=1
     samples=[]
     payload=bytearray()
     for i,(x,y,dx,dy,keys) in enumerate(values):
-        rx,ry=sticks(dx,dy) if GAMEPLAY[0]<=i<GAMEPLAY[1] else (0,0)
+        if passage:
+            # During the route choice the PC mouse controls the menu.
+            # Keep the original deltas for review, with no camera or action input.
+            if 355<=i<853:
+                rx=ry=keys=0
+            else:
+                rx,ry=sticks(dx*1.32,dy)
+        else:
+            rx,ry=sticks(dx,dy) if GAMEPLAY[0]<=i<GAMEPLAY[1] else (0,0)
         payload.extend(struct.pack('<4bB3x',x,y,rx,ry,keys))
         values_i=[x,y,rx,ry,keys,dx,dy]
         if not samples or samples[-1][1:]!=values_i:
@@ -64,7 +81,19 @@ def timeline(rows):
     return bytes(payload),samples
 
 
-def prepare(cpu100=False):
+def prepare(cpu100=False, passage=False):
+    if passage:
+        source = ROOT/'footage'/PASSAGE_CSV
+        if sha256(source.read_bytes()).hexdigest()!='5678049dd3a09ea007bd0f980974f096096b49c0f9629b22d99c2648b7e2f404':
+            raise ValueError('Unexpected S02 controls')
+        with source.open(encoding='utf-8-sig',newline='') as stream:
+            data,pad=timeline(csv.DictReader(stream),True)
+        profile=dict(start=PASSAGE_START,duration=PASSAGE_TICKS/30,video=PASSAGE_VIDEO,
+                     offsetMs=PASSAGE_MS,gameplay=(0,PASSAGE_TICKS),pad=pad,
+                     cues=[[0,'Cela'],[133,'Giro'],[177,'Mira'],[310,'Porta'],[355,'Segunda sala'],[853,'Saída']])
+        build=BUILD.with_name('cross1x' if cpu100 else 'cross')
+        (build/'passage.json').write_text(json.dumps(profile,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+        return data.ljust(OBS_TICKS*8,b'\0')
     if sha256((ROOT/'footage'/CSV).read_bytes()).hexdigest()!='f5be0d8e50a73dbf49249e250c3d2cb914abe12da5236b5c2e04c66e12a1c27f':
         raise ValueError('Unexpected input file')
     with (ROOT/'footage'/CSV).open(encoding='utf-8-sig',newline='') as stream:

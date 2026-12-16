@@ -14,6 +14,7 @@ match_inputs="--match" in sys.argv
 obs="--obs" in sys.argv
 room="--room" in sys.argv
 dom="--dom" in sys.argv
+s02="--s02" in sys.argv
 cpu100="--cpu100" in sys.argv
 if cpu100 and not (obs and marcus and walk and dev8):
     raise RuntimeError('CPU comparison requires the OBS scene')
@@ -203,6 +204,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             raise RuntimeError('Rebuild with -Obs')
         if room and 'ENG_ROOM source=' not in log_text:
             raise RuntimeError('Rebuild the S01 room with -Obs')
+        if s02 and 'ENG_S02 first=' not in log_text:
+            raise RuntimeError('Missing second prison room')
         if marcus and not walk:
             snap('model')
         if '--video' in sys.argv:
@@ -430,7 +433,7 @@ if marcus:
         sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
                 '-an','-vf','setsar=1','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                 '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
-    if aim or obs:
+    if aim or (obs and not s02):
         # Both recorded paths exercise R2 with and without L2. L3 or the
         # replay boundary resets the counter before the clean pass.
         passes=[]
@@ -448,25 +451,34 @@ if marcus:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
     elif room:
         results=re.findall(r'ENG_TOUR end hud=(\d) peak=(\d+) dropped=(\d+)',runtime)
-        print('S01 tour',results)
+        print('S02 tour' if s02 else 'S01 tour',results)
         if [v[0] for v in results]!=['1','0'] or any(v[2]!='0' for v in results):
             raise RuntimeError('Incomplete S01 tour or dropped geometry')
         if dom and 'ENG_DOM tick=' not in runtime:
             raise RuntimeError('Dom did not render in the doorway')
         names=('dom','dom-clean') if dom else ('prison','prison-clean')
+        if s02:
+            names=('passage','passage-clean')
         for name,start in zip(names,begins):
             extract(name,start,20.05)
     elif obs:
         if 'ENG_DOM tick=' not in runtime:
             raise RuntimeError('No visible Dom animation in S01')
+        ticks=900 if s02 else OBS_TICKS
+        target_frames=1800 if s02 else 7203
         h=2166136261
-        for byte in layers[-OBS_BYTES:][:OBS_TICKS*8]:
+        for byte in layers[-OBS_BYTES:][:ticks*8]:
             h=((h^byte)*16777619)&0xffffffff
         rows=[tuple(map(int,row)) for row in re.findall(
             r'ENG_OBS end hud=(\d) ticks=(\d+) hash=(\d+) dropped=(\d+)',runtime)]
         print('OBS replay',rows,flush=True)
-        if rows!=[(int(name=='replay'),OBS_TICKS,h,0) for name in obs_names]:
+        if rows!=[(int(name=='replay'),ticks,h,0) for name in obs_names]:
             raise RuntimeError('Incomplete OBS input or dropped geometry')
+        if s02:
+            stops=re.findall(r'ENG_OBS tick=360 .*? x=(-?\d+) z=(-?\d+)',runtime)
+            if len(stops)!=len(rows) or any(not (512*64<int(x)<844*64 and 36*64<=int(z)<=188*64)
+                                            for x,z in stops):
+                raise RuntimeError('Marcus did not enter S02')
         pixels=sp.check_output(['ffmpeg','-v','error','-i','test.mp4','-vf','fps=60,crop=12:12:48:48,scale=1:1',
             '-pix_fmt','rgb24','-f','rawvideo','-'])
         pulses=[]
@@ -479,12 +491,13 @@ if marcus:
         if len(pulses)!=2*len(obs_names):raise RuntimeError('Missing replay time boundaries')
         for i,name in enumerate(obs_names):
             first,last=pulses[2*i][1],pulses[2*i+1][0]
-            if abs(last-first-7203)>180:raise RuntimeError('Unexpected PS1 duration')
-            filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*7203/{last-first},'
+            if abs(last-first-target_frames)>180:raise RuntimeError('Unexpected PS1 duration')
+            filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*{target_frames}/{last-first},'
                      'fps=60,tpad=stop_mode=clone:stop_duration=0.12,setsar=1')
-            if cpu100:name='cpu100' if name=='replay' else 'cpu100-clean'
+            if s02:name=('passage100' if cpu100 else 'passage400')+('-clean' if name=='clean' else '')
+            elif cpu100:name='cpu100' if name=='replay' else 'cpu100-clean'
             sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-an','-vf',filters,
-                    '-frames:v','7203','-c:v','libx264','-preset','veryfast','-crf','12',
+                    '-frames:v',str(target_frames),'-c:v','libx264','-preset','veryfast','-crf','12',
                     '-threads','3','-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     elif match_inputs:
         expected=[]

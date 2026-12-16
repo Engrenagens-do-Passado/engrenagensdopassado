@@ -19,13 +19,13 @@ def word(data, offset):
 
 
 def unpack(data):
-    """The compressed ranges cover the name table through the end of S01."""
+    """The compressed ranges cover the name table through the end of the package."""
     out = bytearray(data[:105])
     for index in range(word(data, 97)):
         dest, size, pos, compressed = struct.unpack_from('<4I', data, 101+index*16)
         magic, step, _, raw = struct.unpack_from('<4I', data, pos)
         if dest != len(out) or magic != MAGIC or step != 131072 or size != raw:
-            raise ValueError('Unexpected S01 chunk')
+            raise ValueError('Unexpected prison package chunk')
         count = (size+step-1)//step
         cursor = pos+16+count*8
         for j in range(count):
@@ -33,16 +33,16 @@ def unpack(data):
             out.extend(lzokay.decompress(data[cursor:cursor+packed], length))
             cursor += packed
         if cursor != pos+compressed or len(out) != dest+size:
-            raise ValueError('Incomplete S01 chunk')
+            raise ValueError('Incomplete prison package chunk')
     return bytes(out)
 
 
 class Level:
-    def __init__(self, root=None):
+    def __init__(self, root=None, package=LEVEL, checksum=LEVEL_HASH):
         self.root = root or install()/'Wargame/CookedPC'
-        data = (self.root/LEVEL).read_bytes()
-        if sha256(data).hexdigest() != LEVEL_HASH:
-            raise ValueError('Unsupported SP_Prison_S01 map')
+        data = (self.root/package).read_bytes()
+        if sha256(data).hexdigest() != checksum:
+            raise ValueError('Unsupported map package '+package)
         data = unpack(data)
         count, p, exports, e, imports, t, end = struct.unpack_from('<7I', data, 25)
         self.names = []
@@ -57,7 +57,7 @@ class Level:
             self.objects[i] = (classes.get(cls), self.names[name], parent, data[offset:offset+length])
             e += 72+12*children+4*word(data,e+48+12*children)
         if p != t or e != end:
-            raise ValueError('Invalid S01 tables')
+            raise ValueError('Invalid prison package tables')
         self.parts = {}
         self.normals = {}
         self.textures = {}
@@ -87,17 +87,19 @@ class Level:
                 result[name] = word(data,pos)
             pos += size
 
-    def bsp(self):
+    def bsp(self, model=1945, vertex_offset=119436, vertex_count=1106,
+            nodes=4816, node_count=236, materials=19928):
         """Cooked model vertices are ordered by BSP node, including UV seams."""
-        _, data = self.properties(1945)
-        if struct.unpack_from('<II',data,119436) != (36,1106):
-            raise ValueError('S01 model vertex buffer changed')
-        vertices = np.frombuffer(data,'<f4',1106*9,119444).reshape(-1,9)
-        for j in range(236):
-            pos = 4816+64*j
+        _, data = self.properties(model)
+        if (struct.unpack_from('<II',data,vertex_offset) != (36,vertex_count) or
+                struct.unpack_from('<II',data,nodes-8) != (64,node_count) or word(data,materials-8)!=model):
+            raise ValueError('Prison BSP layout changed')
+        vertices = np.frombuffer(data,'<f4',vertex_count*9,vertex_offset+8).reshape(-1,9)
+        for j in range(node_count):
+            pos = nodes+64*j
             surface, start = struct.unpack_from('<ii',data,pos+20)
             count = data[pos+54]
-            mat = word(data,19928+56*surface)
+            mat = word(data,materials+56*surface)
             v = vertices[start:start+count]
             for k in range(1,count-1):
                 tri = v[[0,k,k+1]]
@@ -121,7 +123,7 @@ class Level:
             uv = np.ndarray((count,2),dtype='<f2',buffer=data,offset=pos+36,strides=(stride,2))
             pos += 24+count*stride+16+4*count
             if word(data,pos+4)!=2:
-                raise ValueError('Expected 16-bit S01 indices')
+                raise ValueError('Expected 16-bit prison mesh indices')
             faces = np.frombuffer(data,'<u2',word(data,pos+8),pos+12).reshape(-1,3)
             materials = np.zeros(len(faces),np.int32)
             for group in sections:
@@ -154,7 +156,7 @@ class Level:
         props, data = self.properties(index)
         fmt = self.names[props['Format']]
         if fmt not in ('PF_DXT1','PF_DXT5'):
-            raise ValueError('Unknown S01 diffuse format')
+            raise ValueError('Unknown prison diffuse format')
         pos = 20
         for _ in range(word(data,16)):
             flags, size, packed, offset = struct.unpack_from('<4i',data,pos)
@@ -186,4 +188,4 @@ class Level:
                     return np.asarray(img)
                 pos += packed
             pos += 8
-        raise ValueError('S01 diffuse mip missing')
+        raise ValueError('Prison diffuse mip missing')

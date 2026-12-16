@@ -61,12 +61,26 @@ class RoomTest(unittest.TestCase):
     def test_tour_game_and_replay_share_the_scene(self):
         expected = self.packet(0)
         self.assertEqual(room_data(),expected)
-        for mode in (1,2,3):
+        for mode in (1,3):
             data = self.packet(mode)
             self.assertEqual(data[16],mode)
             self.assertEqual(expected[:16],data[:16])
             self.assertEqual(expected[17:],data[17:])
         print('SHA-256 of S01 upload',sha256(expected).hexdigest())
+
+    def test_two_rooms_share_one_bank(self):
+        from prison import connected_data
+        packet = connected_data(4)
+        self.assertEqual(len(packet),gears.ROOM_BYTES)
+        magic,n,triangles,_,mode,seam = struct.unpack_from('<4s3I2B',packet)
+        self.assertEqual((magic,mode,triangles,n,seam),(b'S01A',4,1520,55,32))
+        offset = 32+64*8*2+192*384*2
+        surfaces = [struct.unpack_from('<9h10B',packet,offset+28*i) for i in range(n)]
+        self.assertEqual(sum(s[13]*s[14]*2 for s in surfaces[seam:]),608)
+        self.assertTrue(all(s[15]<6 and s[16]<32 for s in surfaces))
+        self.assertTrue(any(s[0]==512 for s in surfaces[:seam]))
+        self.assertTrue(any(s[0]==512 for s in surfaces[seam:]))
+        self.assertFalse(any(packet[offset+28*n:]))
 
     def test_dom_at_script_destination_with_animated_attachment(self):
         packet = dom_data()

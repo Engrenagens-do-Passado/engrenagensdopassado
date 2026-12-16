@@ -1,4 +1,4 @@
-// Static S01 geometry. All patch corners and texture pages arrive through
+// Static prison geometry. All patch corners and texture pages arrive through
 // the verified in-memory launcher slot. The EXE has no map data on disk.
 namespace room {
 constexpr unsigned bytes=160*1024;
@@ -8,15 +8,17 @@ struct Patch {
 };
 static_assert(sizeof(Patch)==28);
 const Patch* surfaces;
-unsigned count;
+unsigned count,seam;
+unsigned layer;
 int mode, tour=-1;
+bool touring(){return mode==1 || mode==3 || mode==4;}
 struct Grid { Point points[13*9]; unsigned mask[13*9]; };
 Grid grid;
 // Keep static geometry out of the skin/UI packet pool. A frame owns its
 // table until that display parity's DMA fence. The actor pass keeps depth
 // sorting independently, as before.
 struct Background {
-    static constexpr unsigned capacity=768;
+    static constexpr unsigned capacity=1200;
     Ps1FrameContext::ClearFragment clear;
     psyqo::OrderingTable<256> table;
     psyqo::Fragments::SimpleFragment<psyqo::Prim::TexturedTriangle> faces[capacity];
@@ -37,7 +39,9 @@ void load(psyqo::GPU& gpu,const uint8_t* data){
     const auto* head=reinterpret_cast<const uint32_t*>(data);
     count=head[1];
     mode=data[16];
-    check(head[0]==0x41313053 && count>0 && count<=128 && mode<=3);
+    seam=data[17];
+    check(head[0]==0x41313053 && count>0 && count<=128 && mode<=6 && seam<count);
+    check((seam!=0)==(mode==2 || mode>=4));
     const auto* pixels=reinterpret_cast<const uint16_t*>(data+32);
     gpu.uploadToVRAM(pixels,psyqo::Rect{576,120,64,8});
     gpu.uploadToVRAM(pixels+512,psyqo::Rect{576,128,192,384});
@@ -50,6 +54,7 @@ void load(psyqo::GPU& gpu,const uint8_t* data){
     }
     check(head[2]==trianglesInRoom);
     ramsyscall_printf("ENG_ROOM source=%u triangles=%u patches=%u mode=%d\n",head[3],head[2],count,mode);
+    if(seam)ramsyscall_printf("ENG_S02 first=%u patches=%u\n",seam,count-seam);
 }
 
 // The solo shot is a continuous camera move through the static geometry.
@@ -67,7 +72,13 @@ void camera(){
         {352,556,106,122,17410,-300},{432,586,118,96,15700,-360},
         {505,531,100,64,14190,0},{600,328,90,86,15900,80}
     };
-    const Key* keys=mode==3?doorway:hall;
+    static constexpr Key passage[]={
+        {0,143,127,83,15530,380},{92,457,132,112,16384,800},
+        {167,636,128,152,19600,600},{250,705,122,181,32900,60},
+        {335,786,142,104,48200,650},{425,721,131,44,63900,800},
+        {520,621,116,98,78700,700},{600,813,138,117,82000,300}
+    };
+    const Key* keys=mode==4?passage:mode==3?doorway:hall;
     int f=clamp(tour,0,600);
     int index=0;
     while(index<6 && f>keys[index+1].frame)++index;
@@ -136,7 +147,7 @@ void emit(const Patch& s,Point a,Point b,Point c){
     p.tpage.set(psyqo::Prim::TPageAttr::Tex4Bits);
     // Reserve buckets 64..222 for the actor at the threshold. Exit trim
     // occludes him while the ground and far backdrop stay behind him.
-    frame->table.insert(frag,s.order>250?s.order:s.order-200);
+    frame->table.insert(frag,layer);
     ++triangles;
 }
 void tile(const Patch& s,Point a,Point b,Point c,Point d,unsigned mask){
@@ -160,8 +171,30 @@ void tile(const Patch& s,Point a,Point b,Point c,Point d,unsigned mask){
     for(int i=2;i<size;++i)emit(s,v[0],v[i-1],v[i]);
 }
 void render(){
+    int eye=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
+    bool inside=eye>=496*64;
+    // Reject a whole room when its only portal is completely out of view.
+    // A camera on the threshold can see both sides regardless of direction.
+    bool hidden=false;
+    if(seam && ab(eye-496*64)>48*64){
+        int x=inside?512:480;
+        hidden=(reject(world(x,0,16))&reject(world(x,288,16))&
+                reject(world(x,0,208))&reject(world(x,288,208)))!=0;
+    }
     for(unsigned i=0;i<count;++i){
         const Patch& s=surfaces[i];
+        bool next=seam && i>=seam;
+        if(hidden && inside!=next)continue;
+        if(!seam)layer=s.order>250?s.order:s.order-200;
+        else if(next){
+            // Draw the passage behind the threshold, keeping the far opening
+            // and its view at the back. The companion stands inside the room.
+            layer=s.order>250?s.order:224+(s.order-228)/2;
+            if(!inside && s.a.x==512 && s.b.x==512 && s.c.x==512)layer=38;
+        }else{
+            layer=inside?236+(s.order-228)/2:s.order-200;
+            if(inside && s.a.x==480 && s.b.x==480 && s.c.x==480)layer=241;
+        }
         Point a=world(s.a.x,s.a.y,s.a.z),b=world(s.b.x,s.b.y,s.b.z),c=world(s.c.x,s.c.y,s.c.z);
         Point d={b.x+c.x-a.x,b.y+c.y-a.y,b.z+c.z-a.z};
         if(reject(a)&reject(b)&reject(c)&reject(d))continue;

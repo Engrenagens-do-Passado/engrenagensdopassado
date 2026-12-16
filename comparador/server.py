@@ -165,12 +165,14 @@ class Review(BaseHTTPRequestHandler):
             return self.json_response(library())
         if url == '/api/motion':
             routes=json.loads((APP/'motion.json').read_text(encoding='utf-8'))
-            session=ROOT/'data/obs.json'
-            if session.is_file() and not session.is_symlink():
+            for track in ('obs','passage'):
+                session=ROOT/'data'/(track+'.json')
+                if not session.is_file() or session.is_symlink():
+                    continue
                 profile=json.loads(session.read_text(encoding='utf-8'))
                 key=profile['video']
                 if key.startswith('obs/') and TAKE.fullmatch(key) and (FOOTAGE/key).is_file():
-                    routes['obs']=profile
+                    routes[track]=profile
             return self.json_response(routes)
         if url.startswith('/footage/') and TAKE.fullmatch(url[9:]):
             path, mime = FOOTAGE/url[9:], 'video/mp4'

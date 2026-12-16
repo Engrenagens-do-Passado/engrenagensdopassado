@@ -31,6 +31,11 @@ void setup(bool close){
     shoulder=blend((close?45:25)*64,41*64,a);
 #if defined(ENG_OBS)
     // Keep the eye inside the room, including the trip through the doorway.
+    if(motion.Passage){
+        int enter=clamp((motion.X-386*64)/43,0,256);
+        distance=blend(distance,blend(125*64,44*64,a),enter);
+        pivot=blend(pivot,141*64,enter);
+    }
     int eyeX=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
     int eyeZ=focusZ-((motion.ViewSin*shoulder+motion.ViewCos*distance)>>10);
     // The angled door reaches Z=-146. Push the eye forward as it leaves
@@ -40,8 +45,20 @@ void setup(bool close){
     int gate=clamp((ab(eyeX)-48*64)/16,0,256);
     int eyeLimit=blend(-568*64,-105*64,through*gate>>8);
     int edge=eyeZ<-130*64?blend(68*64,466*64,through):466*64;
-    focusZ+=clamp(eyeZ,eyeLimit,332*64)-eyeZ;
-    focusX+=clamp(eyeX,-edge,edge)-eyeX;
+    int limitX=edge,limitZ=332*64;
+    if(motion.Passage){
+        // Keep the lens in the same chamber or in the free part of the jamb.
+        bool throughDoor=motion.X>496*64;
+        if(throughDoor || (eyeX>466*64 && motion.X>418*64 && ab(motion.Z-112*64)<64*64)){
+            limitX=855*64;
+            if(eyeX<540*64 && throughDoor && ab(motion.Z-112*64)>65*64)
+                focusX+=540*64-eyeX;
+            eyeLimit=eyeX<540*64?35*64:6*64;
+            limitZ=eyeX<540*64?189*64:218*64;
+        }
+    }
+    focusZ+=clamp(eyeZ,eyeLimit,limitZ)-eyeZ;
+    focusX+=clamp(eyeX,-edge,limitX)-eyeX;
 #endif
     centre=blend(close?151:122,120,a);
     int pitch=blend(close?960:1780,0,a)-motion.Pitch;

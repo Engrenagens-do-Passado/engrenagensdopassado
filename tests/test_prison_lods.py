@@ -96,5 +96,33 @@ class S01Test(unittest.TestCase):
             subprocess.run(['dotnet', os.environ['HELENGINE_LOD_CHECK']], input=data, check=True)
 
 
+class PassageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from prison_s02 import passage_lods
+        cls.lods = tuple(passage_lods())
+
+    def test_lods(self):
+        self.assertEqual([lod.model.indices.size//3 for lod in self.lods],[29934,12443,608])
+        for lod in self.lods:
+            self.assertEqual(lod.sector,'s02')
+            self.assertTrue(all(name.startswith('rooms/sp_prison_s02/') for name,_ in lod.assets()))
+            self.assertEqual(set(lod.textures),{s.material for s in lod.model.submeshes})
+            np.testing.assert_allclose(np.linalg.norm(lod.model.normals,axis=1),1,atol=1e-5)
+            p = lod.model.positions
+            self.assertTrue(((abs(p[:,0]-512)<.01)&(abs(p[:,1])<.01)).any())
+            self.assertTrue(((abs(p[:,0]-896)<.01)&(abs(p[:,1])<.01)).any())
+        for name in ('s02in','s02out'):
+            mask = self.lods[-1].textures[name][:,:,3]
+            self.assertLess(mask[70,64],108)
+            self.assertGreater(mask[0,64],107)
+
+    @unittest.skipUnless(os.environ.get('HELENGINE_LOD_CHECK'), 'Set HELENGINE_LOD_CHECK for .NET')
+    def test_engine(self):
+        for lod in self.lods:
+            data = b''.join(struct.pack('<i',len(asset))+asset for _,asset in lod.assets())
+            subprocess.run(['dotnet',os.environ['HELENGINE_LOD_CHECK']],input=data+bytes(4),check=True)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -75,6 +75,24 @@ class SessionTest(unittest.TestCase):
         self.assertLess(sample[4],0)
         self.assertEqual(data[2287*8:],bytes((3602-2287)*8))
 
+    def test_passage_aligns_mouse_and_ignores_route_menu(self):
+        idle=dict.fromkeys(('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS),0)
+        start=obs.PASSAGE_START*1000-obs.PASSAGE_MS
+        data,events=obs.timeline([
+            dict(idle,ms=0,mouse_dx=500),
+            dict(idle,ms=start+100,mouse_dx=11),
+            dict(idle,ms=start+14000,mouse_dx=30,left_mouse=1),
+            dict(idle,ms=start+14005),
+            dict(idle,ms=start+29000,mouse_dx=20),
+            dict(idle,ms=start+30000,move_y=1)],passage=True)
+        self.assertEqual(len(data),900*8)
+        self.assertEqual(data[:3*8],bytes(3*8))
+        self.assertEqual(struct.unpack_from('<4bB',data,3*8),(0,0,*obs.sticks(11*1.32,0),0))
+        self.assertEqual(data[420*8:421*8],bytes(8))
+        self.assertEqual(next(e[6:] for e in events if e[0]==420),[30,0])
+        self.assertGreater(data[870*8+2],0)
+        self.assertEqual(data[-8:],bytes(8))
+
     def test_analog_replay(self):
         replay = launch.replay_bytes()
         self.assertEqual(replay[:4], b'PAD1')

@@ -39,12 +39,14 @@ def main():
         from dom_ps1 import dom_data
         from gears import OBS_BYTES
         mode = 3 if '--dom' in flags else 2 if '--play' in flags else 1 if room else 0
+        if '--s02' in flags:
+            mode = 6 if '--obs' in flags else 5 if '--play' in flags else 4
         layers += room_data(mode) + dom_data()
         if room:
             layers += bytes(OBS_BYTES)
         else:
             from obs import prepare
-            layers+=prepare(cpu100='--cpu100' in flags)
+            layers+=prepare(cpu100='--cpu100' in flags, passage=mode==6)
     if len(layers) != payload_size(menu,marcus,room or '--obs' in flags):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode

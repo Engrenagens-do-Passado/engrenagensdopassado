@@ -1,4 +1,4 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02)
 $ErrorActionPreference='Stop'
 function Invoke-EngrenagensFootageSync {
     # Profiles can record concurrently. Only one copy process should inspect
@@ -14,6 +14,10 @@ function Invoke-EngrenagensFootageSync {
         if($owned){$mutex.ReleaseMutex()}
         $mutex.Dispose()
     }
+}
+if($S02){
+    if($Dom -or $Room){throw 'Use -S02, -S02 -Play ou -S02 -Obs.'}
+    $Room=!($Obs -or $Cpu100)
 }
 if($Dom){
     if($Play -or $Room){throw 'Use -Dom sozinho ou -Room -Play para jogar.'}
@@ -48,7 +52,9 @@ if(!$Retail){
     if($Obs){$profileName='obs'}
     if($Room){$profileName='room'}
     if($Dom){$profileName='dom'}
+    if($S02){$profileName='s02'}
     if($Cpu100){$profileName='obs1x'}
+    if($S02 -and $Obs){$profileName=if($Cpu100){'cross1x'}else{'cross'}}
     $remote+="/$profileName"
     $b+="\$profileName"
     $native=$b
@@ -57,7 +63,7 @@ if(!$Retail){
         New-Item -ItemType Directory -Force -Path $b | Out-Null
     }
     $game='dev8'
-    if($Cpu100 -or $Room){
+    if($Cpu100 -or $Room -or $S02){
         $native=Join-Path (Split-Path -Parent $b) 'obs'
         New-Item -ItemType Directory -Force -Path $b | Out-Null
     }
@@ -90,6 +96,7 @@ if(!$Retail){
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
         if($Room){$flag+=' --room'; $files='prison.mp4','prison-clean.mp4'}
         if($Dom){$flag+=' --dom'; $files='dom.mp4','dom-clean.mp4'}
+        if($S02){$flag+=' --s02'; $files='passage.mp4','passage-clean.mp4'}
         if($Play){$flag+=' --play'; $files='session.mp4'}
         if($Run){$flag+=' --run'; $files='gaits.mp4','gaits-clean.mp4'}
         if($Aim){$flag+=' --aim'; $files='aim.mp4','aim-clean.mp4'}
@@ -98,6 +105,10 @@ if(!$Retail){
         if($Cpu100){
             $flag+=' --cpu100'
             $files=if($CleanOnly){'cpu100-clean.mp4'}else{'cpu100.mp4','cpu100-clean.mp4'}
+        }
+        if($S02 -and $Obs){
+            $stem=if($Cpu100){'passage100'}else{'passage400'}
+            $files=if($CleanOnly){"$stem-clean.mp4"}else{"$stem.mp4","$stem-clean.mp4"}
         }
         if($Match){
             $flag+=' --match'
@@ -124,6 +135,7 @@ try {
         if($Dom){$launchArgs+='--dom'}
         if($Play){$launchArgs+='--play'}
     }
+    if($S02){$launchArgs+='--s02'}
     if($Match){$launchArgs+='--match'}
     if($Obs){$launchArgs+='--obs'}
     if($Cpu100){$launchArgs+='--cpu100'}
@@ -138,7 +150,8 @@ Invoke-EngrenagensFootageSync
 if($logCode -or $runCode){throw 'DuckStation'}
 if($Obs){
     $review='dev/helworks/builds/helengine-ps1/engrenagens/comparador/data'
-    scp -q "$b\obs.json" "${server}:$review/obs.json"
+    $track=if($S02){'passage.json'}else{'obs.json'}
+    scp -q "$b\$track" "${server}:$review/$track"
     if($LASTEXITCODE){throw 'Falha ao publicar a linha do tempo no comparador.'}
 }
 if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){

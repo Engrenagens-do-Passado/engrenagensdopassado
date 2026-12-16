@@ -15,6 +15,8 @@ def sample(tex, uv):
 
 
 class Room:
+    diffuse = DIFFUSE
+    bsp_id = 1945
     def __init__(self, level):
         self.level = level
         self.actors = {i:(mi,p,uv,m) for i,mi,p,uv,m in level.actors()}
@@ -40,7 +42,7 @@ class Room:
                 xyz.append(v[None])
                 uv.append(t[None])
                 mat.append([m])
-                source.append([[1945,j]])
+                source.append([[self.bsp_id,j]])
         xyz = np.concatenate(xyz)
         uv,mat,source = np.concatenate(uv),np.concatenate(mat),np.vstack(source)
         base = np.array(origin,dtype=float)
@@ -50,7 +52,7 @@ class Room:
         keep = ((xyz.max(1)>=lo-.05)&(xyz.min(1)<=hi+.05)).all(1)
         xyz,uv,mat,source = (v[keep] for v in (xyz,uv,mat,source))
         for i,k in source:
-            if i==1945:
+            if i==self.bsp_id:
                 self.source[i,k] = sum(1 for j,*_ in self.bsp if j==k)
             else:
                 self.source[i,0] = len(self.actors[i][1])
@@ -71,7 +73,7 @@ class Room:
         color = np.zeros((len(face),3))
         for m in np.unique(mat[face]):
             sel = mat[face]==m
-            color[sel] = sample(self.level.texture(DIFFUSE[m]),tc[sel])
+            color[sel] = sample(self.level.texture(self.diffuse[m]),tc[sel])
         # Broad skylight from the barred windows. Small cavities, seams and
         # trim are retained from depth discontinuities in the original mesh.
         normal = cast['primitive_normals'].numpy()[valid]
@@ -204,7 +206,7 @@ class Room:
         self.patches.append((name,corner,u,v,cols,rows))
         self.draw_settings.append((brightness,order))
 
-    def model(self):
+    def model(self, connected=False):
         # Retain the envelope and the cell opening. Additional splits keep
         # texture distortion manageable with the PS1 affine interpolator.
         self.patch('windows',(-352,1408,640),(992,0,0),(0,0,-512),10,5)
@@ -214,11 +216,14 @@ class Room:
         self.patch('floor',(-352,1408,128),(992,0,0),(0,-640,0),12,8)
         self.patch('roof',(-352,768,634),(992,0,0),(0,640,0),6,4,110,250)
         # Cover the S01 time2Go destination (PathNode 62) and stop there.
-        self.patch('outside',(-712,1020,452),(0,260,0),(0,0,-326),2,2,135,254)
-        self.patch('rubble',(-712,1248,128),(360,0,0),(0,-192,0),2,2,184,251)
+        edge = -384 if connected else -712
+        span = (-352-edge,0,0)
+        if not connected:
+            self.patch('outside',(-712,1020,452),(0,260,0),(0,0,-326),2,2,135,254)
+        self.patch('rubble',(edge,1248,128),span,(0,-192,0),2,2,184,251)
         for y in (1056,1248):
-            self.patch('side',(-712,y,416),(360,0,0),(0,0,-288),2,3,115,251)
-        self.patch('side',(-712,1056,416),(360,0,0),(0,192,0),2,2,90,251)
+            self.patch('side',(edge,y,416),span,(0,0,-288),2,3,115,251)
+        self.patch('side',(edge,1056,416),span,(0,192,0),2,2,90,251)
         # Central cell, with a view through the frame on both sides.
         for x in (0,256):
             self.patch('side',(x,432,400),(0,336,0),(0,0,-272),4,3,96)
