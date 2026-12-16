@@ -2,6 +2,8 @@
 
 ## Decisões de arquitetura
 
+**Escopo e prioridade.** Engrenagens do Passado é um demake completo do Gears of War original na Helengine. A meta é atender a todas as plataformas que a engine suporta hoje. Priorize PlayStation 1, depois Nintendo 64, Dreamcast e GameCube, nessa ordem.
+
 **Use primeiro a Helengine.** Antes de implementar uma funcionalidade, procure a API existente no Core e no backend da plataforma, os testes e um uso real no Demo Disc. Reutilize o caminho da engine. Se faltar uma capacidade, implemente essa funcionalidade na Helengine, com teste de regressão, e faça o Engrenagens consumi-la. Recursos específicos de plataforma pertencem ao respectivo backend da Helengine, como `helengine-ps1`, `helengine-n64`, `helengine-dc` e `helengine-gc`. Mantenha no jogo as regras, os dados, a identidade visual e a composição das telas.
 
 Não crie subsistemas paralelos no jogo, nem como alternativa silenciosa quando a API da engine estiver ausente. Ao encontrar duplicação, identifique qual caminho deve ser compartilhado e migre os consumidores. Preserve o trabalho simultâneo dos demais agentes.
@@ -9,6 +11,8 @@ Não crie subsistemas paralelos no jogo, nem como alternativa silenciosa quando 
 Mantenha este registro no Git. Ao aceitar ou substituir uma decisão, atualize a regra aplicável e acrescente uma entrada com data, motivo, componentes afetados e como verificar. Antes de entregar, confira se a implementação e os testes ainda seguem as decisões vigentes. Uma decisão precisa estar acessível a quem abrir uma sessão nova.
 
 ### Registro
+
+- **2026-12-16 · Escopo do demake.** O jogo inteiro orienta a harness compartilhada e os ports. A abertura é o primeiro trecho implementado. Ao atualizar o README em inglês, mantenha a ordem das plataformas e confira os alvos disponíveis em `gerar-rom.ps1` antes de descrever as builds atuais.
 
 - **2026-12-16 · Configuração privada do comparador.** Mantenha endereços da rede de testes fora do Git. Os lançadores usam `ENGRENAGENS_SSH` ou o arquivo local descrito no README. Os links de revisão usam localhost. Confira com `python -B tests/test_review_host.py` e verifique o índice antes de publicar.
 

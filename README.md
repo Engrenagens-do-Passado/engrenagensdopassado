@@ -1,6 +1,12 @@
 # Engrenagens do Passado
 
-Engrenagens do Passado brings the opening of the **Gears of War** campaign to PlayStation and Nintendo 64 using Helengine. The two builds share scene timing, camera movement and character poses. Each console renders the prison in real time.
+Engrenagens do Passado is a **full demake of the original Gears of War**, currently in development with Helengine.
+
+Our goal is to bring the entire game to every platform Helengine currently supports. **PlayStation 1 (PS1)** is our primary target, followed by **Nintendo 64 (N64)**, **Dreamcast** and **GameCube**, in that order.
+
+## Current builds
+
+The campaign generator currently supports PS1 and N64. Both consoles render the prison opening in real time using the same scene timing, camera movement and character poses. The PS1 build continues into the first playable section.
 
 Use [gerar-rom.ps1](gerar-rom.ps1) to build a disc image or cartridge from your own Windows installation of the game. **Keep the original game installed.** The launcher checks it again at startup and loads the required assets into memory. Opening a generated image directly leaves it locked.
 
@@ -97,6 +103,6 @@ In the viewer, open **Campanha** and select a platform. Yellow ranges mark recor
 
 Keep game rules in [CampaignOpening.cs](codebase/CampaignOpening.cs) and panel formatting in [CampaignPanel.cs](codebase/CampaignPanel.cs). The [campaign harness](native/campaign_harness.py) supplies the same scene and timing data to each backend. [campaign-codegen.ps1](campaign-codegen.ps1) runs Helengine's C# converter for the N64 target.
 
-To add a campaign target, connect its Helengine backend and launcher to `gerar-rom.ps1`. Reuse the installation check, keep game content in memory and test that the on-disk image stays locked. The generator currently supports PS1 and N64.
+To add a campaign target, connect its Helengine backend and launcher to `gerar-rom.ps1`. Reuse the installation check, keep game content in memory and test that the on-disk image stays locked.
 
 [Development notes in Portuguese](DEVELOPMENT.pt-BR.md) cover the experimental profiles, controls, asset pipeline, audio measurements and earlier capture results. Game files, generated images, executable files and recordings stay outside Git.
