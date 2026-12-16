@@ -1,6 +1,8 @@
 # Engrenagens do Passado
 
-Engrenagens do Passado is a **full demake of the original Gears of War**, currently in development with Helengine.
+Engrenagens do Passado is a **harnessed demake of the original Gears of War**, currently in development with Helengine.
+
+The original PC build is our primary source of game assets and our reference for gameplay and timing. The [shared harness](tools/steps_harness.md) replays recorded PC inputs so we can compare character movement and camera angles across platforms.
 
 Our goal is to bring the entire game to every platform Helengine currently supports. **PlayStation 1 (PS1)** is our primary target, followed by **Nintendo 64 (N64)**, **Dreamcast** and **GameCube**, in that order.
 
