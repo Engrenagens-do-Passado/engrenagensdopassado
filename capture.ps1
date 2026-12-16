@@ -1,7 +1,9 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100)
 $ErrorActionPreference='Stop'
+if($Cpu100){$Obs=$true}
+if($Aim -and ($Run -or $Play -or $Obs -or $Match)){throw 'Use -Aim sozinho.'}
 if($Run -and ($Play -or $Obs -or $Match)){throw 'Use -Run sozinho.'}
-if($Run){$Walk=$true}
+if($Run -or $Aim){$Walk=$true}
 if($CleanOnly -and !$Obs){throw 'Use -CleanOnly com -Obs.'}
 if($Obs -and ($Play -or $Match)){throw 'Use -Obs sozinho.'}
 if($Obs){$Walk=$true}
@@ -21,6 +23,7 @@ $native="$b\native"
 if(!$Retail){
     $profileName=if($Menu){'menu'}elseif($Walk){'walk'}elseif($Lancer){'lancer'}elseif($Marcus){'marcus'}elseif($Preview){'preview'}else{'dev8'}
     if($Obs){$profileName='obs'}
+    if($Cpu100){$profileName='obs1x'}
     $remote+="/$profileName"
     $b+="\$profileName"
     $native=$b
@@ -29,6 +32,10 @@ if(!$Retail){
         New-Item -ItemType Directory -Force -Path $b | Out-Null
     }
     $game='dev8'
+    if($Cpu100){
+        $native=Join-Path (Split-Path -Parent $b) 'obs'
+        New-Item -ItemType Directory -Force -Path $b | Out-Null
+    }
 }
 if($Preview -and ($Video -or $Retail)){throw 'Use -Preview sozinho para conferir a imagem e a entrada no jogo.'}
 python -B "$PSScriptRoot/tools/footage.py"
@@ -59,8 +66,13 @@ if(!$Retail){
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
         if($Play){$flag+=' --play'; $files='session.mp4'}
         if($Run){$flag+=' --run'; $files='gaits.mp4','gaits-clean.mp4'}
+        if($Aim){$flag+=' --aim'; $files='aim.mp4','aim-clean.mp4'}
         if($Obs){$flag+=' --obs'; $files='replay.mp4','clean.mp4'}
         if($CleanOnly){$flag+=' --clean-only'; $files='clean.mp4'}
+        if($Cpu100){
+            $flag+=' --cpu100'
+            $files=if($CleanOnly){'cpu100-clean.mp4'}else{'cpu100.mp4','cpu100-clean.mp4'}
+        }
         if($Match){
             $flag+=' --match'
             $files='passarela.mp4','portao.mp4','passarela-clean.mp4','portao-clean.mp4'
@@ -83,6 +95,7 @@ try {
     if($Walk){$launchArgs+='--walk'}
     if($Match){$launchArgs+='--match'}
     if($Obs){$launchArgs+='--obs'}
+    if($Cpu100){$launchArgs+='--cpu100'}
     python -B "$PSScriptRoot/native/launch.py" @launchArgs
 } finally {
     $env:PYTHONPATH=$previousPyPath
@@ -110,6 +123,15 @@ if(!$Retail){
 foreach($file in $files){
     scp -q "${server}:$remote/$file" "$b\$file"
     if($LASTEXITCODE){throw $file}
+}
+if($Obs){
+    $metrics=python -B "$PSScriptRoot/tools/obs_metrics.py" $b
+    if($LASTEXITCODE){throw 'Falha ao ler o desempenho do replay.'}
+    foreach($name in $metrics){
+        if($name -notmatch '^metrics-[0-9a-f]{12}\.json$'){throw 'Nome de metricas invalido.'}
+        scp -q "$b\$name" "${server}:$review/$name"
+        if($LASTEXITCODE){throw 'Falha ao publicar o desempenho do replay.'}
+    }
 }
 if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
     python -B "$PSScriptRoot/tools/footage.py"

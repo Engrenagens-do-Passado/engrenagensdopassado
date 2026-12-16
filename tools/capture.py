@@ -8,9 +8,14 @@ menu="--menu" in sys.argv
 marcus="--marcus" in sys.argv
 walk="--walk" in sys.argv
 sprint="--run" in sys.argv
+aim="--aim" in sys.argv
 play="--play" in sys.argv
 match_inputs="--match" in sys.argv
 obs="--obs" in sys.argv
+cpu100="--cpu100" in sys.argv
+if cpu100 and not (obs and marcus and walk and dev8):
+    raise RuntimeError('CPU comparison requires the OBS scene')
+overclock=dev8 and not cpu100
 obs_names=('clean',) if '--clean-only' in sys.argv else ('replay','clean')
 if play and not (walk and marcus and dev8 and '--video' in sys.argv):
     raise RuntimeError('Play requires the PS1 walking profile')
@@ -18,6 +23,9 @@ game="dev8" if dev8 else "bastiao"
 from pathlib import Path
 from tempfile import TemporaryDirectory
 base=Path.cwd()
+import fcntl
+capture_lock=os.open(base,os.O_RDONLY)
+fcntl.flock(capture_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
 home=Path.home()
 emu=home/'dev/helworks/emus'
 import shutil
@@ -49,8 +57,8 @@ TTYLogging = true
 Enable8MBRAM = {str(dev8).lower()}
 
 [CPU]
-OverclockEnable = {str(dev8).lower()}
-OverclockNumerator = {4 if dev8 else 1}
+OverclockEnable = {str(overclock).lower()}
+OverclockNumerator = {4 if overclock else 1}
 OverclockDenominator = 1
 
 [GPU]
@@ -116,6 +124,8 @@ RUp = SDL-0/-RightY
 RDown = SDL-0/+RightY
 Cross = SDL-0/A
 L1 = SDL-0/LeftShoulder
+L2 = SDL-0/+LeftTrigger
+R2 = SDL-0/+RightTrigger
 Square = SDL-0/X
 L3 = SDL-0/LeftStick
 Start = SDL-0/Start
@@ -147,11 +157,14 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 runtime=Path('emulator.log').read_text(errors='replace')
                 if proc.poll() is not None or 'ENG_DEV8 ram_banks=0' in runtime:
                     raise RuntimeError('PS1 exited or expanded memory is mirrored')
-                if ('ENG_DEV8 ram_banks=4 bank_mib=2' in runtime and '8MB RAM is enabled' in runtime
+                if cpu100 and 'CPU clock speed is set to' in runtime:
+                    raise RuntimeError('Unexpected clock override in the 100% replay')
+                verified=('ENG_DEV8 ram_banks=4 bank_mib=2' in runtime and '8MB RAM is enabled' in runtime
+                          and (cpu100 or 'CPU clock speed is set to 400% (4 / 1)' in runtime))
+                if (verified
                         and 'ENG_GEARS ready=1' in runtime
                         and (not marcus or 'ENG_MARCUS ready=1' in runtime)
-                        and (not menu or 'ENG_MENU ready=1' in runtime)
-                        and 'CPU clock speed is set to 400% (4 / 1)' in runtime):
+                        and (not menu or 'ENG_MENU ready=1' in runtime)):
                     break
                 time.sleep(.2)
             else:
@@ -234,6 +247,15 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                                (6.7,'wx'),(7.75,'wh'),(8.65,'d'),(9.6,'a'),
                                (10.55,'s'),(11.35,'wax'),(12.45,'x'),(13.35,'')]
                     period=14.5 if sprint else 21.6
+                    if aim:
+                        # J is L2. Orbit from idle, strafe and turn with both
+                        # sticks, then hold Cross across a second aim transition.
+                        route=[(.8,'j'),(1.65,'jek'),(2.25,'j'),(2.6,'jd'),
+                               (3.65,'jwdq'),(4.25,'jw'),(4.95,'w'),
+                               (5.75,'wx'),(6.65,'wxj'),(7.65,'wx'),
+                               (8.45,'j'),(9.1,'jai'),(9.35,'jak'),(10.1,'js'),
+                               (11.05,'ju'),(11.3,'j'),(11.95,''),(12.18,'k'),(12.48,'')]
+                        period=14.0
                     for base_time in (0,period):
                         held=set()
                         for when,buttons in route:
@@ -392,6 +414,19 @@ if marcus:
         sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
                 '-an','-vf','setsar=1','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                 '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
+    if aim or obs:
+        # Both recorded paths exercise R2 with and without L2. L3 or the
+        # replay boundary resets the counter before the clean pass.
+        passes=[]
+        for rounds,weight in re.findall(r'ENG_SHOT rounds=(\d+) aim=(\d+)',runtime):
+            remaining=int(rounds)
+            if remaining==305:passes.append([])
+            if not passes or remaining!=305-len(passes[-1]):
+                raise RuntimeError('Unexpected R2 counter in game log')
+            passes[-1].append(int(weight))
+        if len(passes)!=(len(obs_names) if obs else 2) or any(not {0,256}.issubset(p) for p in passes):
+            raise RuntimeError('Missing R2 with or without L2 in a capture pass')
+        print('R2 events per pass',list(map(len,passes)),flush=True)
     shots=[]
     if play:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
@@ -419,6 +454,7 @@ if marcus:
             if abs(last-first-7203)>180:raise RuntimeError('Unexpected PS1 duration')
             filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*7203/{last-first},'
                      'fps=60,tpad=stop_mode=clone:stop_duration=0.12,setsar=1')
+            if cpu100:name='cpu100' if name=='replay' else 'cpu100-clean'
             sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-an','-vf',filters,
                     '-frames:v','7203','-c:v','libx264','-preset','veryfast','-crf','12',
                     '-threads','3','-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
@@ -454,6 +490,26 @@ if marcus:
             sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-vf',filters,
                     '-frames:v','1242','-an','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                     '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
+    elif aim:
+        rows=[tuple(map(int,row)) for row in re.findall(
+            r'ENG_WALK seq=\d+ .*?speed=(\d+) paused=0 hud=(\d+) dropped=(\d+) roadie=(\d+) cross=(\d+) jog=(\d+) aim=(\d+) yaw=(-?\d+) pitch=(-?\d+)',runtime)]
+        if any(v[2] for v in rows):raise RuntimeError('Dropped geometry during L2')
+        for hud in (1,0):
+            samples=[v for v in rows if v[1]==hud]
+            aimed=[v for v in samples if v[6]==256]
+            if not any(v[0]==0 for v in aimed) or not any(v[0]>0 for v in aimed):
+                raise RuntimeError('Expected stationary and moving L2')
+            if len({v[7] for v in aimed})<2 or len({v[8] for v in aimed})<2:
+                raise RuntimeError('Expected both camera axes with L2')
+            if any(v[3] or v[5] for v in aimed) or samples[-1][6]:
+                raise RuntimeError('Expected walking during L2 and release at the end')
+            stages=[(256,1,256,0),(0,1,0,256),(256,1,256,0)]
+            for v in samples:
+                if stages and v[3:7]==stages[0]:stages.pop(0)
+            if stages:raise RuntimeError('L2 did not interrupt and resume Cross')
+            print('L2 HUD',hud,'verified idle, strafe, camera, Cross, release')
+        extract('aim',0,13.2)
+        extract('aim-clean',14,13.2)
     elif sprint:
         rows=[tuple(map(int,row)) for row in re.findall(
             r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=\d+ phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+) roadie=(\d+) cross=(\d+) jog=(\d+)',runtime)]

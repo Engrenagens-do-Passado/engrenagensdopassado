@@ -1,13 +1,13 @@
 // Shoulder camera. World and skinned coordinates use 1/64 mesh units.
 namespace yard {
 constexpr int lens=252;
-bool zooming=false;
+int focusX,focusZ;
 int centre, pivot, distance, shoulder, tiltCos, tiltSin, horizon, sideSin, sideCos;
 Point actor;
 unsigned triangles=0, peak=0;
 Point rotate(int x,int z){
-    x-=motion.CameraX;
-    z-=motion.CameraZ;
+    x-=focusX;
+    z-=focusZ;
     return {((x*motion.ViewCos-z*motion.ViewSin)>>10)-shoulder,0,
             (x*motion.ViewSin+z*motion.ViewCos)>>10};
 }
@@ -16,20 +16,26 @@ Point tilt(int x,int y,int z){
     return {x,(down*tiltCos-z*tiltSin)>>10,distance+((z*tiltCos+down*tiltSin)>>10)};
 }
 void setup(bool close){
-    pivot=(close?124:90)*64;
-    distance=(close?200:304)*64;
-    shoulder=(close?45:25)*64;
-    centre=close?151:122;
-    // Follow the lowered shoulders smoothly on the walk-to-run crossfade.
-    pivot-=motion.RoadieWeight*8;
-    if(zooming){distance=148*64;shoulder=48*64;pivot=137*64;centre=144;}
-    int pitch=(close?960:1780)-motion.Pitch;
+    // Ease the shoulder view in on the same clock as the pose. Remove follow
+    // lag at full aim to keep lateral movement clear of the screen centre.
+    const int t=motion.AimWeight;
+    const int a=t*t*(768-2*t)>>16;
+    focusX=blend(motion.CameraX,motion.X,a);
+    focusZ=blend(motion.CameraZ,motion.Z,a);
+    pivot=blend((close?124:90)*64-motion.RoadieWeight*8,141*64,a);
+    distance=blend((close?200:304)*64,44*64,a);
+    shoulder=blend((close?45:25)*64,41*64,a);
+    centre=blend(close?151:122,120,a);
+    int pitch=blend(close?960:1780,0,a)-motion.Pitch;
     tiltSin=motion.Wave(pitch);
     tiltCos=motion.Wave(pitch+16384);
     horizon=centre-lens*tiltSin/tiltCos;
     actor=rotate(motion.X,motion.Z);
 }
 Point screen(Point p){
+    // In the close shoulder view the back of the torso and its floor shadow
+    // can pass behind the camera. Keep their projection outside the viewport.
+    if(p.z<4*64)p.z=4*64;
     return {clamp(160+p.x*lens/p.z,-310,630),clamp(centre+p.y*lens/p.z,-125,365),p.z};
 }
 Point world(int x,int y,int z){

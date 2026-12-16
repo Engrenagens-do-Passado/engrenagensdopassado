@@ -11,6 +11,8 @@ PACKAGE = 'COG/COG_Soldiers/COG_MarcusFenix.upk'
 HASH = 'c18d7770be894b696a308788cbcb78c8a590b868059e25d37d371b9120b8a4a5'
 PROP_PACKAGE = 'COG/COG_Weapons/COG_AssaultRifle/COG_AssaultRifle.upk'
 PROP_HASH = '4b95aa043671e32436ca20b098315ea12c932a6c13c00c94d530461a08a8d854'
+HUD_PACKAGE = 'Interface/Warfare_HUD.upk'
+HUD_HASH = 'cace8fc73513c758420b71a6b10037a948dd2e5290ada184e6f2ee2498da4d99'
 # Sequence name, track table, nominal frames. Intervals are 1/30 s.
 CLIPS = (
     ('IDLE', 882170, 50), ('WALK', 475430, 40), ('RUN', 2583042, 20),
@@ -21,7 +23,9 @@ CLIPS = (
 WALK_CLIPS = (CLIPS[0], CLIPS[1], ('BACK', 357806, 40),
               ('LEFT', 622342, 40), ('RIGHT', 743254, 40), CLIPS[3],
               CLIPS[2], ('RUN BACK', 1959278, 20),
-              ('RUN LEFT', 2973934, 20), ('RUN RIGHT', 3255926, 20))
+              ('RUN LEFT', 2973934, 20), ('RUN RIGHT', 3255926, 20),
+              ('AIM IDLE', 1848610, 50), ('AIM FORWARD', 1314550, 40),
+              ('AIM BACK', 1191830, 40), ('AIM LEFT', 1603782, 40), ('AIM RIGHT', 1049690, 40))
 FACES = 768
 BONES = 108
 PAGES = 4
@@ -36,6 +40,39 @@ def package(name=PACKAGE,checksum=HASH):
     if sha256(data).hexdigest() != checksum:
         raise SystemExit('Unsupported PC package: '+name)
     return data
+
+
+def aim_hud():
+    """Pack the five original HUD layers into spare VRAM below the 64x64 backdrop."""
+    from PIL import Image
+    data=package(HUD_PACKAGE,HUD_HASH)
+    def texture(name,offset,w,h):
+        return decode_texture(data,offset,w,h,False,name)
+    atlas=np.zeros((54,64),dtype='<u2')
+    def place(x,y,src,w,h,mask=False):
+        pixels=np.array(src.resize((w,h),Image.Resampling.LANCZOS),dtype=np.uint16)
+        r,g,b,a=pixels.transpose(2,0,1)
+        if mask:
+            # The plate darkens the scene using the PS1 half-blend bit.
+            color=np.where(a>=92,0x0421,np.where(a>=24,0x8000,0))
+        else:
+            rgb=(r>>3)|((g>>3)<<5)|((b>>3)<<10)
+            color=np.where(a>=48,np.maximum(1,rgb)|np.where(a<112,0x8000,0),0)
+        atlas[y:y+h,x:x+w]=color
+    place(0,0,texture('HUD_Xhair_COG_Assault',279686,128,128),32,32)
+    icon=texture('WarfareHUD_main',744794,512,512).crop((197,10,295,53))
+    place(32,0,icon,30,13)
+    font=texture('Warfare_HUD_Fonts_Euro36',88231,256,128)
+    for digit,(left,right) in enumerate(((69,89),(94,111),(121,141),(147,167),(171,193),
+                                         (199,219),(225,245),(1,21),(28,48),(53,73))):
+        top=7 if digit<7 else 51
+        place(32+6*(digit%5),14+7*(digit//5),font.crop((left,top,right,top+26)),5,7)
+    tick=texture('HUD_Weapon_T_Ammo',455276,16,16).crop((1,1,3,8))
+    place(0,32,tick,1,3)
+    atlas[32:35,2:52:2]=atlas[32:35,:1]
+    plate=texture('COG_HUD_ammo_weapon',85564,256,128).crop((1,11,164,57))
+    place(0,36,plate,64,18,mask=True)
+    return b'HUD1'+atlas.tobytes()
 
 
 def prop_mesh():
@@ -132,7 +169,7 @@ def animate(data, rig, clip):
         else:
             for j in range(3):
                 t[:,k,j] = np.interp(np.linspace(0,n-1,frames),np.arange(n),keys[:,j])
-        q = rotation_keys(data,stream+b,m,name in ('IDLE','HEADSET'))
+        q = rotation_keys(data,stream+b,m,name in ('IDLE','HEADSET','AIM IDLE'))
         if m!=1 and m!=frames:
             q = Slerp(np.arange(m),q)(np.linspace(0,m-1,frames))
         r[:,k] = q.as_matrix()
@@ -259,21 +296,42 @@ def viewer_data(lancer=False, walk=False):
     polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
     motion = bytearray()
     lengths = []
+    # In this rig the contiguous Spine_02 subtree includes both arms and
+    # the head. The pelvis and legs stay in the directional walk cycle.
+    torso = slice(4,91)
+    upper_begin,upper_end = np.searchsorted(palette,[torso.start,torso.stop]) if walk else (0,0)
     clips = WALK_CLIPS if walk else CLIPS
     for clip in clips:
         t,r = animate(data,rig,clip)
-        frames = clip[2]
+        # Sample the aim cycles every five ticks after decoding the full tracks.
+        # The PS1 interpolates between keys at the same phase as the base walk.
+        if clip[0].startswith('AIM '):
+            t,r = t[::5],r[::5]
+            if clip[0]=='AIM IDLE':
+                upper_pos=t[:,torso]-t[:,3:4]
+                upper_rot=r[:,torso]
+            else:
+                # Carry the raised pose through the step, anchored at Spine_01.
+                key=np.arange(len(t))*len(upper_pos)//len(t)
+                t[:,torso]=t[:,3:4]+upper_pos[key]
+                r[:,torso]=upper_rot[key]
+        frames = len(t)
         lengths.append(frames)
         matrices = np.concatenate((quantize(r[:,palette],4096).reshape(frames,len(palette),9),
                                    quantize(t[:,palette],64)),axis=2)
         motion.extend(matrices.astype('<i2').tobytes())
-    # The last bank of the fixed MRC1 header holds all four run directions.
+    # The last bank of the fixed MRC1 header holds the run and aim cycles.
     if walk:
-        if lengths[6:]!=[20]*4:
-            raise ValueError('Expected four synchronized run cycles')
+        if lengths[6:]!=[20]*4+[10]+[8]*4:
+            raise ValueError('Unexpected run or aim cycle lengths')
         lengths[6:]=[sum(lengths[6:])]
-    header = struct.pack('<4s5H7H2H',b'MRC1',len(points),len(tri),len(palette),len(lengths),sum(lengths),*lengths,lancer,walk)
+    header = struct.pack('<4s5H7HHBB',b'MRC1',len(points),len(tri),len(palette),len(lengths),sum(lengths),
+                         *lengths,lancer,upper_begin,upper_end)
     result = header + pages + vert + polygons + motion
+    if walk:
+        result += bytes(-len(result)%4) + aim_hud()
+        if len(result)>MARCUS_BYTES-(4+2*621*4):
+            raise ValueError('HUD would overlap the two replay tracks')
     if len(result)>MARCUS_BYTES:
         raise ValueError(f'Viewer overflow: {len(result)} bytes')
     print(f'Marcus: {len(faces)+(1530 if lancer else 0)} -> {len(tri)} triangles, {len(points)} vertices, '

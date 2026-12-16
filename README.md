@@ -27,14 +27,20 @@ Compile com `.\ps1.ps1 -Walk` e execute `.\capture.ps1 -Play` no PowerShell. O e
 | Analógico esquerdo | W A S D | Inclinar pouco para andar e até o fim para correr em pé. WASD equivale à inclinação máxima |
 | Segurar L1 | Segurar Shift ou H | Caminhar mesmo com o analógico no máximo |
 | Analógico direito | Q / E e U / I | Girar para a esquerda ou direita e olhar para cima ou baixo |
+| Segurar L2 | Segurar J | Mirar por cima do ombro, parado ou caminhando. O analógico direito orienta a mira |
+| R2 | K | Tocar para um disparo ou segurar para repetir, com ou sem L2 |
 | Segurar X (cruz) | Segurar X | Fazer a corrida abaixada (Roadie Run). Ao soltar, o ritmo volta a depender do analógico e de L1 |
 | Start | Enter | Pausar e retomar |
 | L3 | V | Voltar ao centro da pista |
 | Quadrado | Z | Alternar o painel |
 
-A câmera gira em torno do Marcus mesmo parado. Na caminhada e na corrida em pé, ele acompanha a orientação da câmera. Cada ritmo tem quatro ciclos direcionais do Gears. Nas diagonais, os ciclos se misturam sem perder a fase da passada. Na corrida abaixada, Marcus vira para a direção do movimento. A Lancer continua como acessório visual. A cena é silenciosa.
+A câmera gira em torno do Marcus mesmo parado. Na caminhada e na corrida em pé, ele acompanha a orientação da câmera. Cada ritmo tem quatro ciclos direcionais do Gears. Nas diagonais, os ciclos se misturam sem perder a fase da passada. Na corrida abaixada, Marcus vira para a direção do movimento.
 
 A demo começa a misturar caminhada e corrida acima de 80 e chega à corrida normal em 112, na escala de 0 a 127 do analógico. Com o analógico no máximo, a corrida normal atinge o dobro da velocidade da caminhada e a abaixada, o triplo. Esses valores são ajustes da demo. Uma troca completa de ritmo leva seis passos de simulação (200 ms). O botão inferior do controle SDL corresponde à cruz do DualShock. Segurar X parado mantém o repouso.
+
+O gatilho esquerdo do controle SDL aciona L2. O Marcus gira com a câmera e mantém a pose de mira da cintura para cima nas quatro direções. A inclinação acompanha o tronco e os braços. L2 tem prioridade sobre as corridas. Soltar L2 retoma o ritmo dos comandos ainda pressionados. A demonstração automática `.\capture.ps1 -Aim` inclui mira parada, movimento lateral, inclinação, transições com X e disparos com e sem L2. O quadrado alterna o painel de desempenho e preserva o retículo.
+
+O gatilho direito do controle SDL aciona R2. A [demonstração de L2 e R2](http://192.168.15.12:8794/#footage/walk/20261216-122127Z-walk-aim-cd196bb9b94b.mp4) mostra o clarão, o recuo e os impactos na sala. O retículo, o ícone e os números do canto superior direito usam texturas da instalação local do Gears. A barra se recompõe automaticamente enquanto houver reserva. A sala de teste ainda não tem inimigos nem cálculo de dano.
 
 Para repetir o teste sem abrir janela, use `.\capture.ps1 -Walk`. Ele percorre as oito direções, valida o retorno ao repouso e exige zero triângulos descartados. O [filtro Locomoção em Footage](http://192.168.15.12:8794/#footage) reúne os vídeos com painel, sem painel e as sessões livres.
 
@@ -52,17 +58,17 @@ O arquivo registra milissegundos desde o início, direção de WASD (direita e f
 
 ### Repetir a sessão do OBS no PS1
 
-Em [Features](http://192.168.15.12:8794/#features), o vídeo inteiro do PC fica à esquerda. O PS1 à direita desenha o personagem e uma sala de teste durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
+Em [Features](http://192.168.15.12:8794/#features), o vídeo inteiro do PC fica à esquerda. As outras duas colunas mostram o PS1 a 400% e 100% de CPU no DuckStation. As duas usam 8 MiB de RAM e desenham o personagem na sala de teste durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
 
-Compile com `.\ps1.ps1 -Obs` e use `.\capture.ps1 -Obs` para as passagens com painel e sem painel. Acrescente `-CleanOnly` para repetir apenas a segunda. Este perfil requer o Gears e o CSV local desta tomada em `footage/inputs`. O lançador confere a assinatura do CSV e anexa 28.816 bytes de comandos aos recursos do personagem. O vídeo do OBS fica exclusivamente no comparador e no arquivo de gravações. O PS1 calcula o hash das 3.602 amostras recebidas e informa os descartes de geometria no fim de cada passagem.
+Compile uma vez com `.\ps1.ps1 -Obs`. Execute `.\capture.ps1 -Obs` para gravar a 400% e `.\capture.ps1 -Cpu100` para gravar a 100% com o mesmo executável. Cada comando gera uma passagem com painel e outra sem painel. Acrescente `-CleanOnly` para repetir apenas a segunda. Este perfil requer o Gears e o CSV local desta tomada em `footage/inputs`. O lançador confere a assinatura do CSV e anexa 28.816 bytes de comandos aos recursos do personagem. O vídeo do OBS fica exclusivamente no comparador e no arquivo de gravações. O PS1 calcula o hash das 3.602 amostras recebidas e informa os descartes de geometria no fim de cada passagem.
 
-O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito aproxima a câmera. A simulação desta cena cobre locomoção, orientação e enquadramento. O ganho do mouse é aproximado e giros rápidos podem saturar o analógico. O perfil não simula os outros botões nem as colisões do nível original.
+O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito do mouse aciona [Mira L2](http://192.168.15.12:8794/#features@6096) e o esquerdo aciona [Disparo R2](http://192.168.15.12:8794/#features@6412). O ganho do mouse e o enquadramento são aproximações. As colisões são as da sala de teste.
 
 ### Painel de desempenho
 
-O PS1 desenha o painel no canto superior direito. A taxa de renderização usa os quadros enviados em uma janela de 30 VBlanks NTSC. A simulação é de 30 Hz. A RAM em KiB inclui a imagem carregada, BSS, o heap alcançado na inicialização, os pacotes adicionais ativos e a profundidade da pilha no momento da leitura. A estimativa exclui as áreas do sistema, a VRAM e a RAM de áudio.
+O PS1 usa o mesmo `Ps1PerformancePanel` do Demo Disc, no canto superior esquerdo. Em versões da plataforma anteriores a `rendering/Ps1PerformancePanel.hpp`, o jogo desenha os mesmos dados com sua própria fonte. FPS e RAM em KiB ocupam as duas primeiras linhas. A RAM inclui o espaço até o limite alcançado pelo heap e a pilha em uso. Exclui as áreas do sistema, a VRAM e a RAM de áudio.
 
-No teste de locomoção no DuckStation em Linux, com CPU a 400% e 8 MiB, as amostras do painel indicaram 60,0 FPS e 1.302 KiB. O log confirmou as oito direções e o repouso, com zero descartes. A validação usou entradas de teclado no DualShock emulado. Revisões usadas no build, Helengine `acadeaef3` e plataforma PS1 `865e3d4`.
+A terceira linha mostra **Update | Draw**, em ms de CPU por quadro. Update mede leitura dos comandos e simulação. Draw inclui animação, preparação e envio da cena. O painel atualiza a cada meio segundo usando o contador HSync do PS1, com resolução de 64 µs. A simulação roda a 30 Hz. A média de Update pode aparecer como 0,0 ms por arredondamento. O log `ENG_STATS` também informa as médias em microssegundos.
 
 ## Visualizador de animações do Marcus
 

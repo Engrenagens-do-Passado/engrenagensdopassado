@@ -207,8 +207,12 @@ dialog[open]{animation:reveal .2s cubic-bezier(.16,1,.3,1)}
 @media(max-width:880px){.pcKeys{gap:5px;height:79px}.wasd{grid-template-columns:repeat(3,21px)}.wasd kbd{height:21px}.mouseKeys{width:29px;height:48px}}
 .stick{fill:#343840;color:#a7aab2;stroke:currentColor}
 .stick.active{color:var(--lit);fill:#222123}
-#crossButton.held circle{fill:var(--lit);stroke:white}
-#crossButton.held path{stroke:#16171a}
+.crossButton.held circle{fill:var(--lit);stroke:white}
+.crossButton.held path{stroke:#16171a}
+:is(.l2Button,.r2Button) path{fill:#434852;stroke:#747881}
+:is(.l2Button,.r2Button) text{fill:#eee}
+:is(.l2Button,.r2Button).held path{fill:var(--lit);stroke:white}
+:is(.l2Button,.r2Button).held text{fill:#16171a}
 .padInfo{min-width:172px;font-size:13px;color:var(--dim)}
 .padInfo strong{display:block;color:var(--fg);font-size:15px}
 .padInfo span{display:block;font-size:12px;margin-bottom:6px}
@@ -273,4 +277,56 @@ dialog[open]{animation:reveal .2s cubic-bezier(.16,1,.3,1)}
   .feature #marks{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
   .feature #marks button{padding:4px 2px;font-size:11px}
   .feature #marks time{font-size:11px}
+}
+
+/* The two PS1 views use the same clock and native 4:3 aspect ratio. */
+.feature main:has(#stage.triple:not(.over)){max-width:min(1860px,calc(max(260px,100dvh - 507px)*40/9 + 2 * var(--pad) + 28px))}
+.feature #stage.triple:not(.over){grid-template-columns:minmax(0,16fr) repeat(2,minmax(0,12fr))}
+#stage.triple .c{aspect-ratio:4/3;grid-column:3}
+#stage .caption.stock{grid-column:3}
+#stage .caption strong{font-weight:600}
+.stock b{background:#a9c6ff}
+#stockTake{margin-left:auto;text-decoration:none;font-size:12px;color:#a9c6ff}
+#stockTake:hover{text-decoration:underline}
+#stage.over :is(#stockCaption,#stockScreen,#stockPad,#metrics100){display:none}
+.metrics{display:grid;grid-row:3;grid-template-columns:repeat(4,minmax(0,1fr));padding:9px 0;
+  font-size:clamp(10px,.8vw,13px);color:var(--dim);border-bottom:1px solid var(--line);text-align:center}
+.metrics div+div{border-left:1px solid var(--line)}
+.metrics b{display:block;color:#9adacb;font:600 clamp(15px,1.25vw,21px) var(--mono);margin-top:3px}
+#metrics400{grid-column:2}
+#metrics100{grid-column:3}
+#metrics100 b{color:#a9c6ff}
+#stockPad{--lit:#a9c6ff;grid-column:3}
+#stage:has(.metrics:not([hidden])) .padRow{grid-row:4}
+#stage:has(.metrics:not([hidden])) #xboxPad{grid-row:3/5;align-self:center}
+#stage.triple:not(.over) .padRow{gap:clamp(6px,1vw,16px)}
+#stage.triple:not(.over) .padArt{width:clamp(104px,10vw,162px)}
+@media(min-width:801px) and (max-width:1170px){
+  #stage.triple:not(.over) .padInfo{min-width:0;width:48%;font-size:11px}
+  #stage.triple:not(.over) .padInfo span{font-size:10px}
+  #stage.triple:not(.over) .caption{font-size:12px;gap:4px}
+  #stage.triple:not(.over) .caption select{font-size:11px}
+  #stage.triple:not(.over) .padArt{width:42%}
+  #stage.triple:not(.over) .metrics{font-size:10px}
+}
+@media(max-width:800px){
+  .feature #stage.triple:not(.over){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px}
+  #stage.triple:not(.over) .original{grid-area:1/1/2/3}
+  .feature #stage.triple:not(.over) .screen.a{grid-area:2/1/3/3;aspect-ratio:16/9;max-height:34vh}
+  #stage.triple:not(.over) #xboxPad{grid-area:3/1/4/3;flex-direction:row;gap:20px}
+  #stage.triple:not(.over) .caption.ps{grid-area:4/1}
+  #stage.triple:not(.over) #stockCaption{grid-area:4/2}
+  #stage.triple:not(.over) .screen.b{grid-area:5/1}
+  #stage.triple:not(.over) .screen.c{grid-area:5/2}
+  #stage.triple:not(.over) #metrics400{grid-area:6/1}
+  #stage.triple:not(.over) #metrics100{grid-area:6/2}
+  #stage.triple:not(.over) #dualPad{grid-area:7/1}
+  #stage.triple:not(.over) #stockPad{grid-area:7/2}
+  #stage.triple:not(.over) .caption{font-size:12px}
+  #stockTake{grid-column:1/3;margin:auto}
+}
+@media(max-width:580px){
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:6px}
+  .metrics div:nth-child(3){border-left:none}
+  #stage.triple:not(.over) .caption{font-size:11px}
 }

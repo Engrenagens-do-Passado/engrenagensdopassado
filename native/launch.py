@@ -35,7 +35,7 @@ def main():
             layers=layers[:-len(replay)]+replay
     if '--obs' in flags:
         from obs import prepare
-        layers+=prepare()
+        layers+=prepare(cpu100='--cpu100' in flags)
     if len(layers) != payload_size(menu,marcus,'--obs' in flags):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode

@@ -8,7 +8,9 @@ namespace Engrenagens {
         public const int LimitX=480*64, LimitZ=560*64, Stride=192, Fade=6;
         public int X, Z, CameraX, CameraZ, Phase, Idle, Speed, Weight;
         public int Forward, Back, Left, Right, Index, SumX, SumZ, Moving;
-        public int JogWeight, RoadieTicks, RoadieWeight;
+        public int JogWeight, RoadieTicks, RoadieWeight, AimTicks, AimWeight, HudTicks;
+        public int Rounds, Gauge, Refill, FireDelay, Flash, RaiseWeight, ActionTicks;
+        public bool Shot;
         // 65536 units per revolution. Positive yaw turns right, pitch looks up.
         public int Yaw, Pitch, Facing, ViewSin, ViewCos;
 #if __cplusplus
@@ -42,11 +44,31 @@ namespace Engrenagens {
             X=CameraX=0;
             Z=CameraZ=-200*64;
             Phase=11*256;
-            JogWeight=RoadieTicks=RoadieWeight=0;
+            JogWeight=RoadieTicks=RoadieWeight=AimTicks=AimWeight=HudTicks=0;
+            Rounds=306; Gauge=66;
+            Refill=FireDelay=Flash=RaiseWeight=ActionTicks=0;
+            Shot=false;
             Idle=Speed=Weight=Index=SumX=SumZ=Forward=Back=Left=Right=Moving=0;
             for(int i=0;i<Fade;i++) HistoryX[i]=HistoryZ[i]=0;
         }
-        public void Tick(int lx,int ly,int rx,int ry,bool cross=false,bool walkOnly=false) {
+        public void Tick(int lx,int ly,int rx,int ry,bool cross=false,bool walkOnly=false,bool aim=false,bool fire=false) {
+            // All effects are driven by simulation ticks, independent of render FPS.
+            if(Refill>0 && --Refill==0)Gauge=Clamp(Rounds,0,66);
+            if(Flash>0)Flash--;
+            if(FireDelay>0)FireDelay-=2;
+            Shot=fire && FireDelay<=0 && Gauge>0 && Rounds>0;
+            if(Shot){
+                Rounds--; Gauge--;
+                FireDelay=5+Clamp(FireDelay,-1,0);
+                Flash=2;
+                if(Gauge==0 && Rounds>0)Refill=45;
+            }else if(!fire && FireDelay<0)FireDelay=0;
+            ActionTicks=Shot?10:Clamp(ActionTicks-1,0,10);
+            bool raised=aim || ActionTicks>0;
+            AimTicks=Clamp(AimTicks+(aim?1:-1),0,Fade);
+            AimWeight=AimTicks*256/Fade;
+            RaiseWeight=Shot?256:Clamp(RaiseWeight+(raised?43:-43),0,256);
+            HudTicks=(raised || fire || Refill>0)?45:Clamp(HudTicks-1,0,45);
             int look=Radius(rx,ry);
             Yaw=(Yaw+10*Axis(rx,look,14))&65535;
             Pitch=Clamp(Pitch+5*Axis(ry,look,14),-5300,2900);
@@ -75,18 +97,18 @@ namespace Engrenagens {
             // Low stick travel walks. The upper range blends to an upright run.
             // Keep this base gait active under the X override so releasing X
             // returns directly to the gait selected by the stick.
-            int jog=walkOnly?0:Clamp((radius-80)*8,0,256);
+            int jog=(walkOnly || raised)?0:Clamp((radius-80)*8,0,256);
             int ramp=(256+Fade-1)/Fade;
             JogWeight=Speed==0?0:JogWeight+Clamp(jog-JogWeight,-ramp,ramp);
-            RoadieTicks=Speed==0?0:Clamp(RoadieTicks+((cross && radius>18)?1:-1),0,Fade);
+            RoadieTicks=Speed==0?0:Clamp(RoadieTicks+((cross && !raised && radius>18)?1:-1),0,Fade);
             RoadieWeight=RoadieTicks*256/Fade;
             int stride=Stride*(256+JogWeight+((512-JogWeight)*RoadieWeight>>8))>>8;
             X=Clamp(X+wx*stride/(127*1024),-LimitX,LimitX);
             Z=Clamp(Z+wz*stride/(127*1024),-LimitZ,LimitZ);
             // Walk and upright run can strafe. Roadie turns into the movement.
-            if(Speed>0){
-                int target=Yaw+(RoadieWeight>=128?Bearing(x,z):0);
-                int turn=RoadieWeight>0?5500:2400;
+            if(Speed>0 || raised){
+                int target=Yaw+(!raised && RoadieWeight>=128?Bearing(x,z):0);
+                int turn=(raised || RoadieWeight>0)?5500:2400;
                 Facing=(Facing+Clamp(((target-Facing+32768)&65535)-32768,-turn,turn))&65535;
             }
             CameraX+=(X-CameraX)/6;

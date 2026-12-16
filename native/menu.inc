@@ -400,8 +400,9 @@ void render(){
         middle(135,"PRESS START",gray(100+sn(clockTicks*4)/36),8);
         middle(192,"2006 EPIC GAMES",dim,6,true);
     }else{
-        text(29,32,screens[page].name,normal,9);
-        sprite(28,41,160,6,140,28,112,6,dim,15);
+        const int heading=settings.fps?128:29;
+        text(heading,32,screens[page].name,normal,9);
+        sprite(heading-1,41,160,6,140,28,112,6,dim,15);
         if(page==Credits){
             sprite(120,78,79,24,160,180,79,24,normal,10);
             middle(113,"EPIC GAMES",normal);

@@ -142,6 +142,30 @@ class ReviewTest(TestCase):
             self.assertLess(ticks[-1],621)
             self.assertTrue(all(n in ticks for n,label in route['cues']))
 
+    def test_obs_metrics_follow_the_video_hash(self):
+        directory=server.ROOT/'data'
+        directory.mkdir(exist_ok=True)
+        metrics=directory/'metrics-abcdef123456.json'
+        metrics.write_text('{"track":')
+        self.addCleanup(metrics.unlink)
+        keys=['obs/20261216-122300Z-obs-replay-abcdef123456.mp4',
+              'obs/20261216-122347Z-obs-cpu100-123456abcdef.mp4']
+        for key in keys:
+            path=server.FOOTAGE/key
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(b'abc')
+            self.addCleanup(path.unlink)
+        def videos():
+            return {v['key']:v for v in json.loads(self.request('/api/footage'))}
+        self.assertNotIn('metrics',videos()[keys[0]])
+        previous=self.tag
+        sample=dict(track='2973951393', samples=[[550,590,1373,64,7800]])
+        metrics.write_text(json.dumps(sample))
+        takes=videos()
+        self.assertNotEqual(previous,self.tag)
+        self.assertEqual(takes[keys[0]]['metrics'],sample)
+        self.assertNotIn('metrics',takes[keys[1]])
+
     def test_obs_requires_the_archived_video(self):
         key='obs/20261216-023338Z-obs-pc-123456789abc.mp4'
         source=server.FOOTAGE/key

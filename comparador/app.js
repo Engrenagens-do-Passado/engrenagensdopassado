@@ -37,7 +37,7 @@ function symbol(id,name,label) {
   $(id).setAttribute('aria-label',label)
   $(id).replaceChildren(icon(name))
 }
-const ref=$('ref'), ps=$('ps1'), bar=$('timeline'), dialog=$('dialog')
+const ref=$('ref'), ps=$('ps1'), stock=$('stock'), bar=$('timeline'), dialog=$('dialog')
 const longplayFrame=1001/30000
 let frame=longplayFrame
 function reference(src,t){
@@ -235,18 +235,22 @@ function capture(src,name) {
   $('offset').value=(row?.offset??0).toFixed(3)
 }
 function sync(force=false) {
-  if (!linked || !row || !ps.readyState) return
+  if (!linked || !row) return
   const t=ref.currentTime-row.start+(localURL?+$('offset').value:row.offset)
-  const outside=t<-.001 || t>=ps.duration+(row.feature ? .05 : 0)
-  $('outside').hidden=!outside
-  const play=running && !buffering && !outside && !ref.seeking && !ref.paused
-  if (!play) ps.pause()
-  const target=clamp(t,0,Math.max(0,ps.duration-.001))
-  if (force || (!ps.seeking && Math.abs(ps.currentTime-target)>.075)) ps.currentTime=target
-  if (play && ps.paused) ps.play().catch(e=>{if(e.name!=='AbortError') pause()})
+  for(const video of [ps,stock]){
+    if(!video.readyState || (video===stock && !stock.getAttribute('src')))continue
+    const outside=t<-.001 || t>=video.duration+(row.feature ? .05 : 0)
+    if(video===ps)$('outside').hidden=!outside
+    const play=running && !buffering && !outside && !ref.seeking && !ref.paused
+    if(!play)video.pause()
+    const target=clamp(t,0,Math.max(0,video.duration-.001))
+    if(force || (!video.seeking && Math.abs(video.currentTime-target)>.075))video.currentTime=target
+    if(play && video.paused)video.play().catch(e=>{if(e.name!=='AbortError')pause()})
+  }
 }
 function display(t) {
   if(row.feature)displayPads(t-row.start)
+  if(row.feature==='obs')displayMetrics(t-row.start)
   const current=Math.floor(t/frame)
   // Show the frame timestamp while parked at a checkpoint.
   const shown=Math.abs(t-frameTime(current))<.00001 ? current*frame : t
@@ -277,6 +281,7 @@ function pause() {
   cancelAnimationFrame(anim)
   ref.pause()
   ps.pause()
+  stock.pause()
   symbol('play','play','Reproduzir')
 }
 function tick() {
@@ -312,11 +317,13 @@ function toggle() {
   tick()
 }
 function step(n) { pause(); seek(ref.currentTime+n*frame) }
-ref.onwaiting=()=>{buffering=true;ps.pause()}
+ref.onwaiting=()=>{buffering=true;ps.pause();stock.pause()}
 ref.onplaying=()=>{buffering=false;sync(true)}
 ref.onseeked=()=>{if(row) sync(true)}
 ref.onerror=()=>notice('Falha ao abrir a referência. Confira a conexão com o Linux.')
 ps.onloadedmetadata=()=>sync(true)
+stock.onloadedmetadata=()=>sync(true)
+stock.onerror=()=>{if(stock.getAttribute('src')){stockView(null,null);notice('Captura de 100% indisponível.')}}
 ps.onerror=()=>{if(linked){pause();notice('Captura indisponível. Escolha um MP4 compatível.');capture('','')}}
 $('pair').onclick=()=>mode(false)
 $('overlay').onclick=()=>mode(true)
@@ -338,7 +345,7 @@ $('audio').onclick=()=>{
   ref.muted=!ref.muted
   symbol('audio',ref.muted?'muted':'audio',(ref.muted?'Ativar':'Silenciar')+' áudio da referência')
 }
-$('speed').onchange=()=>ref.playbackRate=ps.playbackRate=+$('speed').value
+$('speed').onchange=()=>ref.playbackRate=ps.playbackRate=stock.playbackRate=+$('speed').value
 $('loop').onclick=()=>pressed('loop',loop=!loop)
 $('search').oninput=()=>renderList()
 $('filter').onclick=()=>{pressed('filter',onlyLinked=!onlyLinked);renderList(true)}
@@ -475,7 +482,7 @@ function drawPad(id,xbox){
   const dpad=xbox?'56 55':'36 35'
   const button=(i,color,glyph)=>{
     const [x,y]=[[0,-11],[11,0],[0,11],[-11,0]][i]
-    return '<g '+(!xbox && i===2?'id="crossButton" ':'')+'transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
+    return '<g '+(!xbox && i===2?'class="crossButton" ':'')+'transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
       (xbox?'<text text-anchor="middle" y="2.8" fill="'+color+'" font-size="8" font-weight="700">'+glyph+'</text>':
       '<path d="'+glyph+'" fill="none" stroke="'+color+'" stroke-width="1.3"/>')+'</g>'
   }
@@ -484,6 +491,8 @@ function drawPad(id,xbox){
     [['#75ccbf','M0 -3L3 2H-3Z'],['#ed7775','M-3 0a3 3 0 1 1 6 0a3 3 0 1 1 -6 0'],['#8ab0e8','M-2.5 -2.5L2.5 2.5M-2.5 2.5L2.5 -2.5'],['#eeb0cd','M-2.5 -2.5h5v5h-5Z']]
   host.innerHTML='<svg class="padArt" viewBox="0 0 160 100" aria-hidden="true">'+
     '<path d="M23 20L29 5Q40 1 50 6L52 18 M108 18L110 6Q120 1 131 5L137 20" fill="#434852" stroke="#747881"/>'+
+    (xbox?'':'<g class="l2Button"><path d="M26 16L29 5Q40 1 50 6L51 14Z"/><text x="40" y="11" text-anchor="middle" font-size="8" font-weight="700">L2</text></g>')+
+    (xbox?'':'<g class="r2Button"><path d="M134 16L131 5Q120 1 110 6L109 14Z"/><text x="120" y="11" text-anchor="middle" font-size="8" font-weight="700">R2</text></g>')+
     '<path d="'+shape+'" stroke="'+(xbox?'#ecece4':'#858894')+'" stroke-width="1.3" fill="'+(xbox?'#cbcdd0':'#464951')+'"/>'+
     '<g transform="translate('+dpad+')"><circle r="14" fill="#252932"/><path d="M-4 -11H4V-4H11V4H4V11H-4V4H-11V-4H-4Z" fill="#666c75" stroke="#888d96"/></g>'+
     '<g transform="translate(123 34)">'+faces.map(([c,g],i)=>button(i,c,g)).join('')+'</g>'+
@@ -508,7 +517,8 @@ function drawPad(id,xbox){
     }
   }
 }
-const controllers=[drawPad('xboxPad',true),drawPad('dualPad',false)]
+const controllers=[drawPad('xboxPad',true),drawPad('dualPad',false),drawPad('stockPad',false)]
+const dualPads=[$('dualPad'),$('stockPad')]
 const pcKeys=document.createElement('div')
 pcKeys.className='pcKeys'
 pcKeys.hidden=true
@@ -517,12 +527,16 @@ pcKeys.innerHTML='<div class="wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</
 $('xboxPad').prepend(pcKeys)
 const pcSwitches=pcKeys.querySelectorAll('kbd,i')
 function controllerMode(obs){
-  $('crossButton').classList.remove('held')
+  for(const pad of dualPads){
+    pad.querySelector('.crossButton').classList.remove('held')
+    pad.querySelector('.l2Button').classList.remove('held')
+    pad.querySelector('.r2Button').classList.remove('held')
+    pad.querySelector('span').textContent=obs?'Eixos convertidos a 30 Hz':'Comandos reproduzidos'
+  }
   pcKeys.hidden=!obs
   $('xboxPad').querySelector('.padArt').style.display=obs?'none':''
   $('xboxPad').querySelector('strong').textContent=obs?'Teclado e mouse':'Xbox 360'
   $('xboxPad').querySelector('span').textContent=obs?'Entrada gravada no PC':'Entrada estimada'
-  $('dualPad').querySelector('span').textContent=obs?'Eixos convertidos a 30 Hz':'Comandos reproduzidos'
   lastAxes=undefined
 }
 let lastAxes,lastGameplay
@@ -542,18 +556,66 @@ function displayPads(elapsed){
     const dot=pcKeys.querySelector('b')
     dot.style.transform='translate('+clamp(dx*.25,-12,12)+'px,'+clamp(dy*.25,-12,12)+'px)'
     const cross=active && !!(buttons&1)
-    $('crossButton').classList.toggle('held',cross)
+    const aim=active && !!(buttons&32)
+    const fire=active && !!(buttons&16)
     // The OBS keyboard track uses full stick travel. Show the requested gait
     // even while the animation blends or the character touches a wall.
     let gait='Eixos convertidos a 30 Hz'
-    if(active && (x||y)){
+    if(fire)gait=aim?'Disparo · L2 + R2':'Disparo · R2'
+    else if(aim)gait=(x||y)?'Caminhada em mira · L2':'Mira · L2'
+    else if(active && (x||y)){
       if(cross)gait='Corrida abaixada · X'
       else gait=buttons&8?'Caminhada · L1':'Corrida normal'
     }
-    $('dualPad').querySelector('span').textContent=gait
+    for(const pad of dualPads){
+      pad.querySelector('.crossButton').classList.toggle('held',cross)
+      pad.querySelector('.l2Button').classList.toggle('held',aim)
+      pad.querySelector('.r2Button').classList.toggle('held',fire)
+      pad.querySelector('span').textContent=gait
+    }
     const label=$('xboxPad').querySelectorAll('.padInfo b')[1]
     if(!active)label.textContent='—'
   }
+}
+const counters=[$('metrics400'),$('metrics100')]
+for(const host of counters){
+  for(const title of ['FPS','RAM · KiB','Update · ms','Draw · ms']){
+    const field=document.createElement('div')
+    field.append(title,document.createElement('b'))
+    host.append(field)
+  }
+}
+function displayMetrics(seconds){
+  for(const host of counters){
+    if(host.hidden)continue
+    const sample=host.track.findLast(v=>v[0]<=seconds*1000)
+    if(host.sample===sample)continue
+    host.sample=sample
+    const ms=us=>(us/1000).toFixed(2).replace('.',',')
+    const values=sample?[(sample[1]/10).toFixed(1).replace('.',','),sample[2],ms(sample[3]),ms(sample[4])]:Array(4).fill('—')
+    host.querySelectorAll('b').forEach((cell,i)=>cell.textContent=values[i])
+  }
+}
+function stockView(fast,normal){
+  if(fast?.metrics && normal?.metrics && fast.metrics.track!==normal.metrics.track)normal=null
+  const src=normal?'/footage/'+normal.key:''
+  if((stock.getAttribute('src')||'')!==src){
+    stock.pause()
+    if(src)stock.src=src
+    else stock.removeAttribute('src')
+    stock.load()
+    stock.playbackRate=ref.playbackRate
+  }
+  if(normal)$('stockTake').href='#footage/'+normal.key
+  for(const id of ['stockCaption','stockScreen','stockPad'])$(id).hidden=!normal
+  $('stage').classList.toggle('triple',!!normal)
+  $('psProfile').textContent=fast?'PS1 · 400% · 8 MiB':'PS1'
+  counters.forEach((host,i)=>{
+    host.track=(i?normal:fast)?.metrics?.samples
+    host.hidden=!host.track?.length
+    host.sample=null
+  })
+  if(fast)displayMetrics(ref.currentTime)
 }
 function featureTake(){
   // The library is newest first. Skip raw, diagnostic and free-play takes.
@@ -577,8 +639,12 @@ function featureTake(){
   $('openTake').hidden=!item
   $('dualPad').hidden=!item
   if(item)$('openTake').href='#footage/'+item.key
+  const stockPattern=options.value==='walk-clean'?/Z-obs-cpu100-clean-[a-f0-9]{12}\.mp4$/:/Z-obs-cpu100-[a-f0-9]{12}\.mp4$/
+  if(row.feature==='obs' && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') && stockPattern.test(t.key)))
+  else stockView(null,null)
 }
 function featureLayout(on){
+  if(!on)stockView(null,null)
   $('compareView').classList.toggle('feature',on)
   $('sourceName').textContent=on?'Longplay':'Referência'
   for(const id of ['referenceChoice','takeChoice','featureHint','xboxPad','dualPad'])$(id).hidden=!on
@@ -620,7 +686,7 @@ async function openFeature(){
   $('sourceName').textContent=obs?'Gears · PC':'Longplay'
   $('referenceChoice').setAttribute('aria-label','Gravação de referência')
   $('featureHint').textContent=obs?
-    'O PS1 usa os comandos do PC em uma sala de teste. Durante o menu e a abertura, Marcus espera. Use Controle para ir direto à parte jogável.':
+    'Use Mira L2 ou Disparo R2 para ir direto à ação. Update e Draw mostram o tempo médio de CPU por quadro em cada trecho de meio segundo.':
     'O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.'
   controllerMode(obs)
   $('referenceChoice').value=choice
@@ -683,10 +749,16 @@ function takeName(item) {
     'obs-pc':'Gears para PC · Gravação do OBS',
     'obs-hvid-preview':'PS1 · Prévia HVID · 74 s',
     'obs-replay':'PS1 · Replay de teclado e mouse',
-    'obs-clean':'PS1 · Replay sem painel'
+    'obs-clean':'PS1 · Replay sem painel',
+    'obs-stock':'PS1 · 100% · 2 MiB · Replay',
+    'obs-stock-clean':'PS1 · 100% · 2 MiB · Sem painel',
+    'obs-cpu100':'PS1 · 100% · 8 MiB · Replay',
+    'obs-cpu100-clean':'PS1 · 100% · 8 MiB · Sem painel'
   })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    if(name==='walk-aim'||name==='walk-aim-clean')
+      return 'Marcus · Mira com L2'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-gaits'||name==='walk-gaits-clean')
       return 'Marcus · Caminhada e duas corridas'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-run'||name==='walk-run-clean')
@@ -764,7 +836,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-run|walk-gaits|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)

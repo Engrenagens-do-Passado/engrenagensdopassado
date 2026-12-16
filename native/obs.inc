@@ -17,7 +17,6 @@ void tick(int edge){
         padHash=2166136261u;
         motion.Begin();
         motion.Z=motion.CameraZ=-325*64;
-        yard::zooming=false;
         pulse=true;
     }
     if(frame==-1 && !pulse)return;
@@ -35,8 +34,9 @@ void tick(int edge){
     for(unsigned i=0;i<sizeof(Input);++i)padHash=(padHash^raw[i])*16777619u;
     const auto a=input.sticks;
     const bool active=frame>=first && frame<last;
-    motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8));
-    yard::zooming=(input.keys&32)!=0 && frame>=first && frame<last;
+    motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8),
+                active && (input.keys&32),active && (input.keys&16));
+    effectsTick();
     if(frame%300==0 || frame==first || frame==last)
         ramsyscall_printf("ENG_OBS tick=%d yaw=%d pitch=%d x=%d z=%d\n",frame,motion.Yaw,motion.Pitch,motion.X,motion.Z);
     ++frame;

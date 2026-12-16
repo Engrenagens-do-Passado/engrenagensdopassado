@@ -2,6 +2,12 @@
 #include "platform/ps1/Ps1EmbeddedArchive.hpp"
 #include "platform/ps1/Ps1GamepadButtonMapping.hpp"
 #include "platform/ps1/rendering/Ps1FrameContext.hpp"
+#if __has_include("platform/ps1/rendering/Ps1PerformancePanel.hpp")
+#define ENG_DEMO_PANEL 1
+#include "platform/ps1/rendering/Ps1PerformancePanel.hpp"
+#endif
+#include "platform/ps1/Ps1RuntimeClock.hpp"
+#include "common/hardware/counters.h"
 #include "psyqo/application.hh"
 #include "psyqo/alloc.h"
 #include "psyqo/advancedpad.hh"
@@ -33,21 +39,20 @@ bool analog=false;
 struct Sample {int buttons,lx,ly,rx,ry;};
 Ps1FrameContext buffers[2];
 Ps1PacketOverflowBudget packetBudget;
-unsigned residentBytes;
 Ps1FrameContext* ctx;
 Ps1EmbeddedArchive archive;
 struct Part {int16_t x,y,z,w,h,d; uint32_t rgb;};
 const Part* parts;
 [[maybe_unused]] int count;
-unsigned seq=0,previous=0,acc=0,peak=0,slow=0;
-int pending=0;
-unsigned windowStart=0,frames=0,rate10=0,worst=0,spike=0,maxPackets=0;
 void check(bool ok){psyqo::Kernel::assert(ok,"Bastiao: invalid frame or asset");}
 const uint8_t* asset(const char* name){
     Ps1EmbeddedAsset item;
     check(archive.TryFind(name,item));
     return item.Data;
 }
+unsigned seq=0,previous=0,acc=0,peak=0,slow=0;
+int pending=0;
+unsigned rate10=0,worst=0,spike=0,maxPackets=0;
 Sample input(){
     constexpr auto port=Pad::Pad::Pad1a;
     int type=pad.getPadType(port);
@@ -139,27 +144,78 @@ void number(int x,int y,int n,int color,int digits=2){
     for(int j=digits;j>0;){buf[--j]='0'+n%10;n/=10;}
     label(x,y,buf,color);
 }
-// Use the SDK heap high-water mark at initialization. Runtime allocations
-// in these scenes are the frame packets, counted live by the PS1 backend.
-unsigned ramKiB(){
+// Same HSync time base, sample format and cached packets as Ps1AuthoredScene.
+namespace metrics {
+Ps1RuntimeClock clock;
+#if defined(ENG_DEMO_PANEL)
+Ps1FrameOverlayText text;
+psyqo::Fragments::SimpleFragment<Ps1PerformancePanel> panel[2];
+bool dirty[2]={true,true};
+#endif
+uint64_t startUs=0,updateUs=0,drawUs=0;
+unsigned frames=0;
+uint64_t now(){return clock.Advance(COUNTERS[1].value);}
+#if defined(ENG_DEMO_PANEL)
+void present(psyqo::GPU& gpu){
+    const unsigned parity=gpu.getParity();
+    if(dirty[parity]){
+        psyqo::Prim::FastFill clear;
+        gpu.getNextClear(clear);
+        auto& packet=panel[parity].primitive;
+        packet.Paint(text,clear.rect.pos.y);
+        // Mirror only the horizontal inset for this game.
+        packet.destination=(packet.destination&0xffff0000u)|13u;
+        dirty[parity]=false;
+    }
+    gpu.chain(panel[parity]);
+}
+#else
+// Older platform checkouts can draw the same sample through the game font.
+unsigned memoryKiB=0,update10=0,draw10=0;
+void decimal(int x,int y,unsigned value){
+    number(x,y,value/10,ivory);
+    label(x+12,y,".",ivory);
+    number(x+18,y,value%10,ivory,1);
+}
+void present(){
+    rect(13,9,104,37,0x10171e,2);
+    rect(13,9,2,37,0x88c6ce,1);
+    label(21,14,"FPS",0x9fc3d1);decimal(85,14,rate10);
+    label(21,24,"RAM",0x9fc3d1);number(65,24,memoryKiB,ivory,4);label(91,24,"KIB",ivory);
+    decimal(21,34,update10);label(46,34,"MS /",ivory);
+    decimal(73,34,draw10);label(98,34,"MS",ivory);
+}
+#endif
+void finish(uint64_t frameStart,uint64_t updateEnd){
+    const auto end=now();
+    updateUs+=updateEnd-frameStart;
+    drawUs+=end-updateEnd;
+    ++frames;
+    const auto elapsed=end-startUs;
+    if(elapsed<500000u)return;
     unsigned sp;
     asm volatile("move %0, $sp" : "=r"(sp));
-    return (residentBytes+packetBudget.Bytes()+(reinterpret_cast<unsigned>(&__ram_top)-sp)+1023)/1024;
+    unsigned heap=reinterpret_cast<unsigned>(psyqo_heap_end());
+    if(!heap)heap=reinterpret_cast<unsigned>(&__heap_start);
+    const unsigned resident=heap-0x80010000u;
+    const unsigned kib=(resident+(reinterpret_cast<unsigned>(&__ram_top)-sp)+1023)/1024;
+#if defined(ENG_DEMO_PANEL)
+    check(TryFormatFrameOverlayText({frames,elapsed,updateUs,drawUs,kib},text));
+#else
+    memoryKiB=kib;
+    update10=(updateUs/frames+50)/100;
+    draw10=(drawUs/frames+50)/100;
+#endif
+    rate10=(frames*10000000ull+elapsed/2)/elapsed;
+    worst=spike;spike=0;
+#if defined(ENG_DEMO_PANEL)
+    dirty[0]=dirty[1]=true;
+#endif
+    ramsyscall_printf("ENG_STATS fps10=%u ram_kib=%u resident=%u extra=%u update_us=%u draw_us=%u\n",
+        rate10,kib,resident,packetBudget.Bytes(),unsigned(updateUs/frames),unsigned(drawUs/frames));
+    startUs=end;
+    updateUs=drawUs=frames=0;
 }
-void performance(){
-    const unsigned kib=ramKiB();
-    rect(225,16,82,27,0x10171e,2);
-    rect(225,16,2,27,0x88c6ce,1);
-    label(232,21,"FPS",0x9fc3d1);
-    label(232,31,"RAM",0x9fc3d1);
-    if(rate10){
-        number(278,21,rate10/10,ivory);
-        label(290,21,".",ivory);
-        number(296,21,rate10%10,ivory,1);
-    }else label(290,21,"--",ivory);
-    number(256,31,kib,ivory,4);
-    label(284,31,"KIB",ivory);
-    if(seq%90==0)ramsyscall_printf("ENG_STATS fps10=%u ram_kib=%u resident=%u extra=%u\n",rate10,kib,residentBytes,packetBudget.Bytes());
 }
 void clockface(int x,int y,int sec){
     number(x,y,sec/60,ivory);label(x+12,y,":",gold);number(x+18,y,sec%60,ivory);
@@ -413,8 +469,8 @@ void hud(){
     }
     if(mode==Siege::Title){
         rect(0,0,320,31,dark);rect(0,180,320,60,dark);
-        label(19,15,"07   /   FRENTE DO NORTE",gold);
-        label(246,15,"A  +  B",ivory);
+        label(124,15,"07 / FRENTE DO NORTE",gold);
+        label(260,15,"A  +  B",ivory);
         rect(16,120,221,53,dark);rect(16,120,5,53,gold,3);
         label(29,128,"BASTIAO",ivory,4);
         label(29,161,"ENGRENAGENS   /   DISTRITO 07",gold);
@@ -437,9 +493,9 @@ void hud(){
         }
         return;
     }
-    rect(16,15,87,23,dark);rect(217,15,87,23,dark);
-    label(20,19,"+",ivory);rect(30,20,sim.Health*68/100,5,sim.Health<33?0xec4733:ivory,3);
-    label(20,28,">",gold);rect(30,29,sim.Heat*68/100,4,gold,3);
+    rect(217,15,87,45,dark);
+    label(221,40,"+",ivory);rect(231,41,sim.Health*68/100,5,sim.Health<33?0xec4733:ivory,3);
+    label(221,49,">",gold);rect(231,50,sim.Heat*68/100,4,gold,3);
     label(223,19,"A",sim.Flags&1?ice:ivory);label(239,19,"B",sim.Flags&2?ice:ivory);
     if(sim.Flags&1)rect(222,28,8,3,ice,3);
     if(sim.Flags&2)rect(238,28,8,3,ice,3);
@@ -453,7 +509,7 @@ void hud(){
         Point goal=view(j==2?0:(j==0?-1310:1310),245,j==2?1510:0);
         int dir=goal.x<0?-1:1;
         int x=goal.z<50?160+dir*133:clamp(160+goal.x*focus/goal.z,27,293);
-        int y=45;
+        int y=66;
         rect(x-9,y-2,19,12,dark,3);
         label(x-2,y,j==0?"A":j==1?"B":">",gold);
         if(x==27||x==293)label(x+dir*6-2,y,dir<0?"<":">",ice);
@@ -593,10 +649,8 @@ class Level final: public psyqo::Scene {
 #else
         sim.Begin(); sim.Mode=Siege::Title; sim.Attempts=0;
 #endif
-        unsigned end=reinterpret_cast<unsigned>(psyqo_heap_end());
-        if(!end)end=reinterpret_cast<unsigned>(&__heap_start);
-        residentBytes=end-0x80010000u;
-        windowStart=previous=gpu().getFrameCount();
+        metrics::clock.Bind(COUNTERS[1].value);
+        previous=gpu().getFrameCount();
     }
     void frame() override {
         if(!ready){
@@ -612,15 +666,11 @@ class Level final: public psyqo::Scene {
         // chunks to the allocator, including the previous display parity.
         for(auto& frame:buffers)check(frame.ReclaimCompletedPackets(gpu()));
         check(packetBudget.Bytes()==0);
+        const auto frameStart=metrics::now();
         unsigned now=gpu().getFrameCount();
         unsigned elapsed=now-previous; previous=now;
         if(elapsed>slow)slow=elapsed;
         if(elapsed>spike)spike=elapsed;
-        ++frames;
-        if(now-windowStart>=30){
-            rate10=(frames*600+(now-windowStart)/2)/(now-windowStart);
-            worst=spike;spike=0;windowStart=now;frames=0;
-        }
         Sample stick=input();
         if(!analog
 #if defined(ENG_MENU)
@@ -645,18 +695,30 @@ class Level final: public psyqo::Scene {
                 pending=0; acc-=2;
             }
         }
+        const auto updateEnd=metrics::now();
         ctx=&buffers[gpu().getParity()&1];
         check(ctx->Begin(++seq,Ps1FrameContext::TriangleCapacity,&packetBudget));
         draw();
+        if((unsigned)used>maxPackets)maxPackets=used;
+        if(ctx->HighWaterBytes()>peak) peak=ctx->HighWaterBytes();
+#if defined(ENG_DEMO_PANEL)
+        // The Demo Disc packet chains after submission. The font path
+        // appends to the frame's ordering table before submission.
+        check(ctx->Submit(gpu(),{{.r=120,.g=128,.b=124}}));
+#endif
 #if defined(ENG_MARCUS)
-        if(marcus::info)
+        // The raw replay sync marker occupies the same top-left pixels.
+        if(marcus::info && !marcus::pulse)
 #elif defined(ENG_MENU)
         if(development::menu::settings.fps)
 #endif
-        performance();
-        if((unsigned)used>maxPackets)maxPackets=used;
-        if(ctx->HighWaterBytes()>peak) peak=ctx->HighWaterBytes();
+#if defined(ENG_DEMO_PANEL)
+        metrics::present(gpu());
+#else
+        metrics::present();
         check(ctx->Submit(gpu(),{{.r=120,.g=128,.b=124}}));
+#endif
+        metrics::finish(frameStart,updateEnd);
 #if defined(ENG_DEV8)
         if(seq%180==0) {
             ramsyscall_printf("ENG_DEV8 seq=%u vb=%u fps10=%u cover=%u peek=%u swap=%u sprint=%u mode=%d tick=%d analog=%d x=%d z=%d\n",

@@ -64,13 +64,14 @@ def timeline(rows):
     return bytes(payload),samples
 
 
-def prepare():
+def prepare(cpu100=False):
     if sha256((ROOT/'footage'/CSV).read_bytes()).hexdigest()!='f5be0d8e50a73dbf49249e250c3d2cb914abe12da5236b5c2e04c66e12a1c27f':
         raise ValueError('Unexpected input file')
     with (ROOT/'footage'/CSV).open(encoding='utf-8-sig',newline='') as stream:
         data,pad=timeline(csv.DictReader(stream))
     profile=dict(start=0,duration=120.05,video=VIDEO,offsetMs=OFFSET_MS,gameplay=GAMEPLAY,pad=pad,
                  cues=[[0,'Campanha'],[330,'Carregamento'],[540,'Abertura'],[2235,'Controle'],
-                       [2286,'Avanço'],[2730,'Inclinação'],[3036,'Câmera'],[3504,'Pausa']])
-    (BUILD/'obs.json').write_text(json.dumps(profile,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+                       [2286,'Avanço'],[2730,'Inclinação'],[3048,'Mira L2'],[3206,'Disparo R2'],[3504,'Pausa']])
+    build=BUILD.with_name('obs1x') if cpu100 else BUILD
+    (build/'obs.json').write_text(json.dumps(profile,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
     return data

@@ -37,7 +37,8 @@ def inventory():
     # Scan only the dedicated game outputs, never the longplay or unpacked resources.
     sources = [('retail',build),('dev8',build/'dev8'),('menu',build/'menu'),
                ('marcus',build/'marcus'),('lancer',build/'lancer'),('preview',build/'preview'),
-               ('walk',build/'walk'),('obs',build/'obs'),('cuts',build/'comparador/media')]
+               ('walk',build/'walk'),('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
+               ('cuts',build/'comparador/media')]
     entries = {}
     for path in sorted(root.glob('*/*')):
         if path.is_file() and not path.is_symlink() and path.suffix in ('.mp4','.png'):
@@ -45,6 +46,17 @@ def inventory():
     for profile,folder in sources:
         if not folder.is_dir():
             continue
+        # Each isolated Linux capture holds this directory exclusively until
+        # ffmpeg closes all outputs. Its own postflight picks up the new take.
+        if sys.platform=='linux':
+            import fcntl
+            import os
+            lock=os.open(folder,os.O_RDONLY)
+            try:
+                fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(lock)
+                continue
         for p in sorted(folder.iterdir()):
             if not p.is_file() or p.is_symlink() or p.suffix not in ('.mp4','.png'):
                 continue
@@ -67,6 +79,8 @@ def inventory():
             name = f'{group}/{when}-{desc}-{sha[:12]}{p.suffix}'
             preserve(p,root/name,sha)
             entries[sha] = name
+        if sys.platform=='linux':
+            os.close(lock)
     # Durable, small poster frames for the LAN library. The three archives keep the originals.
     posters = root/'thumbs'
     posters.mkdir(parents=True,exist_ok=True)

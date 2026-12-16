@@ -9,6 +9,8 @@ LDFLAGS += -Wl,--defsym=RAM_SIZE=0x800000
 override EXTRA_LDSCRIPT = game/native/dev8.ld
 endif
 include Makefile
+# The platform's frame overlay formats 64-bit HSync totals on the R3000A.
+LIBRARIES += $(shell $(CC) -print-libgcc-file-name)
 ifeq ($(OBS),1)
 $(call ps1_objects,game/native/bastiao.cpp): game/native/obs.inc
 endif

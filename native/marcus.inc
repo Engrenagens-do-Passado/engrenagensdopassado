@@ -3,7 +3,9 @@
 namespace marcus {
 struct Header {
     uint32_t magic;
-    uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer, walk;
+    uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer;
+    uint8_t upperBegin, upperEnd;
+    bool walking()const{return upperEnd!=0;}
 };
 struct Vec { int16_t x,y,z; };  // 1/64 of a mesh unit.
 struct Skin { Vec a,b; uint8_t first,second,mix; int8_t nx,ny,nz; uint8_t pad[2]; };
@@ -27,7 +29,9 @@ const Axes* replay=nullptr;
 int route=0, cursor=-1;
 unsigned padHash=0;
 bool pulse=false;
+int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
 #include "courtyard.inc"
+void effectsTick();
 #if defined(ENG_OBS)
 #include "obs.inc"
 #endif
@@ -35,11 +39,11 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
           header->clips==7 && header->joints>0 && header->joints<=108);
-    constexpr int locomotionFrames[]={50,40,40,40,40,16,4*20};
+    constexpr int locomotionFrames[]={50,40,40,40,40,16,4*20+10+4*8};
     unsigned total=0;
     for(int i=0;i<header->clips;i++){
         int n=header->lengths[i];
-        check(n>0 && (!header->walk || n==locomotionFrames[i]));
+        check(n>0 && (!header->walking() || n==locomotionFrames[i]));
         total+=n;
     }
     check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
@@ -53,7 +57,16 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     faces=reinterpret_cast<const Face*>(vertices+header->vertices);
     animation=reinterpret_cast<const Pose*>(faces+header->faces);
     if(header->lancer)angle=916;
-    if(header->walk){
+    if(header->walking()){
+        check(header->upperBegin<header->upperEnd && header->upperEnd<=header->joints);
+        const auto* end=reinterpret_cast<const uint8_t*>(animation+total*header->joints);
+        const unsigned hudOffset=(unsigned(end-(block.Data+offset))+3u)&~3u;
+        constexpr unsigned hudBytes=4+64*54*2;
+        check(hudOffset+hudBytes<=1024*1024-4-2*duration*sizeof(Axes) &&
+              offset+hudOffset+hudBytes<=block.Length);
+        const auto* hud=block.Data+offset+hudOffset;
+        check(hud[0]=='H' && hud[1]=='U' && hud[2]=='D' && hud[3]=='1');
+        gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(hud+4),psyqo::Rect{576,64,64,54});
         motion.Begin();
         angle=512;
 #if defined(ENG_OBS)
@@ -94,7 +107,7 @@ void tick(int buttons,const Sample& s){
     obs::tick(edge);
     return;
 #endif
-    if(header->walk){
+    if(header->walking()){
         if(replay){
             if(edge&(Siege::Triangle|Siege::X)){
                 route=(edge&Siege::X)?1:0;
@@ -121,7 +134,11 @@ void tick(int buttons,const Sample& s){
         if(edge&Siege::Start)paused=!paused;
         if(edge&Siege::Square)info=!info;
         if(edge&Siege::L3)motion.Begin();
-        if(!paused)motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0,(buttons&Siege::L1)!=0);
+        if(!paused){
+            motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0,
+                        (buttons&Siege::L1)!=0,(buttons&Siege::L2)!=0,(buttons&Siege::R2)!=0);
+            effectsTick();
+        }
         return;
     }
     if(edge&(Siege::X|Siege::Circle)){
@@ -146,7 +163,6 @@ Vec pose(const Pose& m,Vec v){
     return {int16_t(component(m.r,v,m.t.x)),int16_t(component(m.r+3,v,m.t.y)),
             int16_t(component(m.r+6,v,m.t.z))};
 }
-int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
 int sine(int n){return blend(sn(n>>2),sn((n>>2)+1),(n&3)*64);}
 // Linear crossfade in model space, once per joint before vertex skinning.
 // A diagonal combines the two adjacent cycles at the same fractional frame.
@@ -202,11 +218,146 @@ const Pose* walkingPose(){
     if(m.Weight<256)for(int j=0;j<count;j++)mixPose(current[j],idle[j],current[j],m.Weight);
     return current;
 }
+const Pose* locomotionPose(){
+    const auto& m=motion;
+    if(!m.RaiseWeight)return walkingPose();
+    const Pose* base=m.RaiseWeight<256?walkingPose():nullptr;
+    const int count=header->joints;
+    const Pose* aim=animation+306*count;
+    const int lateral=m.Left+m.Right;
+    const int ratio=m.Weight?lateral*256/m.Weight:0;
+    const int forward=m.Back?1:0, side=m.Right?3:2;
+    const int pitch=m.Pitch+165*m.Flash;
+    const int sine=m.Wave(pitch), cosine=m.Wave(pitch+16384);
+    // The two directional samples and the idle loop retain the phase of the
+    // underlying locomotion even across rapid L2 presses.
+    for(int j=0;j<count;j++){
+        auto sample=[&](Pose& dst,int start,int frames,int phase){
+            const Pose* cycle=aim+start*count+j;
+            int frame=phase>>8;
+            mixPose(dst,cycle[frame*count],cycle[((frame+1)%frames)*count],phase&255);
+        };
+        Pose p;
+        if(m.Weight){
+            sample(p,10+(ratio==256?side:forward)*8,8,m.Phase/5);
+            if(ratio && ratio<256){
+                Pose strafe;
+                sample(strafe,10+side*8,8,m.Phase/5);
+                mixPose(p,p,strafe,ratio);
+            }
+        }
+        if(m.Weight<256){
+            Pose idle;
+            sample(idle,0,10,m.Idle*256/5);
+            if(!m.Weight)p=idle;
+            else mixPose(p,idle,p,m.Weight);
+        }
+        if(j>=header->upperBegin && j<header->upperEnd){
+            // Pitch the chest, arms, hands and attached prop together before
+            // skinning. Rotate the basis as well as the joint positions.
+            for(int k=0;k<3;k++){
+                int y=p.r[3+k],z=p.r[6+k];
+                p.r[3+k]=int16_t((cosine*y-sine*z)>>10);
+                p.r[6+k]=int16_t((sine*y+cosine*z)>>10);
+            }
+            int y=p.t.y-8*64,z=p.t.z-114*64;
+            p.t.y=int16_t((8-m.Flash)*64+((cosine*y-sine*z)>>10));
+            p.t.z=int16_t(114*64+((sine*y+cosine*z)>>10));
+        }
+        if(base)mixPose(current[j],base[j],p,m.RaiseWeight);
+        else current[j]=p;
+    }
+    return current;
+}
+void hudSprite(int x,int y,int w,int h,int u,int v,int tw,int th,int layer,int color=0x808080){
+    v+=64;
+    quad({x,y,0,u,v},{x+w,y,0,u+tw,v},{x,y+h,0,u,v+th},{x+w,y+h,0,u+tw,v+th},
+         color,layer,9,0,Mix::Half);
+}
+void aimHud(){
+    if(motion.AimWeight>=128 || motion.ActionTicks)hudSprite(144,104,32,32,0,0,32,32,1,0xb0b0b0);
+    if(!motion.HudTicks)return;
+    int value=motion.Rounds,segments=(24*motion.Gauge+65)/66;
+    hudSprite(227,16,80,22,0,36,64,18,4);
+    hudSprite(237,17,30,13,32,0,30,13,2);
+    for(int x=241;x>=229;x-=6){
+        const int digit=value%10;
+        hudSprite(x,30,5,7,32+(digit%5)*6,14+(digit/5)*7,5,7,1);
+        value/=10;
+    }
+    hudSprite(250,33,52,3,0,32,52,3,3,0x181818);
+    if(segments)hudSprite(250,33,2*segments,3,0,32,2*segments,3,1);
+}
+// Keep short flashes visible even if several simulation ticks share a frame.
+struct Spark {int x,y,z,life;};
+Spark sparks[8]{};
+bool newFlash=false;
+void effectsTick(){
+    const auto& m=motion;
+    for(auto& s:sparks)if(s.life>0)s.life--;
+    if(m.Rounds==306){
+        for(auto& s:sparks)s.life=0;
+        newFlash=false;
+    }
+    if(!m.Shot)return;
+    newFlash=true;
+    sound(3);
+#if defined(ENG_OBS)
+    yard::setup(true);
+    const int wall=837*64;
+#else
+    yard::setup(false);
+    const int wall=954*64;
+#endif
+    // Project the screen centre onto the simple room or floor for a short
+    // world-space particle effect that stays in place as the camera turns.
+    const int dx=m.ViewSin,dz=m.ViewCos;
+    const int x=yard::focusX+(dz*yard::shoulder>>10);
+    const int z=yard::focusZ-(dx*yard::shoulder>>10);
+    int d=2000*64;
+    if(dx)d=clamp(((dx>0?wall:-wall)-x)*1024/dx,0,d);
+    if(dz)d=clamp(((dz>0?wall:-wall)-z)*1024/dz,0,d);
+    const int offset=(yard::centre-120)*1024/yard::lens;
+    const int down=yard::tiltSin-(offset*yard::tiltCos>>10);
+    const int height=yard::pivot+(yard::distance*offset>>10);
+    if(down>0)d=clamp(height*1024/down,0,d);
+    sparks[m.Rounds&7]={x+(dx*d>>10),height-(down*d>>10),z+(dz*d>>10),12};
+    ramsyscall_printf("ENG_SHOT rounds=%d aim=%d\n",m.Rounds,m.AimWeight);
+}
+void renderEffects(const Pose* joints,int c,int s){
+    for(const auto& particle:sparks)if(particle.life){
+        auto h=yard::rotate(particle.x,particle.z);
+        auto v=yard::tilt(h.x,particle.y,h.z);
+        if(v.z<80*64)continue;
+        auto p=yard::screen(v);
+        if(p.x<1 || p.x>=319 || p.y<1 || p.y>=239)continue;
+        rect(p.x-1,p.y-1,3,3,particle.life>7?0xffc06a:0x181817,5);
+        if(particle.life>6)for(int j=0;j<3;++j){
+            int age=13-particle.life;
+            rect(p.x+age*(j-1),p.y-age*(j==1?2:1),1,2,ivory,4);
+        }
+    }
+    if(newFlash || motion.Flash){
+        const auto& socket=joints[vertices[header->vertices-1].first];
+        const auto v=pose(socket,{76*64,0,12*64});
+        auto p=yard::screen(yard::tilt(yard::actor.x+((v.x*c-v.y*s)>>10),
+                            v.z,yard::actor.z-((v.x*s+v.y*c)>>10)));
+        const int radius=(newFlash || motion.Flash==2)?14:7;
+        for(int j=0;j<8;j++){
+            int a=motion.Rounds*37+j*32;
+            int r=radius*(4+(j*17+motion.Rounds)%5)/6;
+            yard::tri({p.x,p.y},{p.x+(sn(a)*r>>10),p.y+(sn(a+64)*r>>10)},
+                      {p.x+(sn(a+51)*radius>>11),p.y+(sn(a+115)*radius>>11)},0xffab51,5);
+        }
+        rect(p.x-3,p.y-3,7,7,0xfffce3,3);
+        newFlash=false;
+    }
+}
 void render(){
     int frame=step;
     for(int n=0;n<clip;++n)frame+=header->lengths[n];
-    const bool walking=header->walk;
-    const Pose* joints=walking?walkingPose():animation+frame*header->joints;
+    const bool walking=header->walking();
+    const Pose* joints=walking?locomotionPose():animation+frame*header->joints;
 #if defined(ENG_OBS)
     yard::setup(true);
 #else
@@ -271,15 +422,20 @@ void render(){
     if(walking){
         used=drawn;
         yard::render();
+        if(analog && !paused && !pulse){
+            renderEffects(joints,c,s);
+            aimHud();
+        }
         // Boundary pulse is present only in the raw capture. The published
         // clip starts at the first input tick and ends before the next pulse.
         if(pulse)rect(16,24,24,24,0x00ffff,1);
         if(!analog)center(212,"ATIVE O ANALOGICO",ivory);
         else if(paused)center(212,"PAUSA",ivory);
         if(seq%12==0){
-            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u roadie=%d cross=%d jog=%d\n",
+            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u roadie=%d cross=%d jog=%d aim=%d yaw=%d pitch=%d\n",
                 seq,motion.X,motion.Z,motion.Weight,motion.Phase,motion.Speed,int(paused),int(info),dropped,
-                motion.RoadieWeight,int((previousButtons&Siege::X)!=0),motion.JogWeight);
+                motion.RoadieWeight,int((previousButtons&Siege::X)!=0),motion.JogWeight,
+                motion.AimWeight,motion.Yaw,motion.Pitch);
         }
         if(seq%90==0)ramsyscall_printf("ENG_WALK peak=%u scene=%u yaw=%d pitch=%d\n",maximum,yard::peak,motion.Yaw,motion.Pitch);
         return;
@@ -299,8 +455,8 @@ void render(){
     }
     used=drawn+2;
     if(info){
-        label(14,14,header->lancer?"MARCUS + LANCER":"MARCUS",0xf2eee7);
-        label(14,25,names[clip],0x9fc3d1);
+        label(14,59,header->lancer?"MARCUS + LANCER":"MARCUS",0xf2eee7);
+        label(14,70,names[clip],0x9fc3d1);
         number(14,218,header->faces,0xb5c2cb,3);label(38,218,"TRI",0xb5c2cb);
         if(paused)label(262,218,"PAUSED",0xb5c2cb);
     }

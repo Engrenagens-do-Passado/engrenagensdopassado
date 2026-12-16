@@ -10,9 +10,15 @@ Abra [Menu principal](http://192.168.15.12:8794/#menu), [Campanha](http://192.16
 
 ## Revisão
 
-Em [Features](http://192.168.15.12:8794/#features), **Marcus · Movimentação e Câmera** abre a gravação de PC completa a 60 fps à esquerda e o PS1 em uma sala 3D à direita. Use [Controle](http://192.168.15.12:8794/#features@4470) para ver o fim da abertura ou [Avanço](http://192.168.15.12:8794/#features@4572) para ir ao primeiro W. Os indicadores mostram as teclas e o mouse registrados no PC e os eixos correspondentes do DualShock. Os dois vídeos mantêm os mesmos 120,05 segundos. O áudio vem do PC.
+Em [Features](http://192.168.15.12:8794/#features), **Marcus · Movimentação e Câmera** abre a gravação de PC completa a 60 fps à esquerda e duas capturas do DuckStation à direita, com a CPU em 400% e 100%. Ambas usam 8 MiB de RAM, o mesmo executável e a mesma sequência de comandos. Use [Controle](http://192.168.15.12:8794/#features@4470) para ver o fim da abertura ou [Avanço](http://192.168.15.12:8794/#features@4572) para ir ao primeiro W. Os indicadores mostram as teclas e o mouse registrados no PC e os eixos correspondentes do DualShock. A reprodução usa os mesmos 120,05 segundos para os três vídeos. O áudio vem do PC.
 
-O perfil de PC fica disponível quando o arquivo do Linux contém a referência OBS e `data/obs.json` contém a sequência gerada por `native/obs.py`. A API só publica a linha do tempo convertida. O CSV permanece no PC. A prévia HVID é outra gravação em **Footage → Sessão OBS**, separada do replay 3D.
+Em [Mira L2](http://192.168.15.12:8794/#features@6096), o botão direito do mouse e os gatilhos L2 dos dois DualShock acendem juntos. O marcador indica o começo do primeiro trecho prolongado de mira. A transição da câmera e da pose leva 200 ms. Em [Disparo R2](http://192.168.15.12:8794/#features@6412), o botão esquerdo acende junto com R2.
+
+O seletor **Com painel** ou **Sem painel** muda as duas capturas. **Sobrepor** compara o PC com a CPU a 400%. Volte a **Lado a lado** para ver as três colunas. Os cortes são alinhados pelas marcas de início e fim da simulação. A taxa de 60 quadros por segundo do arquivo inclui quadros repetidos.
+
+Use os valores sob cada captura para comparar o desempenho da engine. FPS, RAM, Update e Draw vêm do log do jogo. Cada arquivo `data/metrics-<hash>.json` corresponde aos 12 primeiros dígitos do SHA-256 do vídeo. Os tempos em milissegundos são médias por quadro em janelas de cerca de meio segundo. Draw mede o trabalho de CPU na renderização, sem isolar o tempo da GPU.
+
+O perfil de PC fica disponível quando o arquivo do Linux contém a referência OBS e `data/obs.json` contém a sequência gerada por `native/obs.py`. A API publica a linha do tempo convertida e as métricas de cada captura. O CSV permanece no PC. A prévia HVID é outra gravação em **Footage → Sessão OBS**, separada do replay 3D.
 
 No seletor da esquerda também estão [a passarela em 29:34](http://192.168.15.12:8794/#features/passarela) e o [portão em 1:25:04](http://192.168.15.12:8794/#features/portao). Esses trechos do longplay duram 20,7 segundos. À direita, alterne entre a versão com FPS e RAM e a captura limpa do mesmo percurso.
 

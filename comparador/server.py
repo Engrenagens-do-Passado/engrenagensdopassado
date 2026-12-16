@@ -26,7 +26,16 @@ def library():
         key = path.relative_to(FOOTAGE).as_posix()
         if TAKE.fullmatch(key) and not path.parent.is_symlink() and path.is_file() and not path.is_symlink():
             thumb = FOOTAGE/'thumbs'/(path.stem+'.jpg')
-            items.append(dict(key=key, size=path.stat().st_size, thumb=thumb.is_file(), diagnostic=key in diagnostics))
+            item=dict(key=key, size=path.stat().st_size, thumb=thumb.is_file(), diagnostic=key in diagnostics)
+            if key.startswith('obs/'):
+                metrics=ROOT/'data'/('metrics-'+path.stem[-12:]+'.json')
+                if metrics.is_file() and not metrics.is_symlink():
+                    try:
+                        item['metrics']=json.loads(metrics.read_text(encoding='ascii'))
+                    except (OSError,ValueError):
+                        # The next poll retries if a LAN transfer is still in progress.
+                        pass
+            items.append(item)
     return sorted(items,key=lambda item:item['key'].split('/')[1],reverse=True)
 
 
