@@ -19,7 +19,10 @@
 #include "psyqo/kernel.hh"
 #include "common/syscalls/syscalls.h"
 #include "psyqo/spu.hh"
-#if defined(ENG_STEPS)
+#if defined(ENG_HALL_STREAM)
+#include "platform/ps1/modules/Ps1DiscStream.hpp"
+#include "stream_pages.inc"
+#elif defined(ENG_STEPS) && !defined(ENG_HALL)
 #include "platform/ps1/video/Ps1HvidAudio.hpp"
 #endif
 #define public
@@ -36,7 +39,13 @@
 #undef public
 using namespace helengine::ps1;
 using Engrenagens::Siege;
+#if defined(ENG_HALL)
+// RAM-backed launcher slot. Only the direct tour reuses it after its uploads.
+extern "C" uint8_t he_ps1_authored_archive[];
+extern "C" const uint8_t he_ps1_authored_archive_end[];
+#else
 extern "C" const uint8_t he_ps1_authored_archive[], he_ps1_authored_archive_end[];
+#endif
 extern "C" char __heap_start, __ram_top;
 namespace {
 Siege sim{};
@@ -76,12 +85,29 @@ Sample input(){
     return {int(buttons),pad.getAdc(port,2)-128,128-pad.getAdc(port,3),
             pad.getAdc(port,0)-128,128-pad.getAdc(port,1)};
 }
+#ifdef ENG_HALL
+void uploadTourFont(psyqo::GPU& gpu){
+    const auto* mask=asset("atlas.bin");
+    uint16_t row[128];
+    for(int y=0;y<32;++y){
+        for(unsigned x=0;x<128;++x)
+            row[x]=(mask[16*y+x/8]&(1u<<(x%8)))?0xc210:0;
+        gpu.uploadToVRAM(row,psyqo::Rect{640,int16_t(64+y),128,1});
+    }
+}
+#endif
 void init(psyqo::GPU& gpu){
+#if defined(ENG_HALL)
+    (void)gpu;
+#else
     psyqo::Rect region;
     region.pos={{.x=640,.y=0}};region.size={{.w=128,.h=128}};
     gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(asset("atlas.bin")),region);
+#endif
     psyqo::SPU::initialize();
+#if !defined(ENG_HALL)
     psyqo::SPU::dmaWrite(0x2000,asset("audio.bin"),40960);
+#endif
 }
 int soundLevel=8;
 void sound(int cue){
@@ -137,7 +163,26 @@ void number(int x,int y,int n,int color,int digits=2){
 // Same HSync time base, sample format and cached packets as Ps1AuthoredScene.
 namespace metrics {
 [[maybe_unused]] unsigned sceneVram=0;
-unsigned reusableBytes=0;
+unsigned reusableBytes=0, cpuOnlyBytes=0;
+constexpr unsigned fbBytes=2*320*240*2;
+#if defined(ENG_HALL)
+constexpr unsigned atlasBytes=32*32*2 // cover tile, glyphs only in the fallback HUD
+#if !defined(ENG_DEMO_PANEL)
+    +128*32*2
+#endif
+    ;
+#else
+constexpr unsigned atlasBytes=128*128*2;
+#endif
+unsigned spuBytes=0xc000;
+unsigned vramBytes(){
+    // The small cover tile, Dom's texture and the title atlas alias one page.
+    return fbBytes+atlasBytes+sceneVram
+#if defined(ENG_DEMO_PANEL)
+        +576
+#endif
+        ;
+}
 Ps1RuntimeClock clock;
 #if defined(ENG_DEMO_PANEL)
 Ps1FrameOverlayText text;
@@ -159,30 +204,57 @@ struct PanelRenderer<Panel> {
     struct Packet {
         psyqo::Prim::Rectangle background,stripe;
         psyqo::Prim::TPage page;
-        psyqo::Prim::Sprite cells[Panel::Cells];
+        psyqo::Prim::Sprite cells[Panel::Cells+24];
         uint32_t nop=0;
     };
     static_assert(sizeof(Packet)%64==0);
     static void init(psyqo::GPU& gpu){
         typename Panel::Atlas atlas{};
         Panel::BuildAtlas(atlas,0);
+        // U and V fit in the two spare cells at the right of the atlas.
+        static_assert(sizeof(Panel::Alphabet)==27 && Panel::AtlasWords>=35);
+        static constexpr unsigned extra[2][7]={{17,17,17,17,17,17,14},{17,17,17,17,17,10,4}};
+        for(unsigned k=0;k<2;++k)for(unsigned row=0;row<7;++row)
+            for(unsigned bit=0;bit<5;++bit)if(extra[k][row]&(16>>bit)){
+                unsigned u=130+5*k+bit;
+                atlas.words[row][u/4]|=1u<<(4*(u%4));
+            }
         gpu.uploadToVRAM(&atlas.words[0][0],psyqo::Rect{0,y,Panel::AtlasWords,Panel::AtlasRows});
     }
     static void paint(Packet& p,psyqo::GPU&){
         p.background.setColor(psyqo::Color{{.r=0x10,.g=0x17,.b=0x1e}});
         p.stripe.setColor(psyqo::Color{{.r=0x88,.g=0xc6,.b=0xce}});
         p.background.position=p.stripe.position={{.x=13,.y=Panel::Top}};
-        p.background.size={{.w=Panel::Width,.h=Panel::Height}};
-        p.stripe.size={{.w=2,.h=Panel::Height}};
+        p.background.size={{.w=Panel::Width,.h=Panel::Height+20}};
+        p.stripe.size={{.w=2,.h=Panel::Height+20}};
         p.page.attr.setPageX(0).setPageY(1).set(psyqo::Prim::TPageAttr::Tex4Bits);
         const psyqo::PrimPieces::ClutIndex clut(0,y+7);
         unsigned i=0;
-        Panel::Layout(text,[&](unsigned px,unsigned py,unsigned u){
+        auto put=[&](unsigned px,unsigned py,unsigned u){
             auto& cell=p.cells[i++];
             cell.position={{.x=int16_t(px-Panel::Left+13),.y=int16_t(py)}};
             cell.size={{.w=5,.h=7}};
             cell.texInfo={uint8_t(u),uint8_t(y-256),clut};
+        };
+        Panel::Layout(text,[&](unsigned px,unsigned py,unsigned u){
+            put(px,py+(py==Panel::Top+25?20:0),u);
         });
+        auto line=[&](unsigned dy,const char* label,unsigned value){
+            for(unsigned k=0;k<4;++k){
+                char c=label[k];
+                unsigned j=0;
+                while(j<25 && Panel::Alphabet[j]!=c)++j;
+                put(Panel::Left+8+6*k,Panel::Top+dy,5*(c=='U'?26:c=='V'?27:j));
+            }
+            for(unsigned k=0;k<4;++k){
+                put(Panel::Left+68-6*k,Panel::Top+dy,5*((value || !k)?value%10:25));
+                value/=10;
+            }
+            for(unsigned k=0;k<4;++k)
+                put(Panel::Left+74+6*k,Panel::Top+dy,5*(k?15+k:25));
+        };
+        line(25,"SPU ",(spuBytes+1023)/1024);
+        line(35,"VRAM",(vramBytes()+1023)/1024);
     }
 };
 using Overlay=PanelRenderer<Ps1PerformancePanel>;
@@ -210,12 +282,14 @@ void decimal(int x,int y,unsigned value){
     number(x+18,y,value%10,ivory,1);
 }
 void present(){
-    rect(13,9,104,37,0x10171e,2);
-    rect(13,9,2,37,0x88c6ce,1);
+    rect(13,9,104,57,0x10171e,2);
+    rect(13,9,2,57,0x88c6ce,1);
     label(21,14,"FPS",0x9fc3d1);decimal(85,14,rate10);
     label(21,24,"RAM",0x9fc3d1);number(65,24,memoryKiB,ivory,4);label(91,24,"KIB",ivory);
-    decimal(21,34,update10);label(46,34,"MS /",ivory);
-    decimal(73,34,draw10);label(98,34,"MS",ivory);
+    label(21,34,"SPU",0x9fc3d1);number(65,34,(spuBytes+1023)/1024,ivory,4);label(91,34,"KIB",ivory);
+    label(21,44,"VRAM",0x9fc3d1);number(65,44,(vramBytes()+1023)/1024,ivory,4);label(91,44,"KIB",ivory);
+    decimal(21,54,update10);label(46,54,"MS /",ivory);
+    decimal(73,54,draw10);label(98,54,"MS",ivory);
 }
 #endif
 void finish(uint64_t frameStart,uint64_t updateEnd){
@@ -229,10 +303,14 @@ void finish(uint64_t frameStart,uint64_t updateEnd){
     asm volatile("move %0, $sp" : "=r"(sp));
     unsigned heap=reinterpret_cast<unsigned>(psyqo_heap_end());
     if(!heap)heap=reinterpret_cast<unsigned>(&__heap_start);
-    const unsigned resident=heap-0x80010000u-reusableBytes;
+    const unsigned resident=heap-0x80010000u-reusableBytes+cpuOnlyBytes;
     const unsigned kib=(resident+(reinterpret_cast<unsigned>(&__ram_top)-sp)+1023)/1024;
 #if defined(ENG_DEMO_PANEL)
-    check(TryFormatFrameOverlayText({frames,elapsed,updateUs,drawUs,kib},text));
+    check(TryFormatFrameOverlayText({frames,elapsed,updateUs,drawUs,kib>9999?9999:kib},text));
+    if(kib>9999){
+        frame_overlay_detail::Digits(text.ram+5,kib);
+        text.ram[5]='K';text.ram[6]='I';text.ram[7]='B';
+    }
 #else
     memoryKiB=kib;
     update10=(updateUs/frames+50)/100;
@@ -245,6 +323,7 @@ void finish(uint64_t frameStart,uint64_t updateEnd){
 #endif
     ramsyscall_printf("ENG_STATS fps10=%u ram_kib=%u resident=%u extra=%u update_us=%u draw_us=%u replay_tick=%u\n",
         rate10,kib,resident,packetBudget.Bytes(),unsigned(updateUs/frames),unsigned(drawUs/frames),replayTick);
+    ramsyscall_printf("ENG_MEMORY spu_bytes=%u vram_bytes=%u cpu_only=%u\n",spuBytes,vramBytes(),cpuOnlyBytes);
     startUs=end;
     updateUs=drawUs=frames=0;
 }
@@ -595,7 +674,9 @@ void hud(){
 #include "dev8.inc"
 #endif
 #if defined(ENG_MARCUS)
-#if defined(ENG_STEPS)
+#if defined(ENG_HALL)
+#include "hall_tour.inc"
+#elif defined(ENG_STEPS)
 #include "steps.inc"
 #elif defined(ENG_INTRO)
 #include "intro.inc"
@@ -655,6 +736,9 @@ void draw(){
 }
 class Level final: public psyqo::Scene {
     bool ready=false;
+#if defined(ENG_HALL_STREAM)
+    bool failedDisc=false;
+#endif
     void start(StartReason) override {
         check(archive.Open(he_ps1_authored_archive,he_ps1_authored_archive_end-he_ps1_authored_archive));
         init(gpu());
@@ -668,6 +752,11 @@ class Level final: public psyqo::Scene {
             && *reinterpret_cast<const uint32_t*>(block.Data+4)==block.Length-16
             && *reinterpret_cast<const uint16_t*>(block.Data+16)!=0;
         ramsyscall_printf("ENG_GEARS ready=%u\n",ready ? 1u : 0u);
+#if defined(ENG_HALL) && defined(ENG_DEMO_PANEL)
+        if(!ready)uploadTourFont(gpu());
+#elif defined(ENG_HALL)
+        uploadTourFont(gpu());
+#endif
         if(!ready)return;
         gpu().uploadToVRAM(reinterpret_cast<const uint16_t*>(block.Data+16),psyqo::Rect{704,0,32,32});
 #if !defined(ENG_DEV8)
@@ -677,11 +766,25 @@ class Level final: public psyqo::Scene {
 #endif
 #if defined(ENG_DEV8)
         development::ramReady = development::independentBanks();
+#ifdef ENG_DEV32
+        ramsyscall_printf("ENG_DEV32 ram_banks=%u bank_mib=2 dma_mib=8 cpu_mib=24\n",development::ramReady ? 16u : 0u);
+#else
         ramsyscall_printf("ENG_DEV8 ram_banks=%u bank_mib=2\n",development::ramReady ? 4u : 0u);
+#endif
         check(development::ramReady);
         development::reset();
         development::loadPreview(gpu());
-#if defined(ENG_MARCUS)
+#if defined(ENG_HALL)
+        if(!marcus::load(gpu(),block,16+tileBytes)){
+            ready=false;
+#ifdef ENG_HALL_STREAM
+            failedDisc=true;
+            uploadTourFont(gpu());
+            ramsyscall_printf("ENG_STREAM blocked=1\n");
+#endif
+            return;
+        }
+#elif defined(ENG_MARCUS)
         marcus::load(gpu(),block,16+tileBytes);
 #endif
 #if defined(ENG_MENU)
@@ -698,7 +801,11 @@ class Level final: public psyqo::Scene {
             ctx=&buffers[gpu().getParity()&1];
             check(ctx->Begin(++seq));
             used=0;
+#if defined(ENG_HALL_STREAM)
+            center(108,failedDisc?"CD READ ERROR":"GEARS PC REQUIRED",ivory);
+#else
             center(108,"GEARS PC REQUIRED",ivory);
+#endif
             center(124,"USE PROJECT LAUNCHER",ivory);
             check(ctx->Submit(gpu(),{{.r=18,.g=9,.b=9}}));
             return;
@@ -713,6 +820,14 @@ class Level final: public psyqo::Scene {
         if(elapsed>slow)slow=elapsed;
         if(elapsed>spike)spike=elapsed;
         Sample stick=input();
+#ifdef ENG_DEV32
+        // This private headless profile runs either the recorded pad file
+        // or the automated camera. Neither waits on the host analog pad.
+        analog=true;
+#if !defined(ENG_HALL)
+        if(marcus::movie::cursor==-9 && !marcus::playingNow)stick.buttons=Siege::Triangle;
+#endif
+#endif
         if(!analog
 #if defined(ENG_MENU)
            && !development::menu::active()
@@ -730,7 +845,13 @@ class Level final: public psyqo::Scene {
 #else
             constexpr unsigned catchUpLimit=6;
 #endif
+#ifdef ENG_HALL_VERIFY
+            // Diagnostic-only cadence. One camera position per submission.
+            acc=2;
+            (void)catchUpLimit;
+#else
             acc+=elapsed>catchUpLimit?catchUpLimit:elapsed;
+#endif
             while(acc>=2){
 #if defined(ENG_MARCUS)
                 marcus::tick(pending|stick.buttons,stick);
@@ -760,7 +881,9 @@ class Level final: public psyqo::Scene {
         // appends to the frame's ordering table before submission.
         check(ctx->Submit(gpu(),{{.r=120,.g=128,.b=124}}));
 #endif
-#if defined(ENG_MARCUS)
+#if defined(ENG_HALL_VERIFY)
+        if(false) // disable varying FPS and RAM for the full-frame hash
+#elif defined(ENG_MARCUS)
         // The raw replay sync marker occupies the same top-left pixels.
         if(marcus::info && !marcus::pulse)
 #elif defined(ENG_MENU)

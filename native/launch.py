@@ -18,6 +18,18 @@ def replay_bytes():
     return bytes(out)
 
 
+def hall_layers(tile, room, loop):
+    """Reject truncated or overflowing data before opening the SSH pipe."""
+    from gears import HALL_ROOM_BYTES, HALL_LOOP_BYTES, TILE_BYTES, validate_hall
+    if len(room) < HALL_ROOM_BYTES or any(room[HALL_ROOM_BYTES:]):
+        raise ValueError('Hall exceeds the direct tour slot or is incomplete')
+    if len(tile) != TILE_BYTES or len(loop) != HALL_LOOP_BYTES:
+        raise ValueError('Invalid direct tour length')
+    data = tile + room[:HALL_ROOM_BYTES] + loop
+    validate_hall(data)
+    return data
+
+
 def main():
     require_game()
     from menu_assets import cover_tile, runtime_layers
@@ -27,6 +39,13 @@ def main():
     layers = cover_tile() + (runtime_layers() if menu else b'')
     intro = '--intro' in flags
     steps = '--steps' in flags
+    if '--hall' in flags:
+        if not {'--steps','--block','--room','--marcus'} <= set(flags) or menu or intro or '--play' in flags:
+            raise ValueError('The direct tour only supports the autonomous cell block')
+        from prison import block_data
+        from steps_audio import hall_loop
+        layers = hall_layers(layers, block_data(7), hall_loop())
+        return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode
     if intro:
         from intro_ps1 import packet
         layers += packet()
@@ -67,7 +86,7 @@ def main():
     if steps:
         from intro_ps1 import packet
         from steps_audio import packet as sound_bank
-        layers += sound_bank()+packet(steps=True)
+        layers += sound_bank(oxide='--oxide' in flags)+packet(steps=True)
     if len(layers) != payload_size(menu,marcus,room or '--obs' in flags,intro,steps):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode

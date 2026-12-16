@@ -81,6 +81,10 @@ int cameraYaw(){
     return motion.Yaw+((arc*w)>>8);
 }
 
+// Clear the five-row performance panel on review takes. Leave the clean
+// composition and the dialogue at the bottom of the image unchanged.
+int promptOffset(){return info?20:0;}
+
 void text(int index,int brightness=128){
     const Line& line=ui->lines[index];
     if(index>=6){
@@ -95,8 +99,9 @@ void text(int index,int brightness=128){
         auto& q=frag->primitive;
         q=psyqo::Prim::TexturedQuad(psyqo::Color{{.r=light,.g=light,.b=light}});
         q.setOpaque();
-        q.pointA=vertex({g.x,g.y});q.pointB=vertex({g.x+12,g.y});
-        q.pointC=vertex({g.x,g.y+14});q.pointD=vertex({g.x+12,g.y+14});
+        const int y=g.y+(index<6?promptOffset():0);
+        q.pointA=vertex({g.x,y});q.pointB=vertex({g.x+12,y});
+        q.pointC=vertex({g.x,y+14});q.pointD=vertex({g.x+12,y+14});
         int u=g.cell%21*12,v=g.cell/21*14;
         q.uvA={uint8_t(u),uint8_t(v)};q.uvB={uint8_t(u+12),uint8_t(v)};
         q.uvC={uint8_t(u),uint8_t(v+14),0};q.uvD={uint8_t(u+12),uint8_t(v+14),0};
@@ -108,29 +113,32 @@ void text(int index,int brightness=128){
 
 void draw(){
     if(done || pulse || !elapsed)return;
+    auto box=[](int x,int y,int w,int h,int color,int layer){
+        rect(x,y+promptOffset(),w,h,color,layer);
+    };
     if(age<0){
         if(elapsed<133){
-            rect(89,54,142,17,0x101313,4);
+            box(89,54,142,17,0x101313,4);
             text(0,clamp((133-elapsed)*6,0,116));
         }
         return;
     }
     if(waiting){
-        rect(50,58,220,15,0x101314,4);
-        rect(50,75,109,34,0x0c1011,4);
-        rect(161,75,109,34,0x0c1011,4);
-        rect(50,73,220,1,0x74736b,3);
+        box(50,58,220,15,0x101314,4);
+        box(50,75,109,34,0x0c1011,4);
+        box(161,75,109,34,0x0c1011,4);
+        box(50,73,220,1,0x74736b,3);
         text(1,106);text(2);text(3);
         for(int side=0;side<2;++side){
             int x=side?209:111;
-            rect(x-12,91,24,15,0x45494a,3);
-            rect(x-11,92,22,13,0x222627,2);
+            box(x-12,91,24,15,0x45494a,3);
+            box(x-11,92,22,13,0x222627,2);
             text(4+side);
             int sign=side?1:-1,tip=side?261:58;
-            rect(tip-(side?7:0),83,8,2,ivory,2);
-            rect(tip-(side?1:0),84,2,7,ivory,2);
-            for(int n=1;n<=8;++n)rect(tip-sign*n,83+n,3,3,ivory,2);
-            rect(tip-sign*8,92,3,5,ivory,2);
+            box(tip-(side?7:0),83,8,2,ivory,2);
+            box(tip-(side?1:0),84,2,7,ivory,2);
+            for(int n=1;n<=8;++n)box(tip-sign*n,83+n,3,3,ivory,2);
+            box(tip-sign*8,92,3,5,ivory,2);
         }
     }else if(response>=0){
         int first=route==Combat?10:12;

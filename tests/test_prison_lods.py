@@ -124,5 +124,30 @@ class PassageTest(unittest.TestCase):
             subprocess.run(['dotnet',os.environ['HELENGINE_LOD_CHECK']],input=data+bytes(4),check=True)
 
 
+class CellBlockTest(unittest.TestCase):
+    def test_block_lods(self):
+        from prison_block import block_lods
+        from prison import block_data
+        sizes=[]
+        original=None
+        for lod in block_lods():
+            model=lod.model
+            self.assertEqual(set(lod.textures),{part.material for part in model.submeshes})
+            self.assertTrue(np.isfinite(model.normals).all())
+            self.assertEqual(lod.source_count,original or lod.source_count)
+            original=lod.source_count
+            sizes.append(model.indices.size//3)
+            if os.environ.get('HELENGINE_LOD_CHECK'):
+                data=b''.join(struct.pack('<i',len(asset))+asset for _,asset in lod.assets())
+                subprocess.run(['dotnet',os.environ['HELENGINE_LOD_CHECK']],input=data+bytes(4),check=True)
+        self.assertGreater(sizes[0],sizes[1])
+        self.assertGreater(sizes[1],sizes[2])
+        self.assertLess(sizes[2],2400)
+        from gears import ROOM_BYTES
+        packet=block_data()
+        self.assertEqual(len(packet),ROOM_BYTES)
+        self.assertEqual(struct.unpack_from('<4s3IB',packet),(b'S01A',len(model.submeshes),sizes[2],original,7))
+
+
 if __name__ == '__main__':
     unittest.main()

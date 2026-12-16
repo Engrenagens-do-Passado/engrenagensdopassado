@@ -67,10 +67,18 @@ if '--intro' in sys.argv or '--steps' in sys.argv:
     # Enable additive title fading only on the nontransparent glyph texels.
     for i in range(64*128,len(pixels)):
         if pixels[i]: pixels[i] |= 0x8000
-(root/'atlas.bin').write_bytes(struct.pack('<16384H',*pixels))
+if '--hall' in sys.argv:
+    # Only the 5x7 glyphs for the launcher warning / fallback HUD are needed.
+    if any(pixels[96*128:]):
+        raise ValueError('Tour glyph outside the compact font')
+    font = pixels[64*128:96*128]
+    (root/'atlas.bin').write_bytes(bytes(sum(bool(v)<<k for k,v in enumerate(font[i:i+8]))
+                                         for i in range(0,len(font),8)))
+else:
+    (root/'atlas.bin').write_bytes(struct.pack('<16384H',*pixels))
 # Encode ten mono 11025 Hz effects as filter-0 ADPCM, 4096 bytes each.
 bank=bytearray()
-for cue in range(1,11):
+for cue in (() if '--hall' in sys.argv else range(1,11)):
     hz=(0,102,71,192,165,86,474,836,222,730,52)[cue]
     decay=(0,18,24,12,7,9,5,29,3,8,4)[cue]
     for block in range(256):
@@ -89,7 +97,8 @@ for cue in range(1,11):
         bank.extend((shift,1 if block==255 else 0))
         q=[max(-8,min(7,round(v/(1<<(12-shift)))))&15 for v in samples]
         bank.extend(q[i]|q[i+1]<<4 for i in range(0,28,2))
-(root/'audio.bin').write_bytes(bank)
+if bank:
+    (root/'audio.bin').write_bytes(bank)
 menu='--menu' in sys.argv
 if menu and ('--dev8' not in sys.argv or '--preview' in sys.argv):
     raise SystemExit('Use --menu with --dev8 only')
@@ -105,8 +114,8 @@ if '--intro' in sys.argv or '--steps' in sys.argv:
     sys.path.insert(0,str(root.parent/'ue3-audit/deps'))
     from intro import verify
     verify()
-(root/'gears.bin').write_bytes(blank_slot(menu,marcus,'--obs' in sys.argv,'--intro' in sys.argv,'--steps' in sys.argv))
-files=['atlas.bin','audio.bin','gears.bin']
+(root/'gears.bin').write_bytes(blank_slot(menu,marcus,'--obs' in sys.argv,'--intro' in sys.argv,'--steps' in sys.argv,'--hall' in sys.argv,'--stream' in sys.argv))
+files=['atlas.bin','gears.bin'] if '--hall' in sys.argv else ['atlas.bin','audio.bin','gears.bin']
 if '--preview' in sys.argv:
     if '--dev8' not in sys.argv:
         raise SystemExit('Preview requires --dev8')

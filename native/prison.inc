@@ -8,25 +8,56 @@ struct Patch {
 };
 static_assert(sizeof(Patch)==28);
 const Patch* surfaces;
-unsigned count,seam;
-unsigned layer;
-int mode, tour=-1;
+unsigned count,layer;
+int tour=-1;
+#ifdef ENG_HALL
+// This executable accepts one self-contained room. Keep portal logic and
+// the three unrelated camera paths out of the tour's resident code.
+constexpr unsigned seam=0;
+constexpr int mode=7;
+#else
+unsigned seam;
+int mode;
+#endif
 bool markTour;
-bool touring(){return mode==1 || mode==3 || mode==4;}
-struct Grid { Point points[13*9]; unsigned mask[13*9]; };
-Grid grid;
+bool touring(){return mode==1 || mode==3 || mode==4 || mode==7;}
+// Only this row and its predecessor are reachable by a cell. Keep the
+// original camera-space coordinates for tiles crossing a clipping plane.
+struct Grid {
+    Point points[13*2];
+    unsigned mask[13*2];
+#ifdef ENG_HALL
+    Point projected[13*2];
+#endif
+};
 // Keep static geometry out of the skin/UI packet pool. A frame owns its
 // table until that display parity's DMA fence. The actor pass keeps depth
 // sorting independently, as before.
 struct Background {
+#if defined(ENG_HALL_STREAM)
+    // The fixed block tour peaks at 1450 across its 600 poses.
+    static constexpr unsigned capacity=1536;
+#elif defined(ENG_HALL)
+    static constexpr unsigned capacity=2000;
+#else
     static constexpr unsigned capacity=1200;
+#endif
     Ps1FrameContext::ClearFragment clear;
     psyqo::OrderingTable<256> table;
     psyqo::Fragments::SimpleFragment<psyqo::Prim::TexturedTriangle> faces[capacity];
 };
+#ifdef ENG_HALL
+struct FramePair { Background slots[2]; Grid grid; };
+FramePair* packets;
+#else
+Grid grid;
 Background frames[2];
+#endif
 Background* frame;
 void begin(psyqo::GPU& gpu){
+#ifdef ENG_HALL
+    auto& frames=packets->slots;
+#endif
     frame=&frames[gpu.getParity()&1];
     frame->table.clear();
     gpu.getNextClear(frame->clear.primitive,rgb(0x131413));
@@ -39,15 +70,36 @@ void submit(psyqo::GPU& gpu){
 void load(psyqo::GPU& gpu,const uint8_t* data){
     const auto* head=reinterpret_cast<const uint32_t*>(data);
     count=head[1];
+#ifdef ENG_HALL
+    check(data[16]==mode && data[17]==seam && !data[19]);
+#else
     mode=data[16];
     seam=data[17];
+    check(mode<=6);
+#endif
     markTour=touring() && data[18]!=0;
-    check(head[0]==0x41313053 && count>0 && count<=128 && mode<=6 && seam<count);
-    check((seam!=0)==(mode==2 || mode>=4));
+    check(head[0]==0x41313053 && count>0 && count<=128 && mode<=7 && seam<count);
+    check((seam!=0)==(mode==2 || (mode>=4 && mode<=6)));
     const auto* pixels=reinterpret_cast<const uint16_t*>(data+32);
     gpu.uploadToVRAM(pixels,psyqo::Rect{576,120,64,8});
+#ifdef ENG_HALL_STREAM
+    // The texture stripes have already been sent to VRAM by the CD reader.
+    surfaces=reinterpret_cast<const Patch*>(pixels+512);
+#else
     gpu.uploadToVRAM(pixels+512,psyqo::Rect{576,128,192,384});
     surfaces=reinterpret_cast<const Patch*>(pixels+512+192*384);
+#endif
+#ifdef ENG_HALL
+    // The direct tour has no second room. Its descriptors can stay in place.
+    tour=0;
+#elif defined(ENG_DEV32)
+    // Only CPU descriptors live above bit 22. GPU source pages and both
+    // packet pools stay in the linker's low DMA window.
+    auto* cpuPatches=reinterpret_cast<Patch*>(0x80800000u);
+    metrics::cpuOnlyBytes=count*sizeof(Patch);
+    __builtin_memcpy(cpuPatches,surfaces,metrics::cpuOnlyBytes);
+    surfaces=cpuPatches;
+#endif
     unsigned trianglesInRoom=0;
     for(unsigned i=0;i<count;++i){
         const auto& p=surfaces[i];
@@ -80,7 +132,13 @@ void camera(){
         {335,786,142,104,48200,650},{425,721,131,44,63900,800},
         {520,621,116,98,78700,700},{600,813,138,117,82000,300}
     };
-    const Key* keys=mode==4?passage:mode==3?doorway:hall;
+    static constexpr Key block[]={
+        {0,818,123,112,16384,0},{95,1160,142,99,16384,-1070},
+        {172,1420,170,24,18500,-3740},{260,1890,260,-262,13300,-1330},
+        {355,2430,449,64,15420,1690},{430,3248,496,180,25200,1220},
+        {517,3682,359,361,48200,1240},{600,2912,285,260,48700,1420}
+    };
+    const Key* keys=mode==7?block:mode==4?passage:mode==3?doorway:hall;
     int f=clamp(tour,0,600);
     int index=0;
     while(index<6 && f>keys[index+1].frame)++index;
@@ -131,28 +189,61 @@ int cut(Point* dest,const Point* src,int size,int plane){
     }
     return count;
 }
-void emit(const Patch& s,Point a,Point b,Point c){
+#ifdef ENG_HALL
+// All cells in a patch share a texture page, palette and tint.
+psyqo::Color tint;
+psyqo::PrimPieces::ClutIndex palette;
+psyqo::PrimPieces::TPageAttr texturePage;
+#endif
+void emit(const Patch& s,const Point& a,const Point& b,const Point& c){
     if((a.x<0 && b.x<0 && c.x<0)||(a.x>319 && b.x>319 && c.x>319)||
        (a.y<0 && b.y<0 && c.y<0)||(a.y>239 && b.y>239 && c.y>239))return;
     if((a.x-b.x)*(a.y-c.y)==(a.y-b.y)*(a.x-c.x))return;
     if(triangles>=Background::capacity){++dropped;return;}
     auto& frag=frame->faces[triangles];
     auto& p=frag.primitive;
+#ifdef ENG_HALL
+    p.setColor(tint);
+#else
     auto shade=rgb(s.light*0x010101u);
     p=psyqo::Prim::TexturedTriangle(shade);
+#endif
     p.pointA=vertex(a);p.pointB=vertex(b);p.pointC=vertex(c);
     p.uvA={uint8_t(a.u),uint8_t(a.v)};
     p.uvB={uint8_t(b.u),uint8_t(b.v)};
     p.uvC={uint8_t(c.u),uint8_t(c.v),0};
+#ifdef ENG_HALL
+    p.clutIndex=palette;p.tpage=texturePage;
+#else
     p.clutIndex=psyqo::PrimPieces::ClutIndex(36+(s.palette&3),120+(s.palette>>2));
     p.tpage.setPageX(9+s.page%3);p.tpage.setPageY(s.page<3?1:0);
     p.tpage.set(psyqo::Prim::TPageAttr::Tex4Bits);
+#endif
     // Reserve buckets 64..222 for the actor at the threshold. Exit trim
     // occludes him while the ground and far backdrop stay behind him.
     frame->table.insert(frag,layer);
     ++triangles;
 }
+void projectTilePoint(Point& p){
+    p.x=160+p.x*lens/p.z;
+    p.y=centre+p.y*lens/p.z;
+    p.u=(p.u+128)>>8;p.v=(p.v+128)>>8;
+}
+void orderTile(const Patch& s,const Point& a,const Point& b,const Point& c,const Point& d){
+    if(mode==7){
+        int depth=(a.z+b.z+c.z+d.z)>>8;
+        // Sort the hall per cell. Keep the floor and outer shell behind
+        // props intersecting them, even on a steeply oblique view.
+        if(s.order>=246)layer=s.order;
+        else layer=unsigned(clamp((depth>>4)+(s.order-223)/3,2,244));
+    }
+}
+#ifdef ENG_HALL
+// Keep clipping off the common path for four fully visible corners.
+[[gnu::noinline]]
+#endif
 void tile(const Patch& s,Point a,Point b,Point c,Point d,unsigned mask){
+    orderTile(s,a,b,c,d);
     Point corners[2][10];
     auto* v=corners[0];
     v[0]=a;v[1]=b;v[2]=d;v[3]=c;
@@ -164,15 +255,13 @@ void tile(const Patch& s,Point a,Point b,Point c,Point d,unsigned mask){
         if(size<3)return;
         v=dst;
     }
-    for(int i=0;i<size;++i){
-        auto& p=v[i];
-        p.x=160+p.x*lens/p.z;
-        p.y=centre+p.y*lens/p.z;
-        p.u=(p.u+128)>>8;p.v=(p.v+128)>>8;
-    }
+    for(int i=0;i<size;++i)projectTilePoint(v[i]);
     for(int i=2;i<size;++i)emit(s,v[0],v[i-1],v[i]);
 }
 void render(){
+#ifdef ENG_HALL
+    auto& grid=packets->grid;
+#endif
     int eye=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
     bool inside=eye>=496*64;
     // Reject a whole room when its only portal is completely out of view.
@@ -187,7 +276,8 @@ void render(){
         const Patch& s=surfaces[i];
         bool next=seam && i>=seam;
         if(hidden && inside!=next)continue;
-        if(!seam)layer=s.order>250?s.order:s.order-200;
+        if(mode>=7)layer=s.order;
+        else if(!seam)layer=s.order>250?s.order:s.order-200;
         else if(next){
             // Draw the passage behind the threshold, keeping the far opening
             // and its view at the back. The companion stands inside the room.
@@ -200,23 +290,43 @@ void render(){
         Point a=world(s.a.x,s.a.y,s.a.z),b=world(s.b.x,s.b.y,s.b.z),c=world(s.c.x,s.c.y,s.c.z);
         Point d={b.x+c.x-a.x,b.y+c.y-a.y,b.z+c.z-a.z};
         if(reject(a)&reject(b)&reject(c)&reject(d))continue;
-        int inc=s.cols+1;
+#ifdef ENG_HALL
+        tint=rgb(s.light*0x010101u);
+        palette=psyqo::PrimPieces::ClutIndex(36+(s.palette&3),120+(s.palette>>2));
+        texturePage.setPageX(9+s.page%3).setPageY(s.page<3?1:0);
+        texturePage.set(psyqo::Prim::TPageAttr::Tex4Bits);
+#endif
         int su=4096/s.cols,sv=4096/s.rows;
         for(int y=0;y<=s.rows;++y){
             int ty=y==s.rows?4096:sv*y;
             for(int x=0;x<=s.cols;++x){
                 int tx=x==s.cols?4096:su*x;
-                int j=inc*y+x;
+                int j=(y&1)*13+x;
                 auto& p=grid.points[j];
                 p={a.x+(((b.x-a.x)*tx+(c.x-a.x)*ty)>>12),
                    a.y+(((b.y-a.y)*tx+(c.y-a.y)*ty)>>12),
                    a.z+(((b.z-a.z)*tx+(c.z-a.z)*ty)>>12),
                    s.u*256+((s.right-s.u)*tx>>4),s.v*256+((s.bottom-s.v)*ty>>4)};
                 grid.mask[j]=reject(p);
+#ifdef ENG_HALL
+                if(!grid.mask[j]){
+                    grid.projected[j]=p;
+                    projectTilePoint(grid.projected[j]);
+                }
+#endif
                 if(!x || !y)continue;
-                int k=j-inc-1;
+                int k=((y^1)&1)*13+x-1;
                 unsigned ma=grid.mask[k],mb=grid.mask[k+1],mc=grid.mask[j-1],md=grid.mask[j];
                 if(ma&mb&mc&md)continue;
+#ifdef ENG_HALL
+                if(!(ma|mb|mc|md)){
+                    auto* v=grid.projected;
+                    orderTile(s,v[k],v[k+1],v[j-1],v[j]);
+                    emit(s,v[k],v[k+1],v[j]);
+                    emit(s,v[k],v[j],v[j-1]);
+                    continue;
+                }
+#endif
                 tile(s,grid.points[k],grid.points[k+1],grid.points[j-1],p,ma|mb|mc|md);
             }
         }

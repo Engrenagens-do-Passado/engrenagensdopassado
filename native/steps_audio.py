@@ -115,6 +115,14 @@ def ambient_loop(room):
     return adpcm(ambience[:length],loop=True)
 
 
+def hall_loop():
+    gears.require_game()
+    data = ambient_loop(Level(ROOT,ROOM,ROOM_HASH))
+    if len(data) != gears.HALL_LOOP_BYTES:
+        raise ValueError('Unexpected ambient loop duration')
+    return data
+
+
 def continuous(samples, *, loop=False):
     """Bridge the PC loading interval with an equal-power crossfade."""
     n = round((END-MUSIC_START)*RATE)
@@ -134,7 +142,7 @@ def continuous(samples, *, loop=False):
     return out
 
 
-def background(scene,room):
+def background(scene,room, *, tail=.18):
     # The in-game Music_MenuPrisonCue is still playing during the choice.
     # All samples come from CookedPC. The reference recording supplies times only.
     prison = Level(ROOT,PRISON_AUDIO,PRISON_AUDIO_HASH)
@@ -152,22 +160,24 @@ def background(scene,room):
                (13.2456,.32,attack),(41.0288,.13,insect),(56.5321,.16,insect),
                (60.3321,.15,np.tile(fan,2))],RATE)
     # Leave a small margin for the last SPU interrupt before the replay marker.
-    bed = bed[:round((END-.18)*RATE)]
+    bed = bed[:round((END-tail)*RATE)]
     fade = round(.38*RATE)
     bed[-fade:] *= np.linspace(1,0,fade)
     return bed
 
 
-def packet():
+def packet(*, oxide=False):
     gears.require_game()
     scene = Level(ROOT,wretch.SCENE,wretch.SCENE_HASH)
     speech = Level(ROOT,intro_captions.LOCALIZED,intro_captions.CHECKSUM)
     room = Level(ROOT,ROOM,ROOM_HASH)
     floor = Level(ROOT,LEVEL,LEVEL_HASH)
-    bed = background(scene,room)
-    # DuckStation measures 59.81733 video fields/s. The HVID voice runs at
-    # exactly 22050 Hz while the game advances one tick every two fields.
-    stream = adpcm(resample_poly(bed,657,655),stream=True)
+    # 4966 fields consume 3693698 stereo samples on the isolated PSoXide
+    # clock. Correct the continuous bed only. Speech starts on game ticks.
+    # End the fade slightly earlier to make room for the expanded stream.
+    bed = background(scene,room,tail=.25 if oxide else .18)
+    ratio = (253,250) if oxide else (657,655)  # DuckStation runs at 59.817 Hz.
+    stream = adpcm(resample_poly(bed,*ratio),stream=True)
     half = RATE//2
     bank = [ambient_loop(room)]
     for n in range(1,5):

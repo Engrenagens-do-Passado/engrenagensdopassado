@@ -10,6 +10,8 @@ Mantenha este registro no Git. Ao aceitar ou substituir uma decisão, atualize a
 
 ### Registro
 
+- **2026-12-16 · Memória do passeio no PS1.** A entrada direta usa só os descritores da sala, as texturas e o ambiente sonoro. O perfil de CD lê páginas pelo `Ps1DiscStream` da Helengine. A sala reaproveita a memória de transferência para duas listas de desenho após o encerramento do DMA. Uma lista compartilhada aumentou o tempo das 600 poses. Confira com `C:\dev\helprojs\engrenagens\tests\ps1_memory\measure.ps1 -Case Tour` e compare as assinaturas da imagem e do áudio.
+
 - **2026-12-16 · Áudio de `-Steps`.** A abertura e o controle compartilham a fila `Ps1HvidAudio` da Helengine para manter a música contínua sem reservar toda a trilha na SPU. O lançador prepara os sons dos pacotes locais em `native/steps_audio.py`. A sequência das falas, a escolha de rota e a liberação das amostras ficam em `native/steps_audio.inc`. Confira com `python -B tests/test_steps_audio.py` e `python -B tools/check_steps_audio.py caminho-do-take.mp4 --log emulator.log` usando o replay de Combate do mesmo take.
 
 - **2026-12-16 · Menu do PS1.** O menu usa o renderizador 2D da Helengine para que as correções de emissão de comandos beneficiem também o Demo Disc. A navegação, o conteúdo, as coordenadas e as transições ficam em `native/menu.inc`. A API nativa `Ps1UiBatch` encaminha o desenho ao `Ps1RasterRenderer` no mesmo quadro que o jogo abriu. O Core usa esse mesmo renderizador via `Ps1RenderManager2D`. Rode `python -B tests/test_menu.py` ou `.\verify.ps1`. No perfil `-Menu`, confira os três modos de mistura, a ordem das camadas e a volta da partida ao menu.

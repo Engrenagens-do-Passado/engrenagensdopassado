@@ -50,12 +50,46 @@ int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
 #endif
 #include "courtyard.inc"
 void effectsTick();
-#if defined(ENG_OBS)
+#if defined(ENG_OBS) && !defined(ENG_HALL)
 #include "obs.inc"
 int component(const int16_t* axis,Vec v,int base);
 Vec pose(const Pose& m,Vec v);
 void mixPose(Pose& out,const Pose& a,const Pose& b,int w);
 #include "dom.inc"
+#endif
+#if defined(ENG_OBS)
+void tickTour(int edge){
+    using namespace yard::room;
+    bool ended;
+    if(markTour){
+        ended=take.advance(edge,600);
+        tour=clamp(take.time-8,0,600);
+    }else{
+        if(edge&Siege::Square)info=!info;
+        if(edge&Siege::Triangle)tour=0;
+        ended=tour>=0 && tour<600 && ++tour==600;
+    }
+    if(ended)
+        ramsyscall_printf("ENG_TOUR end hud=%d peak=%u dropped=%u\n",int(info),yard::peak,dropped);
+#ifdef ENG_HALL_VERIFY
+    // Report the displayed buffer after the two deferred GPU flips.
+    if(mode==7)*reinterpret_cast<volatile uint32_t*>(0x81fffffcu)=seq>1?seq-1:0;
+#elif defined(ENG_DEV32)
+    if(mode==7)*reinterpret_cast<volatile uint32_t*>(0x81fffffcu)=unsigned(tour)+1;
+#endif
+}
+void renderTour(){
+    yard::triangles=0;
+    yard::room::camera();
+    yard::room::render();
+#if !defined(ENG_HALL)
+    if(yard::room::mode==3)dom::draw(clamp(yard::room::tour,0,600));
+#endif
+    if(pulse)rect(16,24,24,24,0x00ffff,1);
+}
+#endif
+#if !defined(ENG_HALL)
+#if defined(ENG_OBS)
 void prisonStart(){
     motion.Begin();
     motion.Passage=yard::room::seam!=0;
@@ -83,6 +117,7 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     }
     check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
         +header->faces*sizeof(Face)+total*header->joints*sizeof(Pose)<=block.Length);
+    metrics::sceneVram=4*256*256*2;
     const auto* tex=reinterpret_cast<const uint16_t*>(header+1);
     for(int j=0;j<4;++j){
         gpu.uploadToVRAM(tex,psyqo::Rect{int16_t(j&1?768:320),int16_t((j>>1)*256),256,256});
@@ -102,10 +137,15 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
         const auto* hud=block.Data+offset+hudOffset;
         check(hud[0]=='H' && hud[1]=='U' && hud[2]=='D' && hud[3]=='1');
         gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(hud+4),psyqo::Rect{576,64,64,54});
+        metrics::sceneVram+=64*54*2;
         motion.Begin();
         angle=512;
 #if defined(ENG_OBS)
         constexpr unsigned roomOffset=1024*1024;
+        metrics::sceneVram+=(64*8+192*384)*2;
+#if defined(ENG_STEPS)
+        metrics::sceneVram+=64*64*2;
+#endif
         constexpr unsigned domOffset=roomOffset+yard::room::bytes;
         constexpr unsigned trackOffset=domOffset+dom::bytes;
         check(block.Length>=offset+trackOffset);
@@ -171,21 +211,7 @@ void tick(int buttons,const Sample& s){
     previousButtons=buttons;
     if(header->wretch()){creatureTick(edge);return;}
 #if defined(ENG_OBS)
-    if(yard::room::touring()){
-        using namespace yard::room;
-        bool ended;
-        if(markTour){
-            ended=take.advance(edge,600);
-            tour=clamp(take.time-8,0,600);
-        }else{
-            if(edge&Siege::Square)info=!info;
-            if(edge&Siege::Triangle)tour=0;
-            ended=tour>=0 && tour<600 && ++tour==600;
-        }
-        if(ended)
-            ramsyscall_printf("ENG_TOUR end hud=%d peak=%u dropped=%u\n",int(info),yard::peak,dropped);
-        return;
-    }
+    if(yard::room::touring()){tickTour(edge);return;}
     if(!yard::room::mode || yard::room::mode==6){obs::tick(edge);return;}
     if(edge&Siege::L3)prisonStart();
 #endif
@@ -449,14 +475,7 @@ void renderEffects(const Pose* joints,int c,int s){
 }
 void render(){
 #if defined(ENG_OBS)
-    if(yard::room::touring()){
-        yard::triangles=0;
-        yard::room::camera();
-        yard::room::render();
-        if(yard::room::mode==3)dom::draw(clamp(yard::room::tour,0,600));
-        if(pulse)rect(16,24,24,24,0x00ffff,1);
-        return;
-    }
+    if(yard::room::touring()){renderTour();return;}
 #endif
     const bool creature=header->wretch();
     int frame=creature?step/2:step;
@@ -602,4 +621,5 @@ void render(){
         ramsyscall_printf("ENG_MARCUS seq=%u frame=%u fps10=%u drawn=%u peak=%u dropped=%u\n",
             seq,frame,rate10,drawn,maximum,dropped);
 }
+#endif
 }

@@ -34,7 +34,7 @@ def encode(model, tiles, draw_settings, source_count, mode, layout=PLACEMENT, se
     atlas = np.zeros((384,768),dtype=np.uint8)
     colors = np.zeros((32,16),dtype='<u2')
     occupied = np.zeros_like(atlas)
-    if mode not in range(7) or len(tiles)>32 or not 0<len(model.submeshes)<=128:
+    if mode not in range(8) or len(tiles)>32 or not 0<len(model.submeshes)<=128:
         raise ValueError('Invalid PS1 room profile')
     if not 0<=seam<len(model.submeshes) or ((mode in (2,4,5,6))!=bool(seam)):
         raise ValueError('Invalid passage boundary')
@@ -78,9 +78,27 @@ def encode(model, tiles, draw_settings, source_count, mode, layout=PLACEMENT, se
             +struct.pack('<BB14x',mode,seam)+colors.tobytes()+packed+b''.join(patches))
     if len(data)>ROOM_BYTES:
         raise ValueError('S01 geometry exceeds the room slot')
-    print(('S01+S02' if seam else 'S01')+': %d source triangles -> %d triangles, %d patches, %d bytes' %
+    print(('S02 block' if mode==7 else 'S01+S02' if seam else 'S01')+': %d source triangles -> %d triangles, %d patches, %d bytes' %
           (source_count,count,len(patches),len(data)))
     return data.ljust(ROOM_BYTES,b'\0')
+
+
+def block_lod():
+    from prison_block import block_lods
+    return next(block_lods(details=LODS[-1:]))
+
+
+def block_data(mode=7, block=None):
+    block=block or block_lod()
+    layout={
+        'north':(0,0,0),'south':(0,0,128),'far':(1,0,0),'archway':(1,0,192),
+        'brick':(1,128,192),'paving':(2,0,0),'vault':(2,0,160),
+        'entry':(3,0,0),'broken':(3,128,0),'pillar':(4,0,0),
+        'rail':(4,32,0),'walkway':(4,32,32),'stone':(4,32,64),
+        'cap':(4,160,0),'rubble':(4,160,48),'return':(5,0,0),
+        'ground':(5,64,0),'lintel':(5,128,0),'roof':(5,192,0),
+    }
+    return encode(block.model,block.textures,block.draw_settings,block.source_count,mode,layout)
 
 
 def room_data(mode=0):

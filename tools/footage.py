@@ -40,6 +40,8 @@ def inventory():
                ('intro',build/'intro'),
                ('wretch',build/'wretch'),
                ('walk',build/'walk'),('walk',build/'room'),('walk',build/'dom'),('walk',build/'s02'),
+               ('walk',build/'oxide32'),('walk',build/'oxide32-steps'),('walk',build/'oxide32-steps1x'),
+               ('walk',build/'oxide32-stream'),
                ('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
                ('obs',build/'cross'),('obs',build/'cross1x'),
                ('obs',build/'steps'),('obs',build/'steps1x'),

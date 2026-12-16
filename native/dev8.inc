@@ -25,25 +25,29 @@ void drawPreview() {
 }
 unsigned contacts = 0, swaps = 0, sprints = 0, peeks = 0;
 
-// Test for mirrored memory before using the expanded heap. Save and restore all four
-// words. The first is our own static word, the rest are in unused development RAM.
+// Probe each bank before using it. Preserve the previous contents even
+// when the static image crosses multiple banks.
 alignas(16) volatile uint32_t probe;
 bool independentBanks() {
-    volatile uint32_t* bank[4];
-    uint32_t saved[4];
-    // Large archives can put BSS in the second bank. Start at the same
-    // offset in bank zero and restore all four words before resuming.
+#ifdef ENG_DEV32
+    constexpr unsigned banks=16;
+#else
+    constexpr unsigned banks=4;
+#endif
+    volatile uint32_t* bank[banks];
+    uint32_t saved[banks];
+    // Start at the same offset in bank zero and restore all words.
     const auto base = reinterpret_cast<uintptr_t>(&probe) & ~uintptr_t(0x600000u);
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < banks; ++i) {
         bank[i] = reinterpret_cast<volatile uint32_t*>(base + i * 0x200000u);
         saved[i] = *bank[i];
     }
-    for (unsigned i = 0; i < 4; ++i) *bank[i] = 0x5ac70000u + i;
+    for (unsigned i = 0; i < banks; ++i) *bank[i] = 0x5ac70000u + i;
     bool ok = true;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < banks; ++i) {
         if (*bank[i] != 0x5ac70000u + i) ok = false;
     }
-    for (unsigned i = 0; i < 4; ++i) *bank[i] = saved[i];
+    for (unsigned i = 0; i < banks; ++i) *bank[i] = saved[i];
     return ok;
 }
 

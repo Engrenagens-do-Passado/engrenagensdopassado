@@ -20,8 +20,10 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     check(block.Length>offset+sceneBytes+stepsAudio::bytes);
     gameplay={block.Data,block.Length-sceneBytes-stepsAudio::bytes};
     gameOffset=offset;
+    const auto* sound=block.Data+gameplay.Length;
     movie::load(gpu,block,block.Length-sceneBytes);
-    stepsAudio::load(block.Data+gameplay.Length);
+    stepsAudio::load(sound);
+    metrics::spuBytes=stepsAudio::spuLive;
 }
 
 void tick(int buttons,const Sample& s){
@@ -33,6 +35,7 @@ void tick(int buttons,const Sample& s){
         if(movie::cursor>=0)replayTick=movie::cursor+1;
         if(movie::cursor<handoffTick){
             stepsAudio::movieTick(movie::cursor);
+            metrics::spuBytes=stepsAudio::spuLive;
             return;
         }
 
@@ -53,6 +56,7 @@ void tick(int buttons,const Sample& s){
     const int oldPhase=walk::motion.Phase;
     walk::tick(buttons&~Siege::Triangle,s);
     stepsAudio::gameTick(oldPhase);
+    metrics::spuBytes=stepsAudio::spuLive;
     if(walk::obs::frame>=0)
         replayTick=handoffTick+clamp(walk::obs::frame,0,walk::obs::ticks);
     info=walk::info;
@@ -82,5 +86,13 @@ void render(){
         movie::render(target);
         stepsAudio::submitted();
     }
+#ifdef ENG_DEV32
+    // The runner reads this word on the guest CPU bus after each field.
+    if(!walk::yard::room::touring()){
+        unsigned visible=replayTick;
+        if(playingNow && walk::obs::frame>walk::obs::ticks)++visible;
+        *reinterpret_cast<volatile uint32_t*>(0x81fffffcu)=visible;
+    }
+#endif
 }
 }

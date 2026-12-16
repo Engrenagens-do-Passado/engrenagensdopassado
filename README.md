@@ -81,6 +81,14 @@ Os dois replays usam o CSV local da [nova gravação de PC](http://192.168.15.12
 
 `passage_lods()` em `native/prison_s02.py` lê `SP_Prison_S02.war` e `SP_Prison_S02_Meshes.war`. As duas salas compartilham coordenadas. Na versão conectada, a primeira sala usa 912 triângulos e texturas com metade da largura e da altura. Com os 608 triângulos da segunda, o pacote das duas salas ocupa 150.052 bytes dos 160 KiB reservados. O PS1 descarta o outro setor quando a abertura entre eles fica fora do campo de visão.
 
+### Passeio pelo bloco de celas no PS1
+
+O perfil de desenvolvimento do PSoXide usa 32 MiB. A CPU acessa os 32 MiB e o DMA fica nos primeiros 8 MiB. Na campanha, a extensão de 24 MiB recebe os descritores da sala. No passeio direto eles ficam na memória baixa e o programa carrega somente a sala e o som ambiente. O teste de início verifica 16 bancos de 2 MiB e a volta do endereço de DMA no limite de 8 MiB. O lançador prepara uma cópia isolada do emulador no Linux.
+
+- Para gravar o passeio direto, compile com `C:\dev\helprojs\engrenagens\ps1.ps1 -Dev32` e rode `C:\dev\helprojs\engrenagens\capture.ps1 -Dev32`.
+- Para carregar a mesma sala por setores de CD a 2×, acrescente `-Stream` aos dois comandos. O lançador monta o disco em memória no Linux. A leitura termina antes do início do passeio. Veja os testes sem gravação em `C:\dev\helprojs\engrenagens\tests\ps1_memory\README.md`.
+- Para gravar a abertura e os primeiros passos com o áudio da SPU, use `C:\dev\helprojs\engrenagens\ps1.ps1 -Dev32 -Steps` e `C:\dev\helprojs\engrenagens\capture.ps1 -Dev32 -Steps`. Acrescente `-Cpu100` à captura para comparar a frequência original com 800%. O lançador exige os arquivos locais do Gears em todos os perfis.
+
 ### LODs e animação na Helengine
 
 O projeto monta os assets HELE v26 em memória após conferir a instalação do Gears. Cada nível tem um identificador próprio. A coordenada vertical é Y e a origem fica no piso do salão. Uma unidade de distância corresponde a uma unidade UE3.

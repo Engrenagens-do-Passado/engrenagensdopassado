@@ -1,4 +1,5 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02,[switch]$Fast,[switch]$Wretch,[switch]$Intro,[switch]$Steps)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run,[switch]$Aim,[switch]$Cpu100,[switch]$Room,[switch]$Dom,[switch]$S02,[switch]$Fast,[switch]$Wretch,[switch]$Intro,[switch]$Steps,[switch]$Dev32,[switch]$Stream)
+if($Stream -and (!$Dev32 -or $Steps)){throw 'Use -Dev32 -Stream para o passeio pelo CD.'}
 $ErrorActionPreference='Stop'
 function Invoke-EngrenagensFootageSync {
     # Profiles can record concurrently. Only one copy process should inspect
@@ -14,6 +15,58 @@ function Invoke-EngrenagensFootageSync {
         if($owned){$mutex.ReleaseMutex()}
         $mutex.Dispose()
     }
+}
+if($Dev32){
+    if($Play -or $Retail -or $Menu -or $Obs -or $Intro -or $CleanOnly){throw 'Use -Dev32 sozinho para o passeio no bloco de celas.'}
+    $server='helena@192.168.15.12'
+    $remote='dev/helworks/builds/helengine-ps1/engrenagens/oxide32'
+    # The hall tour and replay have distinct executables and scanout logs.
+    if($Steps){
+        $remote+='-steps'
+        if($Cpu100){$remote+='1x'}
+    }
+    $base='C:\dev\helworks\builds\helengine-ps1\engrenagens'
+    $native="$base\block32"
+    if($Stream){
+        $remote+='-stream'
+        $native="$base\block32-stream"
+    }elseif(!$Steps){
+        $native="$base\block32-tour"
+    }
+    $profile=python -B "$PSScriptRoot/native/gears.py" --check-template "$native/out/helengine_ps1.ps-exe" --marcus --obs --steps --detect-hall
+    if($LASTEXITCODE -or $profile -notin @('full','hall','stream')){throw 'Dev32 template or Gears PC'}
+    if($Stream.IsPresent -ne ($profile -eq 'stream')){throw 'Perfil de CD incorreto. Recompile esse passeio.'}
+    if($Steps -and $profile -ne 'full'){throw 'Compile com -Dev32 -Steps para iniciar pela abertura.'}
+    $tourArgs=@('--marcus','--walk','--lancer','--room','--steps','--block')
+    if(!$Steps -and $profile -notin @('hall','stream')){throw 'Compile o passeio com -Dev32.'}
+    if($profile -in @('hall','stream')){$tourArgs+='--hall'}
+    Invoke-EngrenagensFootageSync
+    ssh -o BatchMode=yes $server "mkdir -p $remote"
+    if($LASTEXITCODE){throw 'SSH'}
+    scp -q "$native/out/helengine_ps1.ps-exe" "${server}:$remote/dev32.exe"
+    if($LASTEXITCODE){throw 'Template'}
+    scp -q "$PSScriptRoot/tools/capture_oxide32.py" "$PSScriptRoot/tools/build_oxide32.py" "$PSScriptRoot/tools/engrenagens32.rs" "$PSScriptRoot/native/gears.py" "$PSScriptRoot/native/stream_pages.py" "$PSScriptRoot/native/hall_stream.py" "${server}:$remote/"
+    if($LASTEXITCODE){throw 'PSoXide inputs'}
+    ssh -o BatchMode=yes $server "cd $remote && python3 -B build_oxide32.py && ./oxide32 --test"
+    if($LASTEXITCODE){throw 'PSoXide 8+24'}
+    $previousPyPath=$env:PYTHONPATH
+    try {
+        $env:PYTHONPATH="$base\ue3-audit\deps;$previousPyPath"
+        $clockFlag=if($Cpu100){'--cpu100'}else{''}
+        if($Steps){
+            python -B "$PSScriptRoot/native/launch.py" $server "cd $remote && python3 -B capture_oxide32.py --steps $clockFlag" --marcus --walk --lancer --obs --steps --s02 --oxide
+        }else{
+            python -B "$PSScriptRoot/native/launch.py" $server "cd $remote && python3 -B capture_oxide32.py $clockFlag" @tourArgs
+        }
+        $code=$LASTEXITCODE
+        $logName=if($Steps -and $Cpu100){'emulator100.log'}else{'emulator.log'}
+        scp -q "${server}:$remote/emulator.log" "$native/$logName"
+        if($code -or $LASTEXITCODE){throw 'PSoXide recording'}
+    } finally {
+        $env:PYTHONPATH=$previousPyPath
+        Invoke-EngrenagensFootageSync
+    }
+    return
 }
 if($Steps){
     if($Play){$Room=$true}else{$Obs=$true; $S02=$true}

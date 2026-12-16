@@ -55,6 +55,7 @@ struct ScenePool {
 } pool;
 
 void upload(const Actor& a){
+    metrics::sceneVram+=textureBytes;
     const auto* source=reinterpret_cast<const uint16_t*>(&a+1);
     device->uploadToVRAM(source,psyqo::Rect{320,a.page,256,1});
     device->uploadToVRAM(source+256,psyqo::Rect{pageX[a.page],int16_t(a.page<4?16:256),128,240});
@@ -62,6 +63,7 @@ void upload(const Actor& a){
 
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     device=&gpu;
+    metrics::sceneVram=fontBytes;
     metadata=*reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x324e4943 && header->count==11 && header->ticks==1724);
     cameras=reinterpret_cast<const Pose*>(block.Data+offset+sizeof(Header));
@@ -100,6 +102,7 @@ void retire(){
         const auto size=a->size;
         const unsigned kind=a->kind;
         const unsigned vram=a->image*textureBytes;
+        metrics::sceneVram-=vram;
         actors[count]=nullptr;
         pool.pop(scratch,sizeof(Scratch));
         pool.pop(a,size);
@@ -152,6 +155,7 @@ void tick(int buttons,const Sample&){
         captions=nullptr;
         pool.pop(pool.base,sizeof(Header)+header->ticks*sizeof(Pose));
         metrics::reusableBytes=pool.capacity;
+        metrics::sceneVram=0;
         ramsyscall_printf("ENG_INTRO closed available=%u captions=%u\n",metrics::reusableBytes,seenCaptions);
     }
     if(cursor==playbackTicks()+8){
