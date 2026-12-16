@@ -1,5 +1,6 @@
 # Use the platform's external objects, linker, PSYQo flags and image writer.
-override SRCS := game/native/bastiao.cpp src/platform/ps1/Ps1Video.cpp src/platform/ps1/rendering/Ps1FrameContext.cpp archive.s
+override SRCS := game/native/bastiao.cpp src/platform/ps1/Ps1Video.cpp src/platform/ps1/rendering/Ps1FrameContext.cpp \
+    src/platform/ps1/rendering/Ps1RasterRenderer.cpp archive.s
 ifeq ($(STEPS),1)
 override SRCS += src/platform/ps1/video/Ps1HvidAudio.cpp
 endif

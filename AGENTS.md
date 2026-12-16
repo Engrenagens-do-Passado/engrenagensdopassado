@@ -1,5 +1,17 @@
 # Engrenagens
 
+## Decisões de arquitetura
+
+**Use primeiro a Helengine.** Antes de implementar uma funcionalidade, procure a API existente no Core e no backend da plataforma, os testes e um uso real no Demo Disc. Reutilize o caminho da engine. Se faltar uma capacidade, implemente essa funcionalidade na Helengine, com teste de regressão, e faça o Engrenagens consumi-la. Recursos específicos do PS1 pertencem ao backend helengine-ps1. Mantenha no jogo as regras, os dados, a identidade visual e a composição das telas.
+
+Não crie subsistemas paralelos no jogo, nem como alternativa silenciosa quando a API da engine estiver ausente. Ao encontrar duplicação, identifique qual caminho deve ser compartilhado e migre os consumidores. Preserve o trabalho simultâneo dos demais agentes.
+
+Mantenha este registro no Git. Ao aceitar ou substituir uma decisão, atualize a regra aplicável e acrescente uma entrada com data, motivo, componentes afetados e como verificar. Antes de entregar, confira se a implementação e os testes ainda seguem as decisões vigentes. Uma decisão precisa estar acessível a quem abrir uma sessão nova.
+
+### Registro
+
+- **2026-12-16 · Menu do PS1.** O menu usa o renderizador 2D da Helengine para que as correções de emissão de comandos beneficiem também o Demo Disc. A navegação, o conteúdo, as coordenadas e as transições ficam em `native/menu.inc`. A API nativa `Ps1UiBatch` encaminha o desenho ao `Ps1RasterRenderer` no mesmo quadro que o jogo abriu. O Core usa esse mesmo renderizador via `Ps1RenderManager2D`. Rode `python -B tests/test_menu.py` ou `.\verify.ps1`. No perfil `-Menu`, confira os três modos de mistura, a ordem das camadas e a volta da partida ao menu.
+
 ## Arquivo de gravações
 
 Preserve todas as gravações do jogo para edição futura, incluindo os takes completos, os vídeos brutos, os recortes do comparador e as capturas da janela do jogo. Cada gravação deve ter três cópias permanentes.

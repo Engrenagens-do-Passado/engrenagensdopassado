@@ -1,5 +1,13 @@
 // Front end for the 8 MiB development build. Coordinates are 320x240 NTSC.
 namespace menu {
+constexpr Ps1UiAtlas16 backdrops[2][2]={{{320,0},{448,0}},{{320,256},{448,256}}};
+constexpr Ps1UiAtlas16 sheet{768,0}, effects{768,256}, cards{640,256};
+constexpr char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+constexpr Ps1UiGridFont regular(sheet,alphabet,16,0,120,9,11,6,8);
+constexpr Ps1UiGridFont smallFont(sheet,alphabet,16,0,154,9,11,5,6);
+// Keep the same batch for both display parities. Only layout belongs here.
+Ps1UiBatch<160> ui;
+
 enum Page { Title, Main, Campaign, Awards, Options, Game, Video, Audio, Control, Credits, Playing,
             Single, Difficulty, Loading };
 enum Setting { None, Hints, Shoulder, Light, Fps, Effects, Clicks, Speed, Invert, Swap };
@@ -94,17 +102,20 @@ bool disabled(int i){
 }
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned cursor){
     // Both framebuffers end at x=319. The gameplay atlas starts at x=640.
-    auto upload=[&](int16_t x,int16_t y,int16_t w,int16_t h){
-        check(cursor+unsigned(w*h*2)<=block.Length);
-        gpu.uploadToVRAM(reinterpret_cast<const uint16_t*>(block.Data+cursor),psyqo::Rect{x,y,w,h});
-        cursor+=unsigned(w*h*2);
+    const unsigned start=cursor;
+    auto upload=[&](Ps1UiAtlas16 atlas,int16_t w,int16_t h){
+        const unsigned bytes=unsigned(w*h*2);
+        check(cursor<=block.Length && bytes<=block.Length-cursor);
+        check(atlas.Upload(gpu,block.Data+cursor,bytes,w,h));
+        cursor+=bytes;
     };
-    upload(320,0,320,240);
-    upload(320,256,320,240);
-    upload(768,0,256,256);
-    upload(640,256,128,240);
-    upload(768,256,256,256);
+    upload(backdrops[0][0],320,240);
+    upload(backdrops[1][0],320,240);
+    upload(sheet,256,256);
+    upload(cards,128,240);
+    upload(effects,256,256);
     check(cursor==block.Length);
+    metrics::sceneVram=cursor-start;
     ramsyscall_printf("ENG_MENU ready=1 page=0\n");
 }
 void open(Page next,int row=0){
@@ -245,27 +256,16 @@ void tick(int buttons,int press,const Sample& s){
     }
 }
 
-void sprite(int x,int y,int w,int h,int u,int v,int du,int dv,int rgb,int layer){
-    quad({x,y,0,u,v},{x+w,y,0,u+du,v},{x,y+h,0,u,v+dv},
-         {x+w,y+h,0,u+du,v+dv},rgb,layer,12,0);
-}
 constexpr int normal=0x808080, paper=0x797773, dim=0x4b4745;
-int glyph(char c){return c>='A' && c<='Z'?c-'A':c>='0' && c<='9'?c-'0'+26:-1;}
 void text(int x,int y,const char* s,int tint=paper,int advance=7,bool small=false){
-    const int w=small?5:6, h=small?6:8;
-    for(;*s;++s,x+=advance){
-        int n=glyph(*s);
-        if(n>=0)sprite(x,y,w,h,n%16*9,(small?154:120)+n/16*11,w,h,tint,4);
-    }
+    ui.Text(small?smallFont:regular,x,y,s,advance,tint,4);
 }
-int len(const char* s){int n=0;while(s[n])++n;return n;}
 void middle(int y,const char* s,int color,int spacing=7,bool small=false){
-    text(160-len(s)*spacing/2,y,s,color,spacing,small);
+    ui.Text(small?smallFont:regular,160,y,s,spacing,color,4,Ps1TextAlignment::Center);
 }
 int gray(int v){return clamp(v,0,255)*0x010101;}
 void fx(int x,int y,int w,int h,int u,int v,int du,int dv,int color,int layer){
-    quad({x,y,0,u,v},{x+w,y,0,u+du,v},{x,y+h,0,u,v+dv},
-         {x+w,y+h,0,u+du,v+dv},color,layer,12,1,Mix::Add);
+    ui.Sprite(effects,x,y,w,h,u,v,du,dv,color,layer,Ps1UiBlend::Add);
 }
 void omen(){
     // Zoom through the supplied skull, then pull back through its outer ring.
@@ -294,9 +294,9 @@ void streak(){
         const int len=clamp(x-26,12,98);
         const int h=dy*len/(x-26);
         const int u=t%2*128, v=t%4*24;
-        quad({x-len,29+dy-h,0,u,v},{x,29+dy,0,u+124,v},
-             {x-len,40+dy-h,0,u,v+24},{x,40+dy,0,u+124,v+24},
-             0xb47152,2,12,1,Mix::Add);
+        ui.Quad(effects,Ps1UiCorner(x-len,29+dy-h,u,v),Ps1UiCorner(x,29+dy,u+124,v),
+                Ps1UiCorner(x-len,40+dy-h,u,v+24),Ps1UiCorner(x,40+dy,u+124,v+24),
+                0xb47152,2,Ps1UiBlend::Add);
         if(t>=10)fx(18,26,109,22,0,96,128,24,(14-t)*0x180e0a,2);
     }
 }
@@ -306,8 +306,7 @@ void background(){
     if(effect==Omen)light/=3;
     for(int i=0;i<2;++i){
         int x=i*160,u=i*32;
-        quad({x,0,0,u,0},{x+160,0,0,u+160,0},{x,240,0,u,240},{x+160,240,0,u+160,240},
-             gray(light),65,5+2*i,title?0:1);
+        ui.Sprite(backdrops[title?0:1][i],x,0,160,240,u,0,160,240,gray(light),65);
     }
     for(int i=0;i<4;++i){
         const int t=clockTicks+i*73;
@@ -321,20 +320,20 @@ void background(){
         int x=8+(i*113+sn(clockTicks+i*17)/96+302)%302;
         int y=203-phase/2;
         int v=clamp((sn(phase+i*35)+1024)/10,10,205);
-        rect(x,y,1,1+i%2,(v<<16)|((v/3)<<8)|8,50);
+        ui.FillRect(x,y,1,1+i%2,(v<<16)|((v/3)<<8)|8,50);
     }
     if(effect==Omen)omen();
 }
 void meter(Setting opt,int y){
     const int n=value(opt);
-    sprite(192,y,7,8,140,36,8,8,paper,5);
-    sprite(257,y,7,8,150,36,8,8,paper,5);
+    ui.Sprite(sheet,192,y,7,8,140,36,8,8,paper,5);
+    ui.Sprite(sheet,257,y,7,8,150,36,8,8,paper,5);
     if(slider(opt)){
-        sprite(201,y+1,54,6,140,48,76,6,paper,6);
-        sprite(199+n*5,y,8,8,160,36,8,8,normal,4);
+        ui.Sprite(sheet,201,y+1,54,6,140,48,76,6,paper,6);
+        ui.Sprite(sheet,199+n*5,y,8,8,160,36,8,8,normal,4);
     }else{
         const char* s=opt==Shoulder?(n?"RIGHT":"LEFT"):(n?"ON":"OFF");
-        text(228-len(s)*3,y+1,s,paper,6,true);
+        ui.Text(smallFont,228,y+1,s,6,paper,4,Ps1TextAlignment::Center);
     }
 }
 void button(int x,int y,int w,bool on){
@@ -345,8 +344,7 @@ void button(int x,int y,int w,bool on){
     const int v=on?0:14;
     const int tint=on?gray(pulse):normal;
     auto pass=[&](int order){
-        quad({x,y,0,140,v},{x+w,y,0,252,v},{x,y+12,0,140,v+12},
-             {x+w,y+12,0,252,v+12},tint,order,12,0,Mix::Half);
+        ui.Sprite(sheet,x,y,w,12,140,v,112,12,tint,order,Ps1UiBlend::Half);
     };
     pass(14);
     if(!on)pass(13);
@@ -359,14 +357,15 @@ void list(){
     const int left=wide?51:page==Options || page==Single?74:page==Difficulty?102:93;
     const int y=page==Difficulty?127:111-view.count*7;
     int right=left+w, rowY=y;
-    sprite(left-9,y-6,w+20,view.count*14+10,0,58,240,60,normal,12);
+    ui.Sprite(sheet,left-9,y-6,w+20,view.count*14+10,0,58,240,60,normal,12);
     for(int i=0;i<view.count;++i,rowY+=14){
         bool on=i==selected;
         int color=disabled(i)?0x343131:on?normal:0x656060;
         button(left,rowY,w,on);
         const char* name=view.rows[i].name;
-        int tracking=wide || len(name)>13?7:8;
-        text(wide?left+6:right-6-len(name)*tracking,rowY+2,name,color,tracking);
+        const int tracking=wide || __builtin_strlen(name)>13?7:8;
+        ui.Text(regular,wide?left+6:right-6,rowY+2,name,tracking,color,4,
+                wide?Ps1TextAlignment::Left:Ps1TextAlignment::Right);
         if(settingsPage && view.rows[i].setting!=None)meter(view.rows[i].setting,rowY+2);
         if(page==Awards){
             unsigned done[]={contacts,peeks,swaps,sprints};
@@ -378,33 +377,34 @@ void list(){
 }
 void card(int index,int brightness,int layer,bool blend){
     const int v=index*80;
-    quad({92,44,0,0,v},{228,44,0,128,v},{92,123,0,0,v+80},{228,123,0,128,v+80},
-         gray(brightness),layer,10,1,blend?Mix::Add:Mix::Opaque);
+    ui.Sprite(cards,92,44,136,79,0,v,128,80,gray(brightness),layer,
+              blend?Ps1UiBlend::Add:Ps1UiBlend::Opaque);
 }
 void loading(){
-    sprite(94,80,132,42,0,0,132,42,0x747270,8);
+    ui.Sprite(sheet,94,80,132,42,0,0,132,42,0x747270,8);
     const int angle=int(age%120)*256/120;
     const int c=sn(angle+64)*11, s=sn(angle)*11;
     auto corner=[&](int x,int y){
-        return Point{160+(x*c-y*s)/1024,150+(x*s+y*c)/1024,0,196+20*x,148+20*y};
+        return Ps1UiCorner(160+(x*c-y*s)/1024,150+(x*s+y*c)/1024,196+20*x,148+20*y);
     };
-    quad(corner(-1,-1),corner(1,-1),corner(-1,1),corner(1,1),normal,5,12,1);
+    ui.Quad(effects,corner(-1,-1),corner(1,-1),corner(-1,1),corner(1,1),normal,5);
     middle(166,"LOADING",gray(118+sn(clockTicks*4)/49),6,true);
     middle(186,analog?"TIP  USE BOTH ANALOG STICKS":"ENABLE ANALOG TO PLAY",0x655f59,6,true);
 }
-void render(){
+void render(Ps1FrameContext& frame){
+    ui.Begin(frame);
     background();
     if(page==Loading)loading();
     else if(page==Title){
-        sprite(94,83,132,42,0,0,132,42,0x747270,8);
+        ui.Sprite(sheet,94,83,132,42,0,0,132,42,0x747270,8);
         middle(135,"PRESS START",gray(100+sn(clockTicks*4)/36),8);
         middle(192,"2006 EPIC GAMES",dim,6,true);
     }else{
         const int heading=settings.fps?128:29;
         text(heading,32,screens[page].name,normal,9);
-        sprite(heading-1,41,160,6,140,28,112,6,dim,15);
+        ui.Sprite(sheet,heading-1,41,160,6,140,28,112,6,dim,15);
         if(page==Credits){
-            sprite(120,78,79,24,160,180,79,24,normal,10);
+            ui.Sprite(sheet,120,78,79,24,160,180,79,24,normal,10);
             middle(113,"EPIC GAMES",normal);
             middle(131,"PLAYSTATION DEVELOPMENT BUILD",paper,6,true);
             middle(143,"HELENGINE",paper,6,true);
@@ -417,7 +417,7 @@ void render(){
             list();
         }
         if(effect==Streak)streak();
-        sprite(51,page==Difficulty?170:164,225,10,0,216,180,10,dim,15);
+        ui.Sprite(sheet,51,page==Difficulty?170:164,225,10,0,216,180,10,dim,15);
         if(page!=Awards && page!=Credits && !disabled(selected)){
             text(29,196,"X",0x4c6cff,6,true);
             text(38,196,"ACCEPT",paper,6,true);
@@ -426,5 +426,7 @@ void render(){
         text(94,196,"BACK",paper,6,true);
         text(235,196,"PROFILE 1",dim,6,true);
     }
+    check(ui.End());
+    used=ui.SpriteCount();
 }
 }

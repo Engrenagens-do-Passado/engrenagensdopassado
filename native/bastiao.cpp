@@ -2,6 +2,7 @@
 #include "platform/ps1/Ps1EmbeddedArchive.hpp"
 #include "platform/ps1/Ps1GamepadButtonMapping.hpp"
 #include "platform/ps1/rendering/Ps1FrameContext.hpp"
+#include "platform/ps1/rendering/Ps1UiBatch.hpp"
 #if __has_include("platform/ps1/rendering/Ps1PerformancePanel.hpp")
 #define ENG_DEMO_PANEL 1
 #include "platform/ps1/rendering/Ps1PerformancePanel.hpp"
@@ -99,38 +100,20 @@ int sn(int n){return Siege::Sin(n);}
 struct Point{int x,y,z,u,v;};
 psyqo::Vertex vertex(Point p){return {{.x=(int16_t)p.x,.y=(int16_t)p.y}};}
 int used=0;
-enum class Mix { Opaque, Add, Half };
+using Mix=Ps1UiBlend;
+// Legacy projected faces share the engine's UI encoder. Their screen-space
+// coordinates change every draw, so these submissions use no retained data.
 void quad(Point a,Point b,Point c,Point d,int color,int order,int pageX=10,int pageY=0,Mix mix=Mix::Opaque){
     if(used>=510)return;
-    auto* frag=ctx->TryAppendTexturedQuad(order);
-    if(!frag)return;
-    used++;
-    auto& q=frag->primitive;
-    psyqo::Color tint{{.r=(uint8_t)(color>>16),.g=(uint8_t)(color>>8),.b=(uint8_t)color}};
-    q=psyqo::Prim::TexturedQuad(tint);
-    q.setOpaque();
-    q.pointA=vertex(a); q.pointB=vertex(b); q.pointC=vertex(c); q.pointD=vertex(d);
-    q.uvA={(uint8_t)a.u,(uint8_t)a.v}; q.uvB={(uint8_t)b.u,(uint8_t)b.v};
-    q.uvC={(uint8_t)c.u,(uint8_t)c.v,0}; q.uvD={(uint8_t)d.u,(uint8_t)d.v,0};
-    q.tpage.setPageX(pageX); q.tpage.setPageY(pageY); q.tpage.set(psyqo::Prim::TPageAttr::Tex16Bits);
-    if(mix!=Mix::Opaque){
-        q.setSemiTrans();
-        q.tpage.set(mix==Mix::Add?psyqo::Prim::TPageAttr::FullBackAndFullFront:
-                     psyqo::Prim::TPageAttr::HalfBackAndHalfFront);
-    }
+    const Ps1UiAtlas16 atlas{uint16_t(pageX*64),uint16_t(pageY*256)};
+    const auto corner=[](Point p){return Ps1UiCorner(p.x,p.y,p.u,p.v);};
+    if(Ps1UiBatch<1>::ImmediateQuad(*ctx,atlas,corner(a),corner(b),corner(c),corner(d),color,order,mix))
+        ++used;
 }
 void rect(int x,int y,int w,int h,int color,int layer=4,int u=0,int v=0,int du=1,int dv=1){
     if(w<=0 || h<=0)return;
     if(!u && !v && du==1 && dv==1){
-        psyqo::Color tint{{.r=(uint8_t)(color>>16),.g=(uint8_t)(color>>8),.b=(uint8_t)color}};
-        auto* a=ctx->TryAppendUiTriangle(layer);
-        auto* b=ctx->TryAppendUiTriangle(layer);
-        if(a&&b){
-            a->primitive=psyqo::Prim::Triangle(tint);b->primitive=psyqo::Prim::Triangle(tint);
-            auto tl=vertex({x,y}),tr=vertex({x+w,y}),bl=vertex({x,y+h}),br=vertex({x+w,y+h});
-            a->primitive.setPointA(tl).setPointB(tr).setPointC(bl);
-            b->primitive.setPointA(tr).setPointB(br).setPointC(bl);
-        }
+        Ps1UiBatch<1>::ImmediateRect(*ctx,x,y,w,h,color,layer);
         return;
     }
     quad({x,y,0,u,v},{x+w,y,0,u+du,v},{x,y+h,0,u,v+dv},{x+w,y+h,0,u+du,v+dv},color,layer);
@@ -153,6 +136,7 @@ void number(int x,int y,int n,int color,int digits=2){
 }
 // Same HSync time base, sample format and cached packets as Ps1AuthoredScene.
 namespace metrics {
+[[maybe_unused]] unsigned sceneVram=0;
 unsigned reusableBytes=0;
 Ps1RuntimeClock clock;
 #if defined(ENG_DEMO_PANEL)
@@ -628,7 +612,7 @@ void draw(){
 #if defined(ENG_DEV8)
 #if defined(ENG_MENU)
     if(development::menu::active()){
-        development::menu::render();
+        development::menu::render(*ctx);
         return;
     }
 #endif
