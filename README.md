@@ -288,7 +288,15 @@ Execute `.\ps1.ps1 -Menu` para gerar o executável em `C:\dev\helworks\builds\he
 
 **Campaign → Single Player → New Game → Select Difficulty** permite escolher Casual, Hardcore ou Insane. A tela **Loading** simula a duração da referência por 9,2 s. X ou Start pula a espera. Círculo volta à mesma dificuldade. O próximo destino é o teste de movimento com controle analógico. A escolha fica na sessão e ainda não altera o teste. A primeira cena, as partidas salvas e o multijogador estão pendentes.
 
-**Options** permite ajustar dicas, ombro inicial, brilho do menu, contador de FPS, volume, sons de navegação, sensibilidade, inversão vertical e troca dos analógicos. As preferências e os desafios de **Achievements** duram a sessão. **Game Settings → Reset All** restaura os ajustes.
+Em **Options → Audio Settings**, ajuste **Music** de 0 a 10 independentemente de **Effects** e **Menu Sounds**. A faixa `Music_Menu` toca em repetição no título, nos menus e em **Loading**. Ao entrar na partida ela pausa. Ao voltar ao menu, continua do mesmo ponto. O lançador usa FFmpeg, NumPy, SciPy e lzokay para ler o pacote `SP_Prison_Cine_Start.war` da instalação local e converter a faixa para ADPCM mono a 22.050 Hz em memória.
+
+Os sons de navegação e seleção vêm de `Sounds/Interface_Audio.upk`. O lançador resolve os seis efeitos indicados pela interface do Gears. A confirmação segue `MenuChoose01Cue` até `MenuChoose02`. Voltar toca `MenuBack01`. Subir e descer usam `MenuNavigateUp` e `MenuNavigateDown`. Diminuir e aumentar um ajuste usam `MenuSlideBar01Left` e `MenuSlideBar01Right`. A Helengine toca os efeitos em estéreo a 44.100 Hz nas vozes 16 a 21.
+
+**Video Settings → Show Stats** exibe FPS, RAM, SPU, VRAM e tempos de atualização e desenho. A SPU reserva 48 KiB para o sistema e os efeitos da partida, 134.368 bytes para os seis efeitos do menu e 32 KiB para a fila de música. O painel mostra 212 KiB de SPU. A faixa codificada ocupa 1.787.184 bytes na RAM principal. A VRAM inclui os dois buffers de vídeo, os atlas e o painel. O painel arredonda cada valor para cima em KiB.
+
+Depois da captura, rode `python -B tools/check_menu_audio.py caminho-do-menu.mp4 --log caminho-do-emulator.log` com as dependências do lançador. O verificador compara a música do vídeo com a instalação local e confere os contadores de memória, a pausa e a retomada nas duas entradas na partida. Use o vídeo com som e o log da mesma sessão.
+
+**Options** também ajusta dicas, ombro inicial, brilho do menu, sensibilidade, inversão vertical e troca dos analógicos. As preferências e os desafios de **Achievements** duram a sessão. **Game Settings → Reset All** restaura os ajustes.
 
 Para gravar e testar, execute `.\capture.ps1 -Menu`. A captura roda apenas na janela de jogo do DuckStation em Xvfb no Linux, com CPU a 800%. O teste confere as três dificuldades, a espera completa, o cancelamento, o salto e cinco mudanças de configuração pelo log. O vídeo `menu.mp4`, o log e doze capturas ficam na pasta do build. Compare [título](http://192.168.15.12:8794/#title), [menu](http://192.168.15.12:8794/#menu), [campanha](http://192.168.15.12:8794/#campaign), [novo jogo](http://192.168.15.12:8794/#newgame), [dificuldade](http://192.168.15.12:8794/#difficulty) e [carregamento](http://192.168.15.12:8794/#loading).
 

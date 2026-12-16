@@ -216,6 +216,11 @@ ENG_ROOM source=123 triangles=123 patches=8 mode=6
         self.assertTrue(result['scene'].startswith('steps-'))
         self.assertEqual([p[0] for p in result['samples']],[1000,55000])
 
+    @staticmethod
+    def menu_effects():
+        return b''.join((bytes(size-16)+b'\x08\x01'+bytes(14))*2
+                        for _,size in gears.MENU_CUES)
+
     def test_blank_template_and_single_session(self):
         for menu in (False, True):
             with self.subTest(menu=menu):
@@ -223,6 +228,9 @@ ENG_ROOM source=123 triangles=123 patches=8 mode=6
                 template = b'PS-X EXE' + gears.blank_slot(menu) + b'end'
                 self.assertEqual(template[24:-3], bytes(size))
                 payload = b'X'*size
+                if menu:
+                    payload = payload[:gears.TILE_BYTES+gears.MENU_BYTES] + self.menu_effects() + (
+                        b'\x08\x00'+b'X'*14)*(gears.MENU_MUSIC_BYTES//16)
                 image = gears.session_image(template, payload, menu)
                 self.assertEqual(len(image), len(template))
                 self.assertEqual(struct.unpack_from('<4sI', image, 8), (b'GOW2', size))
@@ -235,6 +243,22 @@ ENG_ROOM source=123 triangles=123 patches=8 mode=6
                             b'x'*gears.TILE_BYTES+bytes(gears.MENU_BYTES)):
                     with self.assertRaises(ValueError):
                         gears.session_image(template, bad, menu)
+
+    def test_menu_rejects_incomplete_images_and_bad_music_packets(self):
+        template = gears.blank_slot(True)
+        tile = b'X'*gears.TILE_BYTES
+        art = b'Y'*gears.MENU_BYTES
+        effects = self.menu_effects()
+        audio = (b'\x08\x00'+b'X'*14)*(gears.MENU_MUSIC_BYTES//16)
+        with self.assertRaisesRegex(ValueError, 'menu layers'):
+            gears.session_image(template, tile+bytes(len(art))+effects+audio, True)
+        for bad in (bytes(len(effects)),effects[:-15]+b'\x03'+effects[-14:]):
+            with self.assertRaisesRegex(ValueError, 'stereo menu effect'):
+                gears.session_image(template, tile+art+bad+audio, True)
+        for bad in (bytes(len(audio)), audio[:256]+b'\x18'+audio[257:],
+                    audio[:-16]+b'\x08\x03'+audio[-14:], b'\x0f'+audio[1:]):
+            with self.assertRaisesRegex(ValueError, 'menu music'):
+                gears.session_image(template, tile+art+effects+bad, True)
 
 
 if __name__ == '__main__':

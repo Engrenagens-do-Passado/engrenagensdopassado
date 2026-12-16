@@ -10,6 +10,10 @@ Mantenha este registro no Git. Ao aceitar ou substituir uma decisão, atualize a
 
 ### Registro
 
+- **2026-12-16 · Efeitos de seleção no PS1.** Siga os eventos de `DefaultWarSkin.SoundCues` em `WarfareUISkin.upk` e resolva `FirstNode` no pacote local `Interface_Audio.upk`. Por exemplo, `Clicked` usa `MenuChoose01Cue`, cuja amostra é `MenuChoose02`. Use `Ps1SpuStereoBank` da Helengine para os efeitos estéreo e preserve a voz 23 da música. Confira os dois sentidos da navegação, confirmação, retorno e os dois sentidos dos ajustes com `tools/check_menu_audio.py` no vídeo do perfil `-Menu`.
+
+- **2026-12-16 · Música e memória do menu de PS1.** Em `-Menu`, use a fila `Ps1HvidAudio` da Helengine e o codificador de `native/steps_audio.py` para tocar `Music_Menu` da instalação local. O menu controla volume, repetição e pausa durante a partida. Conte `Ps1HvidAudio::RingBytes` uma única vez na SPU, inclusive durante a pausa. Apenas as texturas enviadas à GPU entram em `sceneVram`. Confira no log `ENG_MENU_MUSIC` e `ENG_MEMORY`, no painel de **Video Settings → Show Stats** e em **Audio Settings → Music**. A faixa e os dados da sessão ficam fora do Git.
+
 - **2026-12-16 · Memória do passeio no PS1.** A entrada direta usa só os descritores da sala, as texturas e o ambiente sonoro. O perfil de CD lê páginas pelo `Ps1DiscStream` da Helengine. A sala reaproveita a memória de transferência para duas listas de desenho após o encerramento do DMA. Uma lista compartilhada aumentou o tempo das 600 poses. Confira com `C:\dev\helprojs\engrenagens\tests\ps1_memory\measure.ps1 -Case Tour` e compare as assinaturas da imagem e do áudio.
 
 - **2026-12-16 · Áudio de `-Steps`.** A abertura e o controle compartilham a fila `Ps1HvidAudio` da Helengine para manter a música contínua sem reservar toda a trilha na SPU. O lançador prepara os sons dos pacotes locais em `native/steps_audio.py`. A sequência das falas, a escolha de rota e a liberação das amostras ficam em `native/steps_audio.inc`. Confira com `python -B tests/test_steps_audio.py` e `python -B tools/check_steps_audio.py caminho-do-take.mp4 --log emulator.log` usando o replay de Combate do mesmo take.

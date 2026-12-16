@@ -17,6 +17,7 @@ ROOM = 'Maps/SP_Prison/SP_Prison_S01_Audio.war'
 ROOM_HASH = 'bef555b973d03daee8aa4ef7d5a096e1b69e31087eefd03b06b93f45d86ce2ba'
 PRISON_AUDIO = 'Maps/SP_Prison/SP_Prison_Audio.war'
 PRISON_AUDIO_HASH = '581a5d36d7796fd095b2946e867200776be7caec709b2c3c33dfbb5fae49c580'
+INTERFACE = ('Sounds/Interface_Audio.upk','8e208c9ef4a93b1a4bf5fa6ab3bfbc3c934f8af94cbf9b5cc1229b4b9947cedd')
 # Cross-correlation peaks against the PC take 20261216-145049Z, rounded to 30 Hz.
 # FaceFX and InterpTrackSound have different offsets. Use one clock for text and voice.
 TICKS = (559,813,864,1087,1200,1297,1318,1425,1506,1555,1614)
@@ -36,7 +37,7 @@ def timed(cues):
     return [(tick/30,duration,name,text) for tick,(_,duration,name,text) in zip(TICKS,cues,strict=True)]
 
 
-def wave(level, name, rate=RATE, *, export=None):
+def wave(level, name, rate=RATE, *, export=None, stereo=False):
     index, = (i for i,(kind,key,*_) in level.objects.items()
               if kind=='SoundNodeWave' and key==name and (export is None or i==export))
     props,data = level.properties(index)
@@ -47,8 +48,16 @@ def wave(level, name, rate=RATE, *, export=None):
     if size<=0 or size!=word(data,24) or 32+size>len(data) or data[32:36]!=b'OggS':
         raise ValueError('Bad SoundNodeWave bulk data: '+name)
     pcm = subprocess.check_output(['ffmpeg','-v','error','-nostdin','-f','ogg','-i','pipe:0',
-                                   '-ac','1','-ar',str(rate),'-f','f32le','pipe:1'],input=data[32:32+size])
+                                   '-ac','2' if stereo else '1','-ar',str(rate),'-f','f32le','pipe:1'],input=data[32:32+size])
     samples = np.frombuffer(pcm,'<f4')
+    if stereo:
+        # MenuNavigateUp describes one channel in Duration while the other
+        # cues count both. SampleDataSize always counts both 16-bit planes.
+        frames = props['SampleDataSize']//4
+        if (props['NumChannels'] != 2 or props['SampleRate'] != rate
+                or frames-len(samples)//2 not in (0,128) or not np.isfinite(samples).all()):
+            raise ValueError('Invalid stereo wave: '+name)
+        return samples.reshape(-1,2)
     # UE3 stores the aggregate duration across the channels of these cooked waves.
     if abs(len(samples)/rate-props['Duration']/props['NumChannels'])>.05 or not np.isfinite(samples).all():
         raise ValueError('Truncated audio: '+name)

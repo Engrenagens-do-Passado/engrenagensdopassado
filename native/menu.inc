@@ -10,10 +10,12 @@ Ps1UiBatch<160> ui;
 
 enum Page { Title, Main, Campaign, Awards, Options, Game, Video, Audio, Control, Credits, Playing,
             Single, Difficulty, Loading };
-enum Setting { None, Hints, Shoulder, Light, Fps, Effects, Clicks, Speed, Invert, Swap };
+enum Setting { None, Hints, Shoulder, Light, Fps, Effects, Clicks, Speed, Invert, Swap, Music };
 struct Preferences {
     int hints=1, right=1, light=5, fps=1, clicks=1, speed=5, invert=0, swap=0;
+    int music=8;
 } settings;
+#include "menu_audio.inc"
 struct Row {
     const char* name;
     const char* hint;
@@ -50,7 +52,7 @@ constexpr Row awardRows[]={
 constexpr Row optionRows[]={
     {"GAME SETTINGS","CHOOSE HINTS AND SHOULDER"},
     {"VIDEO SETTINGS","ADJUST MENU AND FPS DISPLAY"},
-    {"AUDIO SETTINGS","ADJUST SOUND EFFECTS"},
+    {"AUDIO SETTINGS","ADJUST MUSIC AND EFFECTS"},
     {"VERSUS SETTINGS","MULTIPLAYER UNAVAILABLE"},
     {"CONTROL SETTINGS","TUNE THE ANALOG STICKS"},
     {"CREDITS","VIEW CREDITS"}
@@ -62,11 +64,12 @@ constexpr Row gameRows[]={
 };
 constexpr Row videoRows[]={
     {"MENU LIGHT","ADJUST BACKGROUND LIGHT",Light},
-    {"SHOW FPS","SHOW THE FRAME COUNTER",Fps}
+    {"SHOW STATS","SHOW FPS RAM SPU AND VRAM",Fps}
 };
 constexpr Row audioRows[]={
     {"EFFECTS","ADJUST EFFECTS VOLUME",Effects},
-    {"MENU SOUNDS","PLAY NAVIGATION SOUNDS",Clicks}
+    {"MENU SOUNDS","PLAY NAVIGATION SOUNDS",Clicks},
+    {"MUSIC","ADJUST MENU MUSIC VOLUME",Music}
 };
 constexpr Row controlRows[]={
     {"SENSITIVITY","ADJUST CAMERA SPEED",Speed},
@@ -114,11 +117,17 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned cursor){
     upload(sheet,256,256);
     upload(cards,128,240);
     upload(effects,256,256);
-    check(cursor==block.Length);
     metrics::sceneVram=cursor-start;
+    constexpr unsigned effectBytes=134368;
+    check(block.Length-cursor>=effectBytes);
+    cues::load(block.Data+cursor,effectBytes);
+    cursor+=effectBytes;
+    music::start(block.Data+cursor,block.Length-cursor,settings.music);
     ramsyscall_printf("ENG_MENU ready=1 page=0\n");
 }
 void open(Page next,int row=0){
+    if(page!=Playing && next==Playing)music::pause();
+    if(page==Playing && next!=Playing)music::resume();
     effect=Still;
     page=next; age=0; selected=row; held=0; delay=0; sweep=0;
     ramsyscall_printf("ENG_MENU page=%d row=%d seq=%u\n",int(page),row,seq);
@@ -135,17 +144,19 @@ int& value(Setting s){
         case Light:return settings.light;
         case Fps:return settings.fps;
         case Effects:return soundLevel;
+        case Music:return settings.music;
         case Clicks:return settings.clicks;
         case Speed:return settings.speed;
         case Invert:return settings.invert;
         default:return settings.swap;
     }
 }
-bool slider(Setting s){return s==Speed || s==Effects || s==Light;}
+bool slider(Setting s){return s==Speed || s==Effects || s==Light || s==Music;}
 void adjust(Setting s,int dir){
     int& level=value(s);
     if(slider(s)) level=clamp(level+dir,0,10);
     else level=1-level;
+    if(s==Music)music::volume(level);
     ramsyscall_printf("ENG_MENU option=%d value=%d\n",int(s),level);
 }
 Sample controls(Sample s){
@@ -158,7 +169,6 @@ Sample controls(Sample s){
     s.ry=clamp(s.ry*scale/10,-127,127)*(settings.invert?-1:1);
     return s;
 }
-void beep(int id=1){ if(settings.clicks && soundLevel) sound(id); }
 void back(){
     switch(page){
         case Title:break;
@@ -205,19 +215,21 @@ void enter(){
         case Game:case Video:case Audio:case Control:{
             Setting s=screens[page].rows[selected].setting;
             if(s!=None) adjust(s,slider(s) && value(s)==10?-10:1);
-            else {settings=Preferences{};soundLevel=8;sweep=6;}
+            else {settings=Preferences{};soundLevel=8;music::volume(settings.music);sweep=6;}
             break;
         }
         default:break;
     }
 }
 void tick(int buttons,int press,const Sample& s){
+    if(active())music::tick();
     ++clockTicks; ++age;
     if(sweep>0)--sweep;
     if(press&Siege::Circle){
+        if(page==Title)return;
         if(effect!=Still && page!=destination)effect=Still;
         else back();
-        beep();return;
+        cues::play(cues::Closed);return;
     }
     if(page==Loading){
         if(analog && (age>=loadTicks || (age>=8 && (press&(Siege::X|Siege::Start)))))enter();
@@ -234,7 +246,7 @@ void tick(int buttons,int press,const Sample& s){
         if(phase>=(effect==Streak?14:18))effect=Still;
     }
     if(press&(Siege::X|Siege::Start)){
-        if(!disabled(selected)){enter();beep(7);}
+        if(!disabled(selected)){enter();cues::play(cues::Clicked);}
         return;
     }
     const Screen& view=screens[page];
@@ -249,10 +261,16 @@ void tick(int buttons,int press,const Sample& s){
         previousCard=selected;
         selected=(selected+view.count+dir)%view.count;
         if(page==Difficulty)ramsyscall_printf("ENG_MENU card=%d seq=%u\n",selected,seq);
-        sweep=6; beep();
+        sweep=6;
+        cues::play(dir<0?cues::Up:cues::Down);
     }else{
         Setting opt=view.rows[selected].setting;
-        if(opt!=None){adjust(opt,dir/2);beep();}
+        if(opt!=None){
+            const int before=value(opt);
+            adjust(opt,dir/2);
+            if(before!=value(opt))
+                cues::play(!slider(opt)?cues::Clicked:dir<0?cues::Decrement:cues::Increment);
+        }
     }
 }
 
@@ -277,9 +295,13 @@ void omen(){
         ?strength*0x010202/2+strength*0x010000:gray(strength);
     fx(0,28,320,184,u,v,168-2*u,120-zoom*8,tint,28);
 }
+int listTop(){
+    if(page==Difficulty)return 127;
+    return 111-screens[page].count*7+(settings.fps && page==Options?10:0);
+}
 void streak(){
     const int t=phase;
-    const int y=111-screens[page].count*7+selected*14+6;
+    const int y=listTop()+selected*14+6;
     // A horizontal flare at the selection, followed by diagonal lines going
     // up to the next heading. The page switches under the flare at tick six.
     if(t<10){
@@ -349,13 +371,15 @@ void button(int x,int y,int w,bool on){
     pass(14);
     if(!on)pass(13);
 }
+// Keep the card and all three rows on the same axis beside the stats panel.
+int cardLeft(){return settings.fps?122:92;}
 void list(){
     const Screen& view=screens[page];
     const bool settingsPage=page>=Game && page<=Control;
     const bool wide=settingsPage || page==Awards;
     const int w=wide?218:page==Options || page==Single?154:116;
-    const int left=wide?51:page==Options || page==Single?74:page==Difficulty?102:93;
-    const int y=page==Difficulty?127:111-view.count*7;
+    const int left=wide?51:page==Options || page==Single?74:page==Difficulty?cardLeft()+10:93;
+    const int y=listTop();
     int right=left+w, rowY=y;
     ui.Sprite(sheet,left-9,y-6,w+20,view.count*14+10,0,58,240,60,normal,12);
     for(int i=0;i<view.count;++i,rowY+=14){
@@ -377,7 +401,7 @@ void list(){
 }
 void card(int index,int brightness,int layer,bool blend){
     const int v=index*80;
-    ui.Sprite(cards,92,44,136,79,0,v,128,80,gray(brightness),layer,
+    ui.Sprite(cards,cardLeft(),44,136,79,0,v,128,80,gray(brightness),layer,
               blend?Ps1UiBlend::Add:Ps1UiBlend::Opaque);
 }
 void loading(){

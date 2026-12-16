@@ -19,10 +19,13 @@
 #include "psyqo/kernel.hh"
 #include "common/syscalls/syscalls.h"
 #include "psyqo/spu.hh"
+#if defined(ENG_MENU)
+#include "platform/ps1/audio/Ps1SpuStereoBank.hpp"
+#endif
 #if defined(ENG_HALL_STREAM)
 #include "platform/ps1/modules/Ps1DiscStream.hpp"
 #include "stream_pages.inc"
-#elif defined(ENG_STEPS) && !defined(ENG_HALL)
+#elif defined(ENG_MENU) || (defined(ENG_STEPS) && !defined(ENG_HALL))
 #include "platform/ps1/video/Ps1HvidAudio.hpp"
 #endif
 #define public

@@ -9,6 +9,14 @@ GAME_EXE = '968b7fa90f8579fed97d81d9dac7073fbe1cfabe519fb2af1f77fc499c01279e'
 SLOT = b'ENG:GEARS:V2'
 TILE_BYTES = 32*32*2
 MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
+# Music_Menu at 22050 Hz. The last packet contains three 16-byte ADPCM blocks.
+MENU_MUSIC_BYTES = ((3127552+27)//28)*16
+# DefaultWarSkin.SoundCues in menu::cues::Cue order. Sizes are per channel
+# after decoding the supported PC package at 44100 Hz and encoding SPU ADPCM.
+MENU_CUES = (('MenuChoose01Cue',23376), ('MenuBack01Cue',5984),
+             ('MenuNavigateUpCue',6496), ('MenuNavigateDownCue',6880),
+             ('MenuSlideBar01LeftCue',10688), ('MenuSlideBar01RightCue',13760))
+MENU_EFFECT_BYTES = 2*sum(size for _,size in MENU_CUES)
 INTRO_BYTES = 3*1024*1024
 MARCUS_BYTES = 1024*1024
 ROOM_BYTES = 160*1024
@@ -111,7 +119,9 @@ def payload_size(menu, marcus=False, obs=False, intro=False, steps=False, hall=F
         raise ValueError('OBS requires the walk profile')
     if menu and marcus:
         raise ValueError('Choose one PS1 profile')
-    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (ROOM_BYTES+DOM_BYTES+OBS_BYTES if obs else 0) + (STEPS_AUDIO_BYTES+INTRO_BYTES if steps else 0)
+    if menu:
+        return TILE_BYTES + MENU_BYTES + MENU_EFFECT_BYTES + MENU_MUSIC_BYTES
+    return TILE_BYTES + (MARCUS_BYTES if marcus else 0) + (ROOM_BYTES+DOM_BYTES+OBS_BYTES if obs else 0) + (STEPS_AUDIO_BYTES+INTRO_BYTES if steps else 0)
 
 
 def blank_slot(menu, marcus=False, obs=False, intro=False, steps=False, hall=False, stream=False):
@@ -150,8 +160,21 @@ def session_image(template, layers, menu, marcus=False, obs=False, intro=False, 
         raise ValueError('Missing opening audio')
     if obs and not layers.startswith(b'DOM1',TILE_BYTES+MARCUS_BYTES+ROOM_BYTES):
         raise ValueError('Missing Dom data')
-    if menu and not any(layers[TILE_BYTES:]):
-        raise ValueError('Missing menu layers')
+    if menu:
+        end = TILE_BYTES+MENU_BYTES
+        if not any(layers[TILE_BYTES:end]):
+            raise ValueError('Missing menu layers')
+        for _, size in MENU_CUES:
+            for _ in range(2):
+                if layers[end+1:end+size:16] != bytes(size//16-1)+b'\x01':
+                    raise ValueError('Invalid stereo menu effect')
+                end += size
+        # HVID rewrites the loop flags. Each 256-byte DMA packet must start
+        # without prediction history, including the short final packet.
+        music = memoryview(layers)[end:]
+        if (not any(music) or any(music[1::16]) or any(h>>4 for h in music[::256])
+                or any((h >> 4) > 4 or (h & 15) > 12 for h in music[::16])):
+            raise ValueError('Invalid menu music')
     header = struct.pack('<4sI8x', b'GOW2', len(layers))
     return template.replace(blank, header + layers, 1)
 

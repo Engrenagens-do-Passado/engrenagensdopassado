@@ -13,7 +13,7 @@ ifeq ($(HALL_CD),1)
 CPPFLAGS += -DENG_HALL_STREAM=1
 override SRCS += src/platform/ps1/modules/Ps1DiscStream.cpp
 endif
-else ifeq ($(STEPS),1)
+else ifneq ($(filter 1,$(STEPS) $(MENU)),)
 override SRCS += src/platform/ps1/video/Ps1HvidAudio.cpp
 endif
 ifeq ($(OBS),1)
@@ -39,6 +39,8 @@ endif
 ifeq ($(STEPS),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_STEPS=1
 $(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc game/native/steps.inc game/native/path.inc game/native/steps_audio.inc
+endif
+ifneq ($(filter 1,$(STEPS) $(MENU)),)
 $(call ps1_objects,src/platform/ps1/video/Ps1HvidAudio.cpp): CPPFLAGS += -O3
 endif
 ifeq ($(INTRO),1)
@@ -61,7 +63,7 @@ $(call ps1_objects,game/native/bastiao.cpp): game/native/marcus.inc game/native/
 endif
 ifeq ($(MENU),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_MENU=1
-$(call ps1_objects,game/native/bastiao.cpp): game/native/menu.inc
+$(call ps1_objects,game/native/bastiao.cpp): game/native/menu.inc game/native/menu_audio.inc src/platform/ps1/audio/Ps1SpuStereoBank.hpp
 endif
 endif
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -O3

@@ -32,11 +32,13 @@ def hall_layers(tile, room, loop):
 
 def main():
     require_game()
-    from menu_assets import cover_tile, runtime_layers
+    from menu_assets import cover_tile, runtime_effects, runtime_layers, runtime_music
     server, command, *flags = sys.argv[1:]
     menu = '--menu' in flags
     marcus = '--marcus' in flags
-    layers = cover_tile() + (runtime_layers() if menu else b'')
+    layers = cover_tile()
+    if menu:
+        layers += runtime_layers() + runtime_effects() + runtime_music()
     intro = '--intro' in flags
     steps = '--steps' in flags
     if '--hall' in flags:
