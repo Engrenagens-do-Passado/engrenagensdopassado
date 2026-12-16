@@ -5,6 +5,9 @@
 #if __has_include("platform/ps1/rendering/Ps1PerformancePanel.hpp")
 #define ENG_DEMO_PANEL 1
 #include "platform/ps1/rendering/Ps1PerformancePanel.hpp"
+#include "psyqo/primitives/control.hh"
+#include "psyqo/primitives/rectangles.hh"
+#include "psyqo/primitives/sprites.hh"
 #endif
 #include "platform/ps1/Ps1RuntimeClock.hpp"
 #include "common/hardware/counters.h"
@@ -151,7 +154,52 @@ unsigned reusableBytes=0;
 Ps1RuntimeClock clock;
 #if defined(ENG_DEMO_PANEL)
 Ps1FrameOverlayText text;
-psyqo::Fragments::SimpleFragment<Ps1PerformancePanel> panel[2];
+// Support both the image panel and the Demo Disc's 4-bit sprite panel.
+template<class Panel> struct PanelRenderer {
+    using Packet=Panel;
+    static void init(psyqo::GPU&){}
+    static void paint(Packet& packet,psyqo::GPU& gpu){
+        psyqo::Prim::FastFill clear;
+        gpu.getNextClear(clear);
+        packet.Paint(text,clear.rect.pos.y);
+        packet.destination=(packet.destination&0xffff0000u)|13u;
+    }
+};
+template<class Panel> requires requires { typename Panel::Atlas; }
+struct PanelRenderer<Panel> {
+    // Below both 320x240 buffers, outside the textures of both scenes.
+    static constexpr int y=512-Panel::AtlasRows;
+    struct Packet {
+        psyqo::Prim::Rectangle background,stripe;
+        psyqo::Prim::TPage page;
+        psyqo::Prim::Sprite cells[Panel::Cells];
+        uint32_t nop=0;
+    };
+    static_assert(sizeof(Packet)%64==0);
+    static void init(psyqo::GPU& gpu){
+        typename Panel::Atlas atlas{};
+        Panel::BuildAtlas(atlas,0);
+        gpu.uploadToVRAM(&atlas.words[0][0],psyqo::Rect{0,y,Panel::AtlasWords,Panel::AtlasRows});
+    }
+    static void paint(Packet& p,psyqo::GPU&){
+        p.background.setColor(psyqo::Color{{.r=0x10,.g=0x17,.b=0x1e}});
+        p.stripe.setColor(psyqo::Color{{.r=0x88,.g=0xc6,.b=0xce}});
+        p.background.position=p.stripe.position={{.x=13,.y=Panel::Top}};
+        p.background.size={{.w=Panel::Width,.h=Panel::Height}};
+        p.stripe.size={{.w=2,.h=Panel::Height}};
+        p.page.attr.setPageX(0).setPageY(1).set(psyqo::Prim::TPageAttr::Tex4Bits);
+        const psyqo::PrimPieces::ClutIndex clut(0,y+7);
+        unsigned i=0;
+        Panel::Layout(text,[&](unsigned px,unsigned py,unsigned u){
+            auto& cell=p.cells[i++];
+            cell.position={{.x=int16_t(px-Panel::Left+13),.y=int16_t(py)}};
+            cell.size={{.w=5,.h=7}};
+            cell.texInfo={uint8_t(u),uint8_t(y-256),clut};
+        });
+    }
+};
+using Overlay=PanelRenderer<Ps1PerformancePanel>;
+psyqo::Fragments::SimpleFragment<Overlay::Packet> panel[2];
 bool dirty[2]={true,true};
 #endif
 uint64_t startUs=0,updateUs=0,drawUs=0;
@@ -161,12 +209,7 @@ uint64_t now(){return clock.Advance(COUNTERS[1].value);}
 void present(psyqo::GPU& gpu){
     const unsigned parity=gpu.getParity();
     if(dirty[parity]){
-        psyqo::Prim::FastFill clear;
-        gpu.getNextClear(clear);
-        auto& packet=panel[parity].primitive;
-        packet.Paint(text,clear.rect.pos.y);
-        // Mirror only the horizontal inset for this game.
-        packet.destination=(packet.destination&0xffff0000u)|13u;
+        Overlay::paint(panel[parity].primitive,gpu);
         dirty[parity]=false;
     }
     gpu.chain(panel[parity]);
@@ -565,7 +608,9 @@ void hud(){
 #include "dev8.inc"
 #endif
 #if defined(ENG_MARCUS)
-#if defined(ENG_INTRO)
+#if defined(ENG_STEPS)
+#include "steps.inc"
+#elif defined(ENG_INTRO)
 #include "intro.inc"
 #else
 #include "marcus.inc"
@@ -626,6 +671,9 @@ class Level final: public psyqo::Scene {
     void start(StartReason) override {
         check(archive.Open(he_ps1_authored_archive,he_ps1_authored_archive_end-he_ps1_authored_archive));
         init(gpu());
+#if defined(ENG_DEMO_PANEL)
+        metrics::Overlay::init(gpu());
+#endif
         Ps1EmbeddedAsset block{};
         constexpr unsigned tileBytes=32*32*2;
         ready=archive.TryFind("gears.bin",block) && block.Length>=16+tileBytes
@@ -688,7 +736,14 @@ class Level final: public psyqo::Scene {
             if(sim.Mode==Siege::Battle && sim.Time>0) sim.Mode=Siege::Pause;
         }else{
             pending|=stick.buttons;
-            acc+=elapsed>6?6:elapsed;
+            // Some shots of the opening take more than six VBlanks on a
+            // stock CPU. Keep the 30 Hz clock running through those shots.
+#if defined(ENG_STEPS)
+            constexpr unsigned catchUpLimit=12;
+#else
+            constexpr unsigned catchUpLimit=6;
+#endif
+            acc+=elapsed>catchUpLimit?catchUpLimit:elapsed;
             while(acc>=2){
 #if defined(ENG_MARCUS)
                 marcus::tick(pending|stick.buttons,stick);

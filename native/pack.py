@@ -63,6 +63,10 @@ for ch,rows in glyphs.items():
     for y,bits in enumerate(bytes.fromhex(rows)):
         for x in range(5):
             if bits&(16>>x):gray(8*(i%16)+x,64+8*(i//16)+y,16)
+if '--intro' in sys.argv or '--steps' in sys.argv:
+    # Enable additive title fading only on the nontransparent glyph texels.
+    for i in range(64*128,len(pixels)):
+        if pixels[i]: pixels[i] |= 0x8000
 (root/'atlas.bin').write_bytes(struct.pack('<16384H',*pixels))
 # Encode ten mono 11025 Hz effects as filter-0 ADPCM, 4096 bytes each.
 bank=bytearray()
@@ -97,11 +101,11 @@ if marcus:
     package()
     if '--lancer' in sys.argv:
         package(PROP_PACKAGE,PROP_HASH)
-if '--intro' in sys.argv:
+if '--intro' in sys.argv or '--steps' in sys.argv:
     sys.path.insert(0,str(root.parent/'ue3-audit/deps'))
     from intro import verify
     verify()
-(root/'gears.bin').write_bytes(blank_slot(menu,marcus,'--obs' in sys.argv,'--intro' in sys.argv))
+(root/'gears.bin').write_bytes(blank_slot(menu,marcus,'--obs' in sys.argv,'--intro' in sys.argv,'--steps' in sys.argv))
 files=['atlas.bin','audio.bin','gears.bin']
 if '--preview' in sys.argv:
     if '--dev8' not in sys.argv:

@@ -42,6 +42,7 @@ def inventory():
                ('walk',build/'walk'),('walk',build/'room'),('walk',build/'dom'),('walk',build/'s02'),
                ('obs',build/'obs'),('obs',build/'obs100'),('obs',build/'obs1x'),
                ('obs',build/'cross'),('obs',build/'cross1x'),
+               ('obs',build/'steps'),('obs',build/'steps1x'),
                ('cuts',build/'comparador/media')]
     entries = {}
     for path in sorted(root.glob('*/*')):

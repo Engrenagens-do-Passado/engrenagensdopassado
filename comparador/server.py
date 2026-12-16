@@ -165,7 +165,7 @@ class Review(BaseHTTPRequestHandler):
             return self.json_response(library())
         if url == '/api/motion':
             routes=json.loads((APP/'motion.json').read_text(encoding='utf-8'))
-            for track in ('obs','passage'):
+            for track in ('obs','passage','steps'):
                 session=ROOT/'data'/(track+'.json')
                 if not session.is_file() or session.is_symlink():
                     continue

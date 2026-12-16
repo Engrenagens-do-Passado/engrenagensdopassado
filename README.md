@@ -16,7 +16,7 @@ Todos os perfis de PS1 geram uma base vazia para os dados do Gears. Abrir o arqu
 
 Novos perfis devem passar pela mesma validação e pelo mesmo carregamento em memória. `.\verify.ps1` testa a recusa de instalações incompletas, dados de sessão inválidos e reutilização de uma imagem já preenchida.
 
-O perfil padrão roda no DuckStation com CPU em **400% (135,48 MHz)** e **8 MiB de RAM**. Esta cena técnica usa um manequim e obstáculos estáticos para avaliar movimento, câmera e cobertura com dois analógicos. A simulação avança a 30 Hz e o jogo desenha a 320 × 240. A versão de 2 MiB continua disponível separadamente.
+O perfil padrão roda no DuckStation com CPU em **800% (270,96 MHz)** e **8 MiB de RAM**. Esta cena técnica usa um manequim e obstáculos estáticos para avaliar movimento, câmera e cobertura com dois analógicos. A simulação avança a 30 Hz e o jogo desenha a 320 × 240. A versão de 2 MiB continua disponível separadamente.
 
 ## Jogar com o Marcus
 
@@ -44,9 +44,9 @@ O gatilho direito do controle SDL aciona R2. A [demonstração de L2 e R2](http:
 
 Para repetir o teste sem abrir janela, use `.\capture.ps1 -Walk`. Ele percorre as oito direções, valida o retorno ao repouso e exige zero triângulos descartados. O [filtro Locomoção em Footage](http://192.168.15.12:8794/#footage) reúne os vídeos com painel, sem painel e as sessões livres.
 
-Use `.\capture.ps1 -Match` para gravar a passarela e o portão com e sem painel. Cada execução reproduz no PS1 621 amostras dos dois analógicos a 30 Hz. O lançador confere os quatro eixos pelo hash calculado na demo. [Features](http://192.168.15.12:8794/#features) exibe o longplay e o resultado lado a lado. Os comandos da referência são estimativas visuais e a pista do PS1 é um cenário de teste.
+Use `.\capture.ps1 -Match` para gravar a passarela e o portão com e sem painel. Cada execução reproduz no PS1 621 amostras dos dois analógicos a 30 Hz. O lançador confere os quatro eixos pelo hash calculado na demo. [Features](http://192.168.15.12:8794/#features/passarela) exibe o longplay e o resultado lado a lado. Os comandos da referência são estimativas visuais e a pista do PS1 é um cenário de teste.
 
-Use `.\capture.ps1 -Run` para gravar a [demonstração dos três ritmos](http://192.168.15.12:8794/#footage/walk/20261216-030633Z-walk-gaits-164f7aecd5c7.mp4) com e sem painel. No [primeiro avanço da gravação de PC](http://192.168.15.12:8794/#features@4572), W sozinho aciona a corrida normal. O replay converte Espaço em cruz e Shift em L1.
+Use `.\capture.ps1 -Run` para gravar a [demonstração dos três ritmos](http://192.168.15.12:8794/#footage/walk/20261216-030633Z-walk-gaits-164f7aecd5c7.mp4) com e sem painel. No [primeiro avanço da gravação de PC](http://192.168.15.12:8794/#features/obs@4572), W sozinho aciona a corrida normal. O replay converte Espaço em cruz e Shift em L1.
 
 ### Sala inicial da prisão
 
@@ -74,7 +74,7 @@ Depois de compilar com `.\ps1.ps1 -Obs`, use o lançador com o Gears instalado.
 | `.\capture.ps1 -Room -Play` | Jogue a partir da primeira sala. |
 | `.\capture.ps1 -S02 -Play` | Comece na segunda sala. |
 | `.\capture.ps1 -S02` | Grave o percurso de 20 segundos com e sem painel. |
-| `.\capture.ps1 -S02 -Obs` | Grave a travessia a 400% de CPU com 8 MiB. |
+| `.\capture.ps1 -S02 -Obs` | Grave a travessia a 800% de CPU com 8 MiB. |
 | `.\capture.ps1 -S02 -Cpu100` | Repita a mesma sequência a 100% de CPU com 8 MiB. |
 
 Os dois replays usam o CSV local da [nova gravação de PC](http://192.168.15.12:8794/#footage/obs/20261216-132557Z-obs-pc-d9f4c21852ab.mp4). O relógio do gravador começa 17,795 s após o início do vídeo. O trecho de 1:38 a 2:08 corresponde a 900 passos de simulação a 30 Hz. O PS1 mantém a cena enquanto o jogador escolhe a rota no PC. Nesse intervalo, os movimentos e cliques do mouse sobre o menu não alteram a câmera nem acionam comandos no jogo. O enquadramento e a iluminação são aproximados.
@@ -109,15 +109,15 @@ O arquivo registra milissegundos desde o início, direção de WASD (direita e f
 
 ### Repetir a sessão do OBS no PS1
 
-Em [Features](http://192.168.15.12:8794/#features), o vídeo inteiro do PC fica à esquerda. As outras duas colunas mostram o PS1 a 400% e 100% de CPU no DuckStation. As duas usam 8 MiB de RAM e desenham o personagem na sala inicial da prisão durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
+Em [Movimentação e câmera](http://192.168.15.12:8794/#features/obs), o vídeo inteiro do PC fica à esquerda. As outras duas colunas mostram a gravação anterior do PS1 a 400% e 100% de CPU no DuckStation. As duas usam 8 MiB de RAM e desenham o personagem na sala inicial da prisão durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features/obs@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
 
-Compile uma vez com `.\ps1.ps1 -Obs`. Execute `.\capture.ps1 -Obs` para gravar a 400% e `.\capture.ps1 -Cpu100` para gravar a 100% com o mesmo executável. Cada comando gera uma passagem com painel e outra sem painel. Acrescente `-CleanOnly` para repetir apenas a segunda. Este perfil requer o Gears e o CSV local desta tomada em `footage/inputs`. O lançador confere a assinatura do CSV e anexa 28.816 bytes de comandos aos recursos do personagem. O vídeo do OBS fica exclusivamente no comparador e no arquivo de gravações. O PS1 calcula o hash das 3.602 amostras recebidas e informa os descartes de geometria no fim de cada passagem.
+Compile uma vez com `.\ps1.ps1 -Obs`. Execute `.\capture.ps1 -Obs` para gravar a 800% e `.\capture.ps1 -Cpu100` para gravar a 100% com o mesmo executável. Cada comando gera uma passagem com painel e outra sem painel. Acrescente `-CleanOnly` para repetir apenas a segunda. Este perfil requer o Gears e o CSV local desta tomada em `footage/inputs`. O lançador confere a assinatura do CSV e anexa 28.816 bytes de comandos aos recursos do personagem. O vídeo do OBS fica exclusivamente no comparador e no arquivo de gravações. O PS1 calcula o hash das 3.602 amostras recebidas e informa os descartes de geometria no fim de cada passagem.
 
-O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito do mouse aciona [Mira L2](http://192.168.15.12:8794/#features@6096) e o esquerdo aciona [Disparo R2](http://192.168.15.12:8794/#features@6412). O ganho do mouse e o enquadramento são aproximações. A colisão usa os limites simplificados da sala.
+O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito do mouse aciona [Mira L2](http://192.168.15.12:8794/#features/obs@6096) e o esquerdo aciona [Disparo R2](http://192.168.15.12:8794/#features/obs@6412). O ganho do mouse e o enquadramento são aproximações. A colisão usa os limites simplificados da sala.
 
 ### Captura acelerada
 
-Os replays automáticos do OBS, os percursos da prisão e a prévia do Wretch gravam com a velocidade de emulação livre no DuckStation isolado do Linux. A CPU virtual continua em 400% ou 100% conforme o perfil. O gravador interno usa OpenH264 e recebe os quadros do jogo no relógio emulado. A taxa de gravação depende do servidor. A linha `ENG_CAPTURE unlimited` informa os segundos reais, a duração bruta do vídeo e o ganho de velocidade antes da conversão e do arquivamento.
+Os replays automáticos do OBS, os percursos da prisão e a prévia do Wretch gravam com a velocidade de emulação livre no DuckStation isolado do Linux. A CPU virtual continua em 800% ou 100% conforme o perfil. O gravador interno usa OpenH264 e recebe os quadros do jogo no relógio emulado. A taxa de gravação depende do servidor. A linha `ENG_CAPTURE unlimited` informa os segundos reais, a duração bruta do vídeo e o ganho de velocidade antes da conversão e do arquivamento.
 
 O vídeo bruto inclui marcas de início e fim desenhadas pelo PS1. O recorte publicado usa essas marcas e sai a 640 × 480 e 60 fps. Os dados de desempenho usam `replay_tick` no relógio de simulação de 30 Hz. Para gravar um replay ou percurso em tempo real, use por exemplo `.\capture.ps1 -S02 -Obs -Fast:$false`. O jogo interativo com `-Play` e as sequências que dependem do tempo das teclas do host continuam em tempo real.
 
@@ -129,11 +129,25 @@ A terceira linha mostra **Update | Draw**, em ms de CPU por quadro. Update mede 
 
 ## Wretches da abertura
 
-[Veja a prévia com o painel](http://192.168.15.12:8794/#footage/wretch/20261216-140635Z-wretch-9f126b5fee30.mp4) ou [abra a versão limpa](http://192.168.15.12:8794/#footage/wretch/20261216-140636Z-wretch-clean-a40f17f5359b.mp4). Para repetir, compile com `.\ps1.ps1 -Marcus` e execute `.\capture.ps1 -Wretch`. O lançador reutiliza o visualizador de personagens e exige a instalação do Gears. O PS1 de desenvolvimento usa 8 MiB e CPU a 400%.
+[Veja a prévia com o painel](http://192.168.15.12:8794/#footage/wretch/20261216-140635Z-wretch-9f126b5fee30.mp4) ou [abra a versão limpa](http://192.168.15.12:8794/#footage/wretch/20261216-140636Z-wretch-clean-a40f17f5359b.mp4). Para repetir, compile com `.\ps1.ps1 -Marcus` e execute `.\capture.ps1 -Wretch`. O lançador reutiliza o visualizador de personagens e exige a instalação do Gears. O PS1 de desenvolvimento usa 8 MiB e CPU a 800%.
 
 Em `SP_Prison_Cine_Start.war`, os grupos de Matinee `Wretch02` e `Wretch04` compartilham a malha `Locust_Wretch`. O conversor lê os 69 ossos, os 65 canais animados, os tempos, recortes e velocidades de cada grupo. Confere a geometria com `Geist_Wretch.upk` e lê dali a textura `Locust_Wretch_CP_Tex`. `wretch_lods()` em `native/wretch.py` gera os três níveis HELE em memória com 10.292, 1.536 e 512 triângulos. Cada nível inclui os cinco clipes com o deslocamento da raiz. Use `.\verify.ps1 -Room` para conferir os leitores da Helengine e as poses.
 
 O vídeo mostra um Wretch isolado por 21,6 segundos. A câmera acompanha o modelo e olha para cima durante as duas animações da cela. A montagem usa quatro passadas de `run_a`, seguidas por `Swipe`, `Prison_A`, `Prison_B` e `climb_turn180`. O PS1 interpola 295 poses e deforma 246 vértices com 56 ossos ativos e até duas influências por vértice.
+
+## Abertura e primeiros passos
+
+[Features](http://192.168.15.12:8794/#features/steps) compara a referência do PC com duas execuções do mesmo PS-X EXE no Linux. O perfil principal usa 800% de CPU e 8 MiB. Na terceira coluna só a CPU muda para 100%. A marca de CPU e RAM fica no canto superior direito dos vídeos de revisão. O arquivo preserva os brutos e a identificação das gravações antigas a 400%.
+
+1. Compile com `.\ps1.ps1 -Steps`. A base vazia fica em `C:\dev\helworks\builds\helengine-ps1\engrenagens\steps\out\helengine_ps1.ps-exe`.
+2. Para jogar, use `.\capture.ps1 -Steps -Play`. O lançador inicia a abertura e entrega o controle ao Marcus na cela.
+3. Para repetir os comandos do PC, use `.\capture.ps1 -Steps` e `.\capture.ps1 -Steps -Cpu100`. Cada execução grava uma vez. Acrescente `-CleanOnly` para ocultar o painel da engine e manter a marca da gravação.
+
+[A passagem para o controle](http://192.168.15.12:8794/#features/steps@3286) acontece no tick 1643. A GPU termina a última lista da abertura, o jogo libera os 3 MiB da cena e carrega as texturas da prisão sem reiniciar o emulador. Nos 840 ticks seguintes o replay converte teclado e mouse para os dois analógicos. Ao chegar ao Dom, Marcus para e a câmera muda de ombro. O jogador escolhe [Combate ou Treinamento](http://192.168.15.12:8794/#features/steps@4290) com L2 ou R2. O longplay de Xbox mostra LT e RT aos 2:07. A câmera volta à posição de jogo durante a resposta de Marcus e a movimentação retorna ao fim da conversa. A escolha muda a resposta e fica registrada para a continuação. O trecho termina na saída do corredor, antes dos percursos seguintes.
+
+A abertura exibe **CINZAS** e **14 ANOS APÓS O DIA E**. As falas de gameplay são lidas do pacote localizado da prisão. Para exibi-las em português, o lançador lê `references/entrada/prison.pt-BR.json`. As chaves estão em `native/path_ui.py`. A pergunta do Dom ocupa quatro trechos. Cada uma das outras quatro chaves recebe uma frase. O arquivo de traduções e as texturas geradas ficam fora do Git.
+
+A [gravação integral do PC](http://192.168.15.12:8794/#footage/obs/20261216-145049Z-obs-pc-fd6bc7fb1dd6.mp4) fica no arquivo. O recorte de comparação usa os quadros 3014 a 3540, 3670 a 6428 e 6562 a 8241, inclusive, a 60 Hz. A pausa e a tela preta ficam de fora. O resultado tem 4966 quadros em 82,77 s. O vídeo fica fora do PS1. O replay requer o CSV local identificado pela assinatura em `native/obs.py`.
 
 ## Primeira cutscene da prisão
 
@@ -146,7 +160,7 @@ O vídeo mostra um Wretch isolado por 21,6 segundos. A câmera acompanha o model
 .\verify.ps1 -Room
 ```
 
-Cada take inicia uma sessão isolada no DuckStation do Linux com CPU a 400% e 8 MiB de RAM. A compilação e o lançamento exigem o Gears de PC. O executável em disco contém uma reserva vazia. A cada execução o lançador verifica a instalação e prepara em memória os dados da cena. Use Triângulo para começar e Quadrado para alternar o painel. A captura envia esses comandos automaticamente.
+Cada take inicia uma sessão isolada no DuckStation do Linux com CPU a 800% e 8 MiB de RAM. A compilação e o lançamento exigem o Gears de PC. O executável em disco contém uma reserva vazia. A cada execução o lançador verifica a instalação e prepara em memória os dados da cena. Use Triângulo para começar e Quadrado para alternar o painel. A captura envia esses comandos automaticamente.
 
 O perfil independente roda 1.724 passos a 30 Hz. O R3000A interpola as poses de 15 Hz, deforma as malhas e projeta a cena em tempo real. A câmera segue a trilha Camera03. A posição do segundo Wretch, a entrada do Marcus de armadura e o enquadramento final receberam ajustes para a geometria reduzida. A iluminação e os efeitos são aproximações. A cena ainda é silenciosa e termina em preto, sem transição para a fase jogável.
 
@@ -205,12 +219,12 @@ Execute `.\ps1.ps1 -Menu` para gerar o executável em `C:\dev\helworks\builds\he
 
 **Options** permite ajustar dicas, ombro inicial, brilho do menu, contador de FPS, volume, sons de navegação, sensibilidade, inversão vertical e troca dos analógicos. As preferências e os desafios de **Achievements** duram a sessão. **Game Settings → Reset All** restaura os ajustes.
 
-Para gravar e testar, execute `.\capture.ps1 -Menu`. A captura roda apenas na janela de jogo do DuckStation em Xvfb no Linux, com CPU a 400%. O teste confere as três dificuldades, a espera completa, o cancelamento, o salto e cinco mudanças de configuração pelo log. O vídeo `menu.mp4`, o log e doze capturas ficam na pasta do build. Compare [título](http://192.168.15.12:8794/#title), [menu](http://192.168.15.12:8794/#menu), [campanha](http://192.168.15.12:8794/#campaign), [novo jogo](http://192.168.15.12:8794/#newgame), [dificuldade](http://192.168.15.12:8794/#difficulty) e [carregamento](http://192.168.15.12:8794/#loading).
+Para gravar e testar, execute `.\capture.ps1 -Menu`. A captura roda apenas na janela de jogo do DuckStation em Xvfb no Linux, com CPU a 800%. O teste confere as três dificuldades, a espera completa, o cancelamento, o salto e cinco mudanças de configuração pelo log. O vídeo `menu.mp4`, o log e doze capturas ficam na pasta do build. Compare [título](http://192.168.15.12:8794/#title), [menu](http://192.168.15.12:8794/#menu), [campanha](http://192.168.15.12:8794/#campaign), [novo jogo](http://192.168.15.12:8794/#newgame), [dificuldade](http://192.168.15.12:8794/#difficulty) e [carregamento](http://192.168.15.12:8794/#loading).
 
 ## Executar e medir
 
 1. No PowerShell na pasta do projeto, execute `.\verify.ps1` e `.\ps1.ps1`. O build usa o SDK PSYQo fixado pela plataforma, o host C++ do projeto e a simulação compartilhada em `codebase/Siege.cs`.
-2. O arquivo em `C:\dev\helworks\builds\helengine-ps1\engrenagens\dev8\out\helengine_ps1.ps-exe` é a base vazia para o lançador. Execute `.\capture.ps1` com o Gears instalado. O DuckStation recebe a configuração de controle analógico, 8 MiB de RAM e CPU a 400%.
+2. O arquivo em `C:\dev\helworks\builds\helengine-ps1\engrenagens\dev8\out\helengine_ps1.ps-exe` é a base vazia para o lançador. Execute `.\capture.ps1` com o Gears instalado. O DuckStation recebe a configuração de controle analógico, 8 MiB de RAM e CPU a 800%.
 3. No ambiente de captura do projeto, `.\capture.ps1 -Video` roda o teste pelo SSH no Linux, em Xvfb isolado. O arquivo `dev8.mp4` e o log `emulator.log` ficam em `dev8`. A gravação mostra o painel de FPS e RAM do jogo. `.\capture.ps1` salva duas imagens.
 4. Para reproduzir a versão anterior, use `.\ps1.ps1 -Retail` e `.\capture.ps1 -Retail -Video`. Esse caminho usa Bastião, o linker de 2 MiB e o clock de fábrica.
 

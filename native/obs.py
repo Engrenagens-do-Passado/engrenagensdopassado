@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 import struct
-from gears import OBS_TICKS
+from gears import OBS_TICKS, HANDOFF_TICK, STEPS_TICKS
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = Path('C:/dev/helworks/builds/helengine-ps1/engrenagens/obs')
@@ -19,6 +19,10 @@ PASSAGE_CSV = 'inputs/20261216-132615854Z-gears.csv'
 PASSAGE_START = 98
 PASSAGE_MS = 17795
 PASSAGE_TICKS = 900
+STEPS_VIDEO = 'obs/20261216-145049Z-obs-steps-pc-a27acf4a39fa.mp4'
+STEPS_CSV = 'inputs/20261216-145056088Z-gears.csv'
+STEPS_MS = 6725
+STEPS_PLAY_MS = round(6562*1000/60)  # Source frame after the fade.
 
 
 def sticks(dx,dy):
@@ -32,9 +36,9 @@ def sticks(dx,dy):
     return round(x*scale),round(y*scale)
 
 
-def timeline(rows, passage=False):
-    count=PASSAGE_TICKS if passage else OBS_TICKS
-    offset=PASSAGE_MS-PASSAGE_START*1000 if passage else OFFSET_MS
+def timeline(rows, passage=False, steps=False):
+    count=STEPS_TICKS if steps else PASSAGE_TICKS if passage else OBS_TICKS
+    offset=STEPS_MS-STEPS_PLAY_MS if steps else PASSAGE_MS-PASSAGE_START*1000 if passage else OFFSET_MS
     values=[[0,0,0,0,0] for _ in range(count)]
     until=0
     lx=ly=buttons=0
@@ -65,13 +69,14 @@ def timeline(rows, passage=False):
     samples=[]
     payload=bytearray()
     for i,(x,y,dx,dy,keys) in enumerate(values):
-        if passage:
+        if passage or steps:
             # During the route choice the PC mouse controls the menu.
             # Keep the original deltas for review, with no camera or action input.
-            if 355<=i<853:
-                rx=ry=keys=0
+            if (214<=i<742 if steps else 355<=i<853):
+                rx=ry=0
+                keys=keys&48 if steps and 496<=i<550 else 0
             else:
-                rx,ry=sticks(dx*1.32,dy)
+                rx,ry=sticks(dx*(1.35 if steps else 1.32),dy)
         else:
             rx,ry=sticks(dx,dy) if GAMEPLAY[0]<=i<GAMEPLAY[1] else (0,0)
         payload.extend(struct.pack('<4bB3x',x,y,rx,ry,keys))
@@ -81,7 +86,22 @@ def timeline(rows, passage=False):
     return bytes(payload),samples
 
 
-def prepare(cpu100=False, passage=False):
+def prepare(cpu100=False, passage=False, steps=False):
+    if steps:
+        source=ROOT/'footage'/STEPS_CSV
+        if sha256(source.read_bytes()).hexdigest()!='42076538ea7dbbea15290514bccd297654a986d935cdac0a8c2d82cae5dfda45':
+            raise ValueError('Unexpected first steps controls')
+        with source.open(encoding='utf-8-sig',newline='') as stream:
+            data,pad=timeline(csv.DictReader(stream),steps=True)
+        end=HANDOFF_TICK+STEPS_TICKS
+        profile=dict(start=0,duration=end/30,video=STEPS_VIDEO,offsetMs=STEPS_MS,
+                     gameplay=(HANDOFF_TICK,end),
+                     pad=[[0]*8]+[[HANDOFF_TICK+i,*axes] for i,*axes in pad],
+                     cues=[[0,'Abertura'],[646,'Jack'],[HANDOFF_TICK,'Primeiros passos'],
+                           [1705,'Avanço'],[1740,'Giro'],[1785,'Mira'],[1845,'Dom'],[2145,'Escolha'],[2185,'Combate'],[2390,'Saída']])
+        build=BUILD.with_name('steps1x' if cpu100 else 'steps')
+        (build/'steps.json').write_text(json.dumps(profile,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+        return data.ljust(OBS_TICKS*8,b'\0')
     if passage:
         source = ROOT/'footage'/PASSAGE_CSV
         if sha256(source.read_bytes()).hexdigest()!='5678049dd3a09ea007bd0f980974f096096b49c0f9629b22d99c2648b7e2f404':

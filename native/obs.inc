@@ -8,7 +8,11 @@ const Input* track;
 int frame=-1;
 void load(const uint8_t* data,unsigned bytes){
     check(bytes==capacity*sizeof(Input));
+#if defined(ENG_STEPS)
+    ticks=840;
+#else
     ticks=yard::room::mode==6?900:capacity;
+#endif
     track=reinterpret_cast<const Input*>(data);
     ramsyscall_printf("ENG_OBS ready=1 inputs=%d\n",ticks);
 }
@@ -49,6 +53,12 @@ void tick(int edge){
     for(unsigned i=0;i<sizeof(Input);++i)padHash=(padHash^raw[i])*16777619u;
     const auto a=input.sticks;
     const bool active=motion.RecordedPassage || (frame>=first && frame<last);
+#if defined(ENG_STEPS)
+    // The left PC choice is LT on Xbox and L2 on DualShock.
+    int choice=((input.keys&16)?Siege::L2:0)|((input.keys&32)?Siege::R2:0);
+    if(path::tick(choice,true))motion.Tick(0,0,0,0);
+    else
+#endif
     motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8),
                 active && (input.keys&32),active && (input.keys&16));
     bounds();

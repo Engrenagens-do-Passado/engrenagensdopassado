@@ -108,15 +108,22 @@ void retire(){
             kind==4?"Marcus_NoArmor":kind==5?"Jack":"Wretch",cursor,size,vram,sizeof(Scratch),metrics::reusableBytes);
     }
 }
+int playbackTicks(){
+#if defined(ENG_STEPS)
+    return handoffTick;
+#else
+    return header->ticks;
+#endif
+}
 void tick(int buttons,const Sample&){
     int edge=buttons&~previous;
     previous=buttons;
     if(edge&Siege::Square)info=!info;
     if(cursor==-9 && !(edge&Siege::Triangle))return;
-    if(cursor>=header->ticks+8)return;
+    if(cursor>=playbackTicks()+8)return;
     ++cursor;
-    pulse=cursor<0 || cursor>=header->ticks;
-    if(cursor>=0 && cursor<header->ticks){
+    pulse=cursor<0 || cursor>=playbackTicks();
+    if(cursor>=0 && cursor<playbackTicks()){
         retire();
         // The two actors never share a frame. Their VRAM lifetimes have
         // an 82-tick gap, much longer than the in-flight display parity.
@@ -129,7 +136,7 @@ void tick(int buttons,const Sample&){
             }
         }
     }
-    if(cursor==header->ticks){
+    if(cursor==playbackTicks()){
         // The next level can reuse the entire slot, including the cameras.
         // Wait for the last table to finish before returning the VRAM pages.
         device->waitChainIdle();
@@ -147,7 +154,7 @@ void tick(int buttons,const Sample&){
         metrics::reusableBytes=pool.capacity;
         ramsyscall_printf("ENG_INTRO closed available=%u captions=%u\n",metrics::reusableBytes,seenCaptions);
     }
-    if(cursor==header->ticks+8){
+    if(cursor==playbackTicks()+8){
         pulse=false;
         ramsyscall_printf("ENG_INTRO end hud=%d ticks=%d peak=%u dropped=%u\n",int(info),header->ticks,maximum,dropped);
     }
@@ -301,6 +308,42 @@ void drawActor(const Actor& a){
         if(n==4)emit(a,dst[0],dst[2],dst[3]);
     }
 }
+void chapter(){
+    // Match the envelope of the two lines in the PC opening. An additive
+    // glyph returns to the background at zero intensity, even over a grate.
+    const int light=clamp((cursor-48)*3,0,208)*clamp(236-cursor,0,60)/60;
+    if(light<4)return;
+    auto line=[&](const char* text,int y,int spacing,int brightness){
+        int count=0;
+        while(text[count])++count;
+        int x=(320-count*spacing)/2;
+        for(int i=0;i<count;++i,x+=spacing){
+            int c=text[i]-32;
+            if(!c)continue;
+            int u=(c%16)*8,v=64+(c/16)*8;
+            auto glyph=[&](int a,int b,int w,int h,int tx,int ty){
+                quad({a,b,0,tx,ty},{a+w,b,0,tx+w,ty},{a,b+h,0,tx,ty+h},
+                     {a+w,b+h,0,tx+w,ty+h},brightness*0x010101,1,10,0,Mix::Add);
+            };
+            glyph(x,y,5,7,u,v);
+            if(text[i]=='O' && i && text[i-1]=='P'){
+                // Acute accent in APÓS.
+                glyph(x+2,y-2,2,2,(('/'-32)%16)*8+2,64+3);
+            }
+        }
+    };
+    line("CINZAS",163,9,light);
+    line("14 ANOS APOS O DIA E",175,6,light*7/8);
+    // One opaque texel from the I glyph also fades the rules additively.
+    auto rule=[](int x,int y,int width,int value){
+        constexpr int u=(('I'-32)%16)*8,v=64+(('I'-32)/16)*8;
+        quad({x,y,0,u,v},{x+width,y,0,u,v},{x,y+1,0,u,v},{x+width,y+1,0,u,v},
+             value*0x010101,2,10,0,Mix::Add);
+    };
+    rule(53,166,72,light/4);
+    rule(195,166,72,light/4);
+    rule(63,185,194,light/6);
+}
 void subtitles(){
     for(unsigned i=0;i<captionCount;++i){
         const Caption& c=captions[i];
@@ -317,10 +360,11 @@ void subtitles(){
 }
 void render(){
     drawn=0;
-    if(cursor>=0 && cursor<header->ticks){
+    if(cursor>=0 && cursor<playbackTicks()){
         camera=cameras+cursor;
         lens=190-clamp(cursor-1020,0,90)/3+clamp(cursor-1320,0,180)/4;
-        fade=clamp(cursor*6,0,256)*clamp(1656-cursor,0,12)/12;
+        const int fadeEnd=playbackTicks()<1656?playbackTicks():1656;
+        fade=clamp(cursor*6,0,256)*clamp(fadeEnd-cursor,0,12)/12;
         for(unsigned i=0;i<count;++i){
             const auto& a=*actors[i];
             if(cursor>=a.first)drawActor(a);
@@ -340,11 +384,7 @@ void render(){
         }
         rect(0,0,320,30,0,2);rect(0,210,320,30,0,2);
         subtitles();
-        if(cursor>69 && cursor<192){
-            rect(75,153,170,1,0x524f4a,2);
-            center(145,"A S H E S",0xddd7cd);
-            center(157,"14 YEARS AFTER E-DAY",0xbfbab2);
-        }
+        chapter();
     }
     if(pulse)rect(16,24,24,24,0x00ffff,1);
 }

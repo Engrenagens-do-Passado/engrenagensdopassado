@@ -36,6 +36,12 @@ void setup(bool close){
         distance=blend(distance,blend(125*64,44*64,a),enter);
         pivot=blend(pivot,141*64,enter);
     }
+#if defined(ENG_STEPS)
+    int pan=path::weight();
+    shoulder=blend(shoulder,-31*64,pan);
+    distance=blend(distance,144*64,pan);
+    pivot=blend(pivot,173*64,pan);
+#endif
     int eyeX=focusX+((motion.ViewCos*shoulder-motion.ViewSin*distance)>>10);
     int eyeZ=focusZ-((motion.ViewSin*shoulder+motion.ViewCos*distance)>>10);
     // The angled door reaches Z=-146. Push the eye forward as it leaves
@@ -62,6 +68,10 @@ void setup(bool close){
 #endif
     centre=blend(close?151:122,120,a);
     int pitch=blend(close?960:1780,0,a)-motion.Pitch;
+#if defined(ENG_STEPS)
+    centre=blend(centre,120,pan);
+    pitch=blend(pitch,2240,pan);
+#endif
     tiltSin=motion.Wave(pitch);
     tiltCos=motion.Wave(pitch+16384);
     horizon=centre-lens*tiltSin/tiltCos;

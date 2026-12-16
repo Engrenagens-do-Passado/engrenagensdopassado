@@ -69,7 +69,7 @@ let visibleMarks=[]
 function showMarks() {
   const marks=$('marks')
   const cues=row.feature && excerpts[row.feature].cues
-  visibleMarks=row.feature?cues.map(([tick,label])=>[Math.ceil((row.start+tick/30)/frame),label]):
+  visibleMarks=row.feature?cues.map(([tick,label])=>[Math.round((row.start+tick/30)/frame),label]):
     checkpoints.filter(([n])=>frameTime(n)>=row.start && frameTime(n)<end)
   marks.hidden=!visibleMarks.length
   marks.replaceChildren()
@@ -82,6 +82,13 @@ function showMarks() {
     button.append(time,label)
     button.onclick=()=>goToFrame(n)
     marks.append(button)
+  }
+  if(row.id==='intro'||row.id==='control'){
+    const steps=document.createElement('button')
+    steps.textContent='Abertura e primeiros passos · PC e PS1'
+    steps.onclick=()=>{location.hash='#features/steps@0'}
+    marks.append(steps)
+    marks.hidden=false
   }
 }
 function goToFrame(n) {
@@ -226,7 +233,7 @@ function capture(src,name) {
   $('empty').hidden=linked
   $('empty').querySelector('strong').textContent=row?.feature?'Sem gravação de locomoção':'Sem captura de PS1'
   $('outside').hidden=true
-  $('details').textContent=localURL?'Prévia local':!linked?'Pendente':technical(name)?'Teste técnico · 400% · 8 MB · 60 fps':'Captura'
+  $('details').textContent=localURL?'Prévia local':!linked?'Pendente':technical(name)?'Teste técnico · 8 MiB · 60 fps':'Captura'
   $('clipname').textContent=!localURL && technical(name)?name+' · Teste técnico':name
   $('overlay').disabled=!linked
   $('overlay').title=linked?'Sobrepor os vídeos':'Vincule uma captura para sobrepor'
@@ -435,7 +442,7 @@ function clipOptions(names,selected) {
   const input=$('clips')
   input.dataset.inventory=JSON.stringify(names)
   input.replaceChildren(new Option('Sem captura',''))
-  for(const name of names) input.add(new Option(technical(name)?name+' · Teste técnico · 400% · 8 MB':name,name))
+  for(const name of names) input.add(new Option(technical(name)?name+' · Teste técnico · 8 MiB':name,name))
   if (selected && !names.includes(selected)) input.add(new Option(selected+' (indisponível)',selected))
   input.value=selected
 }
@@ -556,12 +563,16 @@ function displayPads(elapsed){
     const dot=pcKeys.querySelector('b')
     dot.style.transform='translate('+clamp(dx*.25,-12,12)+'px,'+clamp(dy*.25,-12,12)+'px)'
     const cross=active && !!(buttons&1)
-    const aim=active && !!(buttons&32)
-    const fire=active && !!(buttons&16)
+    // A left click normally maps to R2. The fork uses screen sides instead:
+    // the Xbox shows LT under Combat on the left and RT under Training.
+    const choosing=row.feature==='steps' && tick>=gameplay[0]+496 && tick<gameplay[0]+550
+    const aim=active && !!(buttons&(choosing?16:32))
+    const fire=active && !!(buttons&(choosing?32:16))
     // The OBS keyboard track uses full stick travel. Show the requested gait
     // even while the animation blends or the character touches a wall.
     let gait='Eixos convertidos a 30 Hz'
-    if(fire)gait=aim?'Disparo · L2 + R2':'Disparo · R2'
+    if(choosing)gait=aim?'Combate · L2':fire?'Treinamento · R2':'L2 Combate · R2 Treinamento'
+    else if(fire)gait=aim?'Disparo · L2 + R2':'Disparo · R2'
     else if(aim)gait=(x||y)?'Caminhada em mira · L2':'Mira · L2'
     else if(active && (x||y)){
       if(cross)gait='Corrida abaixada · X'
@@ -612,7 +623,8 @@ function stockView(fast,normal){
   if(normal)$('stockTake').href='#footage/'+normal.key
   for(const id of ['stockCaption','stockScreen','stockPad'])$(id).hidden=!normal
   $('stage').classList.toggle('triple',!!normal)
-  $('psProfile').textContent=fast?'PS1 · 400% · 8 MiB':'PS1'
+  const cpu=fast?.metrics?.cpu??(/-obs-(steps|passage)800/.test(fast?.key)?800:400)
+  $('psProfile').textContent=fast?'PS1 · '+cpu+'% · 8 MiB':'PS1'
   counters.forEach((host,i)=>{
     host.track=(i?normal:fast)?.metrics?.samples
     host.hidden=!host.track?.length
@@ -626,10 +638,14 @@ function featureTake(){
   const matches=[...options.options].map(option=>{
     const suffix=option.value==='walk-clean'?'-clean':''
     const obs=row.recorded
-    const name=row.feature==='passage'?'obs-passage400'+suffix:
+    const name=row.feature==='steps'?'obs-steps800'+suffix:
+      row.feature==='passage'?'obs-passage(400|800)'+suffix:
       obs?(suffix?'obs-clean':'obs-replay'):'walk-'+row.feature+suffix
     const test=new RegExp('Z-'+name+'-[a-f0-9]{12}\\.mp4$')
-    const hit=takes.find(t=>!t.diagnostic && t.key.startsWith(obs?'obs/':'walk/') && test.test(t.key))
+    // Audio checks and raw uploads can finish before the verified take and
+    // its metrics. Keep the previous complete recording until both arrive.
+    const hit=takes.find(t=>!t.diagnostic && t.key.startsWith(obs?'obs/':'walk/') &&
+      (row.feature!=='steps'||t.metrics?.scene?.startsWith('steps-')) && test.test(t.key))
     option.disabled=!hit
     return hit
   })
@@ -643,9 +659,10 @@ function featureTake(){
   $('openTake').hidden=!item
   $('dualPad').hidden=!item
   if(item)$('openTake').href='#footage/'+item.key
-  const stockName=row.feature==='passage'?'passage100':'cpu100'
+  const stockName=row.feature==='steps'?'steps100':row.feature==='passage'?'passage100':'cpu100'
   const stockPattern=new RegExp('Z-obs-'+stockName+(options.value==='walk-clean'?'-clean':'')+'-[a-f0-9]{12}\\.mp4$')
-  if(row.recorded && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') && stockPattern.test(t.key)))
+  if(row.recorded && item)stockView(item,takes.find(t=>!t.diagnostic && t.key.startsWith('obs/') &&
+    t.metrics?.scene===item.metrics?.scene && t.metrics?.track===item.metrics?.track && stockPattern.test(t.key)))
   else stockView(null,null)
 }
 function featureLayout(on){
@@ -668,6 +685,8 @@ async function openFeature(){
         $('referenceChoice').prepend(new Option('OBS · 2:00,05','obs'))
       if(excerpts.passage && !$('referenceChoice').querySelector('[value="passage"]'))
         $('referenceChoice').prepend(new Option('OBS · Segunda sala','passage'))
+      if(excerpts.steps && !$('referenceChoice').querySelector('[value="steps"]'))
+        $('referenceChoice').prepend(new Option('OBS · Abertura e primeiros passos','steps'))
     }catch{
       notice('Falha ao carregar os comandos. Recarregue a página.')
       return
@@ -683,23 +702,27 @@ async function openFeature(){
     featureLayout(true)
   }
   const [id,num]=location.hash.slice(1).split('@')
-  const choice=id==='features/passage' && excerpts.passage?'passage':
+  // Preserve previously shared frame links for the original two-minute recording.
+  const choice=excerpts.steps && (id==='features/steps'||(id==='features' && !num))?'steps':
+    id==='features/passage' && excerpts.passage?'passage':
     id==='features/portao'?'portao':id==='features/passarela'||!excerpts.obs?'passarela':'obs'
   const {start,video,duration}=excerpts[choice]
   const obs=!!video
   if(row?.feature && row.feature!==choice)featureAt=0
   frame=obs?1/60:longplayFrame
-  row={feature:choice,id:choice==='obs'?'features':'features/'+choice,start,offset:0,recorded:obs}
+  row={feature:choice,id:'features/'+choice,start,offset:0,recorded:obs}
   end=start+(duration??20.7)
   $('sourceName').textContent=obs?'Gears · PC':'Longplay'
   $('referenceChoice').setAttribute('aria-label','Gravação de referência')
-  $('featureHint').textContent=choice==='passage'?
+  $('featureHint').textContent=choice==='steps'?
+    'O controle volta aos 54,77 s. Na escolha do Dom, LT vira L2 para Combate e RT vira R2 para Treinamento. A gravação completa do PC está em Footage.':
+    choice==='passage'?
     'Trecho de 1:38 a 2:08 do OBS. O PS1 mantém a sala durante a escolha da rota. O vídeo completo está em Footage.':obs?
     'Use Mira L2 ou Disparo R2 para ir direto à ação. Update e Draw mostram o tempo médio de CPU por quadro em cada trecho de meio segundo.':
     'O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.'
   controllerMode(obs)
   $('referenceChoice').value=choice
-  $('title').textContent=choice==='passage'?'Prisão · Segunda sala':'Marcus · Movimentação e Câmera'
+  $('title').textContent=choice==='steps'?'Abertura e primeiros passos':choice==='passage'?'Prisão · Segunda sala':'Marcus · Movimentação e Câmera'
   bar.min=start
   bar.max=end
   $('start').textContent=stamp(0)
@@ -744,7 +767,7 @@ function leaveFeature(){
 }
 $('referenceChoice').onchange=()=>{
   const value=$('referenceChoice').value
-  location.hash=value==='obs'?'#features':'#features/'+value
+  location.hash='#features/'+value
 }
 $('takeChoice').onchange=featureTake
 const groups={intro:'Abertura da prisão',wretch:'Wretch',walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
@@ -758,6 +781,13 @@ function takeName(item) {
   if(group==='wretch')return 'Wretch · Abertura da prisão'+(name.endsWith('-clean')?' · Sem painel':'')
   if(group==='obs')return ({
     'obs-pc':'Gears para PC · Gravação do OBS',
+    'obs-steps-pc':'Abertura e primeiros passos · PC',
+    'obs-steps800':'Abertura e primeiros passos · PS1 · 800%',
+    'obs-steps800-clean':'Abertura e primeiros passos · PS1 · 800% · Sem painel',
+    'obs-steps100':'Abertura e primeiros passos · PS1 · 100%',
+    'obs-steps100-clean':'Abertura e primeiros passos · PS1 · 100% · Sem painel',
+    'obs-passage800':'Segunda sala · PS1 · 800%',
+    'obs-passage800-clean':'Segunda sala · PS1 · 800% · Sem painel',
     'obs-passage400':'Segunda sala · PS1 · 400%',
     'obs-passage400-clean':'Segunda sala · PS1 · 400% · Sem painel',
     'obs-passage100':'Segunda sala · PS1 · 100%',
@@ -857,7 +887,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(intro-opening|wretch|marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(obs-steps800|intro-opening|wretch|marcus|lancer|walk|walk-run|walk-gaits|walk-aim|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)

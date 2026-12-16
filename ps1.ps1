@@ -1,6 +1,7 @@
-param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs,[switch]$Intro)
+param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs,[switch]$Intro,[switch]$Steps)
 $ErrorActionPreference='Stop'
 $g=$PSScriptRoot
+if($Steps){$Obs=$true}
 if($Obs){$Walk=$true}
 if($Walk){$Lancer=$true}
 if($Intro){
@@ -20,6 +21,7 @@ $n=if($Retail){"$b\native"}elseif($Menu){"$b\menu"}elseif($Marcus){"$b\marcus"}e
 Set-Location -LiteralPath $p
 if($Intro){$n="$b\intro"}
 if($Obs){$n="$b\obs"}
+if($Steps){$n="$b\steps"}
 New-Item -ItemType Directory -Force -Path $n,"$n\out" | Out-Null
 if($Retail -and !$Fast) {
     & "$g\build.ps1" -Prepare:$Prepare -SceneOnly
@@ -34,6 +36,7 @@ if($Marcus){$packArgs += '--marcus'}
 if($Lancer){$packArgs += '--lancer'}
 if($Intro){$packArgs+='--intro'}
 if($Obs){$packArgs+='--obs'}
+if($Steps){$packArgs+='--steps'}
 if($Preview){$packArgs += @('--preview',$Preview)}
 python -B "$g\native\pack.py" @packArgs
 if($LASTEXITCODE){throw 'assets'}
@@ -43,7 +46,7 @@ foreach($part in 'Makefile','src','scripts','linker','third_party'){
 }
 $opts+=$lock.image.reference
 $ErrorActionPreference='Continue'
-docker @opts make -j4 -f game/native/game.mk BUILD=Release "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" "INTRO=$([int]$Intro.IsPresent)" "OBS=$([int]$Obs.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
+docker @opts make -j4 -f game/native/game.mk BUILD=Release "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" "INTRO=$([int]$Intro.IsPresent)" "STEPS=$([int]$Steps.IsPresent)" "OBS=$([int]$Obs.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
 if($LASTEXITCODE){Get-Content "$n\make.err" -First 22;throw 'make'}
 if($Retail){
     docker @opts python3 -B scripts/check-retail-memory.py --elf out/helengine_ps1.elf --exe out/helengine_ps1.ps-exe > "$b\retail.log"
@@ -60,6 +63,7 @@ if($Menu){$checkArgs+='--menu'}
 if($Marcus){$checkArgs+='--marcus'}
 if($Intro){$checkArgs+='--intro'}
 if($Obs){$checkArgs+='--obs'}
+if($Steps){$checkArgs+='--steps'}
 python -B "$g\native\gears.py" @checkArgs
 if($LASTEXITCODE){throw 'Gears PC template'}
 Get-Item -LiteralPath $exe | Select-Object FullName,Length

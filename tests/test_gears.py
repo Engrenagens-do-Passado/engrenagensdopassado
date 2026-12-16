@@ -152,6 +152,68 @@ ENG_ROOM source=123 triangles=123 patches=8 mode=6
         with self.assertRaises(ValueError):
             gears.check_template(image,False,True,True)
 
+    def test_steps_require_both_scenes_and_an_empty_template(self):
+        flags=dict(menu=False,marcus=True,obs=True,steps=True)
+        with self.assertRaises(ValueError):
+            gears.blank_slot(False,True,steps=True)
+        blank=gears.blank_slot(**flags)
+        self.assertEqual(blank[16:],bytes(gears.payload_size(**flags)))
+        play=(b'X'*gears.TILE_BYTES+b'MRC1'.ljust(gears.MARCUS_BYTES,b'\0')+
+              b'S01A'.ljust(gears.ROOM_BYTES,b'\0')+b'DOM1'.ljust(gears.DOM_BYTES,b'\0')+
+              b'P'*gears.OBS_BYTES)
+        with self.assertRaisesRegex(ValueError,'opening'):
+            gears.session_image(blank,play+bytes(gears.INTRO_BYTES),**flags)
+        full=play+b'CIN2'.ljust(gears.INTRO_BYTES,b'\0')
+        with self.assertRaisesRegex(ValueError,'Dom'):
+            gears.session_image(blank,full.replace(b'DOM1',b'XXXX'),**flags)
+        image=gears.session_image(blank,full,**flags)
+        self.assertEqual(image[16:],full)
+        with self.assertRaises(ValueError):
+            gears.check_template(image,**flags)
+
+    def test_steps_accept_only_the_route_choice_click(self):
+        idle=dict.fromkeys(('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS),0)
+        start=obs.STEPS_PLAY_MS-obs.STEPS_MS
+        data,_=obs.timeline([
+            dict(idle,ms=start+11000,left_mouse=1),
+            dict(idle,ms=start+11050),
+            dict(idle,ms=start+18070,mouse_dx=55,left_mouse=1),
+            dict(idle,ms=start+18170),
+            dict(idle,ms=start+19000,right_mouse=1),
+        ],steps=True)
+        self.assertEqual(data[330*8+4],0)
+        self.assertEqual(struct.unpack_from('<4bB',data,542*8),(0,0,0,0,16))
+        self.assertEqual(data[570*8+4],0)
+
+    def test_steps_ignore_early_clicks_and_preserve_the_simulation_clock(self):
+        idle=dict.fromkeys(('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS),0)
+        start=obs.STEPS_PLAY_MS-obs.STEPS_MS
+        data,pad=obs.timeline([
+            dict(idle,ms=start-1,move_y=-1),
+            dict(idle,ms=start+2000,move_y=1),
+            dict(idle,ms=start+8000,left_mouse=1,mouse_dx=32),
+            dict(idle,ms=start+8005),
+            dict(idle,ms=start+25000,move_y=1)
+        ],steps=True)
+        self.assertEqual(len(data),840*8)
+        self.assertEqual(data[:60*8],bytes(60*8))
+        self.assertEqual(data[60*8+1],127)
+        self.assertEqual(data[240*8:241*8],bytes(8))
+        self.assertIn([240,0,0,0,0,0,32,0],pad)
+        self.assertEqual(data[750*8+1],127)
+        log="""ENG_CAPTURE unlimited
+[ 1.0] ENG_STEPS start
+[ 1.2] ENG_STATS fps10=596 ram_kib=4800 update_us=0 draw_us=1000 replay_tick=30
+[ 1.5] ENG_ROOM source=100872 triangles=1520 patches=55 mode=6
+[ 1.6] ENG_STEPS handoff tick=1643 available=3145728 dropped=0
+[ 1.7] ENG_OBS tick=0 yaw=0
+[ 1.8] ENG_STATS fps10=579 ram_kib=1858 update_us=70 draw_us=6000 replay_tick=1650
+[ 2.0] ENG_OBS end hud=1 ticks=840 hash=123 dropped=0
+"""
+        result=obs_metrics.windows(log)['1']
+        self.assertTrue(result['scene'].startswith('steps-'))
+        self.assertEqual([p[0] for p in result['samples']],[1000,55000])
+
     def test_blank_template_and_single_session(self):
         for menu in (False, True):
             with self.subTest(menu=menu):

@@ -26,6 +26,7 @@ def main():
     marcus = '--marcus' in flags
     layers = cover_tile() + (runtime_layers() if menu else b'')
     intro = '--intro' in flags
+    steps = '--steps' in flags
     if intro:
         from intro_ps1 import packet
         layers += packet()
@@ -54,12 +55,19 @@ def main():
             # Request start/end frame markers on automatic camera tours.
             sector = sector[:18]+b'\x01'+sector[19:]
         layers += sector + dom_data()
+        track_start = len(layers)
         if room:
             layers += bytes(OBS_BYTES)
         else:
             from obs import prepare
-            layers+=prepare(cpu100='--cpu100' in flags, passage=mode==6)
-    if len(layers) != payload_size(menu,marcus,room or '--obs' in flags,intro):
+            layers+=prepare(cpu100='--cpu100' in flags, passage=mode==6 and not steps, steps=steps)
+        if steps:
+            from path_ui import pack
+            layers=layers[:track_start]+pack(layers[track_start:])
+    if steps:
+        from intro_ps1 import packet
+        layers += packet()
+    if len(layers) != payload_size(menu,marcus,room or '--obs' in flags,intro,steps):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode
 

@@ -1,0 +1,87 @@
+"""Pack the localized fork in the unused end of the 30 Hz controller slot."""
+import json
+from pathlib import Path
+import re
+import struct
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from gears import OBS_BYTES, STEPS_TICKS
+import intro_captions as captions
+
+LOCAL = captions.TRANSLATION.with_name('prison.pt-BR.json')
+# Several SoundNodeWaves share the name Dom_E3. Keep the text and the
+# response heard on the PC route tied to the same localized export.
+EXPORTS = {'Dom_E3':19}
+LINES = ('Dom_Prison_12TwoOptions', 'Marcus_PrisonV2_02LetsTakeThePrisonBlocks',
+         'Dom_E3', 'Marcus_PrisonE3_02LetsTakeQuarters', 'Dom_Prison_14Smart')
+
+
+def dialogue(translation=LOCAL):
+    if translation and translation.is_file():
+        local = json.loads(translation.read_text(encoding='utf-8-sig'))
+    else:
+        local = {}
+    level = captions.Level(package=captions.LOCALIZED,checksum=captions.CHECKSUM)
+    text = {}
+    for index,(kind,name,_,raw,*_) in level.objects.items():
+        if kind=='SoundNodeWave' and name in LINES and index==EXPORTS.get(name,index):
+            text[name]=re.search(rb'[ -~]{12,}',raw[:400])[0].decode('ascii')
+    if set(text)!=set(LINES) or (local and set(local)!=set(LINES)):
+        raise ValueError('Unexpected prison route dialogue')
+    if local:
+        question=local[LINES[0]]
+    else:
+        question=re.split(r'(?=through the guards|Or we can)|(?<=and )(?=get right)',text[LINES[0]])
+    if len(question)!=4:
+        raise ValueError('Expected four parts to the route question')
+    return [s.strip() for s in question]+[local.get(key,text[key]) for key in LINES[1:]]
+
+
+def pack(track, translation=LOCAL):
+    if len(track)!=OBS_BYTES or any(track[STEPS_TICKS*8:]):
+        raise ValueError('No space for route captions')
+    for name in ('arialbd.ttf','LiberationSans-Bold.ttf','DejaVuSans.ttf'):
+        try:
+            font=ImageFont.truetype(name,11,layout_engine=ImageFont.Layout.BASIC)
+            break
+        except OSError:
+            continue
+    else:
+        raise ValueError('Latin font required for route captions')
+    atlas=Image.new('L',(256,64))
+    draw=ImageDraw.Draw(atlas)
+    records=bytearray()
+    cells={}
+    # Layout ID and anchor are shared with path.inc. Keep the modal below the HUD.
+    labels=[('Saia da área das celas.',160,56),('ESCOLHA O CAMINHO',160,60),
+            ('COMBATE',111,77),('TREINAMENTO',209,77),('L2',111,92),('R2',209,92)]
+    labels.extend((s,160,210) for s in dialogue(translation))
+    for i,(s,cx,cy) in enumerate(labels):
+        lines=captions.wrap(s,font)
+        positions=[]
+        for j,line in enumerate(lines):
+            y=cy+13*(j+1-len(lines))
+            advances=[round(font.getlength(c)) for c in line]
+            x=cx-sum(advances)//2
+            for c,w in zip(line,advances):
+                if c!=' ':
+                    if c not in cells:
+                        k=len(cells)
+                        if k>=84 or w>12:
+                            raise ValueError('Route font exceeds the 4-bit texture page')
+                        cells[c]=k
+                        draw.text((12*(k%21),14*(k//21)+2-font.getbbox('A')[1]),c,font=font,fill=255)
+                    positions.append(x | y<<16 | cells[c]<<24)
+                x+=w
+        if not 0<len(positions)<=64:
+            raise ValueError('Route caption too long')
+        records+=captions.CAPTION.pack(len(positions),len(lines),*positions,*([0]*(64-len(positions))))
+    pixels=(np.asarray(atlas,dtype=np.uint16)>>4)
+    words=sum(pixels[:,i::4]<<(4*i) for i in range(4))
+    words[63,:16]=np.arange(16)*2*0x421
+    data=track[:STEPS_TICKS*8]+struct.pack('<4sI',b'UI01',len(labels))+records+words.astype('<u2').tobytes()
+    if len(data)>OBS_BYTES:
+        raise ValueError('Route UI exceeded input slot')
+    return data.ljust(OBS_BYTES,b'\0')

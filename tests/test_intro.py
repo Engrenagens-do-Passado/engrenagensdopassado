@@ -89,6 +89,26 @@ class OpeningTest(unittest.TestCase):
         self.assertEqual(len(en),captions.CAPTION.size*11)
         self.assertEqual(len(font),captions.FONT_BYTES)
 
+    def test_route_ui_preserves_the_replay_and_fits_the_gameplay_texture_page(self):
+        import path_ui
+        n=path_ui.STEPS_TICKS*8
+        inputs=b'X'*n+bytes(path_ui.OBS_BYTES-n)
+        for language in (None,path_ui.LOCAL):
+            data=path_ui.pack(inputs,language)
+            self.assertEqual(len(data),len(inputs))
+            self.assertEqual(data[:n],inputs[:n])
+            self.assertEqual(struct.unpack_from('<4sI',data,n),(b'UI01',14))
+            for i in range(14):
+                count,rows,*glyphs=captions.CAPTION.unpack_from(data,n+8+i*260)
+                self.assertTrue(0<count<=64 and rows in (1,2))
+                for g in glyphs[:count]:
+                    self.assertTrue(0<(g&65535)<=308 and (g>>24)<84)
+            start=n+8+14*260
+            self.assertTrue(any(data[start:start+8192]))
+            self.assertFalse(any(data[start+8192:]))
+        with self.assertRaises(ValueError):
+            path_ui.pack(inputs[:-1]+b'X')
+
     def test_jack_faces_the_camera_and_clears_the_pillar(self):
         start,fields = next((p,a) for p,a in self.blocks if a[8]==5)
         _,first,end,n,m,joints,frames,page,kind,image,step = fields

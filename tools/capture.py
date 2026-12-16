@@ -1,6 +1,6 @@
 """Run only inside our private xvfb-run display."""
 import ctypes as ct, time, os, subprocess as sp, sys, re
-from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES
+from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES, INTRO_BYTES, HANDOFF_TICK, STEPS_TICKS
 if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
     raise RuntimeError("Use a private xvfb-run display for game capture")
 dev8="--dev8" in sys.argv
@@ -19,12 +19,23 @@ cpu100="--cpu100" in sys.argv
 fast="--fast" in sys.argv
 wretch="--wretch" in sys.argv
 intro="--intro" in sys.argv
+steps="--steps" in sys.argv
 if fast and (play or not (intro or wretch or (walk and (obs or room))) or not dev8 or '--video' not in sys.argv):
     raise RuntimeError('Unlimited capture requires an autonomous replay or tour')
 if cpu100 and not (obs and marcus and walk and dev8):
     raise RuntimeError('CPU comparison requires the OBS scene')
 overclock=dev8 and not cpu100
-obs_names=('clean',) if '--clean-only' in sys.argv else ('replay','clean')
+clock=8 if overclock else 1
+
+def stamp(filters):
+    # Burn into the review copies only. The original game recording is archived intact.
+    if not dev8:
+        return filters
+    return (filters+',drawbox=x=iw-172:y=0:w=172:h=23:color=black:t=fill,'
+            'drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf:'
+            f"text='CPU {clock*100}% RAM 8 MiB':expansion=none:fontcolor=white:fontsize=15:x=w-text_w-5:y=4")
+
+obs_names=('clean',) if '--clean-only' in sys.argv else ('replay',) if steps else ('replay','clean')
 if play and not (walk and marcus and dev8 and '--video' in sys.argv):
     raise RuntimeError('Play requires the PS1 walking profile')
 game="dev8" if dev8 else "bastiao"
@@ -67,7 +78,7 @@ Enable8MBRAM = {str(dev8).lower()}
 
 [CPU]
 OverclockEnable = {str(overclock).lower()}
-OverclockNumerator = {4 if overclock else 1}
+OverclockNumerator = {clock}
 OverclockDenominator = 1
 
 [GPU]
@@ -206,8 +217,8 @@ def finish_internal(clip,start,hold):
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
-    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs or room,intro)+1)
-    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs or room,intro))
+    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs or room,intro,steps)+1)
+    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs or room,intro,steps))
     proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
@@ -218,10 +229,10 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 if cpu100 and 'CPU clock speed is set to' in runtime:
                     raise RuntimeError('Unexpected clock override in the 100% replay')
                 verified=('ENG_DEV8 ram_banks=4 bank_mib=2' in runtime and '8MB RAM is enabled' in runtime
-                          and (cpu100 or 'CPU clock speed is set to 400% (4 / 1)' in runtime))
+                          and (cpu100 or f'CPU clock speed is set to {clock*100}% ({clock} / 1)' in runtime))
                 if (verified
                         and 'ENG_GEARS ready=1' in runtime
-                        and (not marcus or ('ENG_INTRO ready=1' if intro else 'ENG_MARCUS ready=1') in runtime)
+                        and (not marcus or ('ENG_INTRO ready=1' if intro or steps else 'ENG_MARCUS ready=1') in runtime)
                         and (not menu or 'ENG_MENU ready=1' in runtime)):
                     break
                 time.sleep(.2)
@@ -251,15 +262,15 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
         log_text=Path('emulator.log').read_text(errors='replace')
         if not fast and 'OSD [UnsafeCfgWarn]' in log_text:
             time.sleep(11)
-        if walk and 'ENG_WALK ready=1' not in log_text:
+        if walk and not steps and 'ENG_WALK ready=1' not in log_text:
             raise RuntimeError('Rebuild the PS1 template with -Walk')
         if match_inputs and 'ENG_MATCH ready=1' not in log_text:
             raise RuntimeError('Missing analog reference. Rebuild with -Walk.')
-        if obs and 'ENG_OBS ready=1' not in log_text:
+        if obs and not steps and 'ENG_OBS ready=1' not in log_text:
             raise RuntimeError('Rebuild with -Obs')
-        if room and 'ENG_ROOM source=' not in log_text:
+        if room and not steps and 'ENG_ROOM source=' not in log_text:
             raise RuntimeError('Rebuild the S01 room with -Obs')
-        if s02 and 'ENG_S02 first=' not in log_text:
+        if s02 and not steps and 'ENG_S02 first=' not in log_text:
             raise RuntimeError('Missing second prison room')
         if wretch and 'ENG_WRETCH ready=1 clips=5' not in log_text:
             raise RuntimeError('Rebuild the character viewer with -Marcus')
@@ -280,6 +291,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             try:
                 if play:
                     from walk_window import show
+                    if steps:hold('t',.18)
                     show(window,key,proc)
                 elif intro:
                     time.sleep(.2)
@@ -315,7 +327,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                             if status.count('ENG_OBS end hud=')>index:break
                             if proc.poll() is not None or time.monotonic()-start>140 or 'Abort at ' in status:
                                 raise RuntimeError('Incomplete OBS playback')
-                            if time.monotonic()-start>7 and status.count('ENG_OBS tick=0 ')<=index:
+                            if time.monotonic()-start>7 and status.count('ENG_STEPS start' if steps else 'ENG_OBS tick=0 ')<=index:
                                 raise RuntimeError('OBS session did not start')
                             time.sleep(.03 if fast else .3)
                         time.sleep(.34 if fast else .9)
@@ -507,7 +519,7 @@ if marcus:
         raise RuntimeError('Unexpected Marcus playback, inspect emulator.log')
     def extract(name,start,duration):
         sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
-                '-an','-vf','setsar=1','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
+                '-an','-vf',stamp('setsar=1'),'-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                 '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     if aim or (obs and not s02):
         # Both recorded paths exercise R2 with and without L2. L3 or the
@@ -524,7 +536,8 @@ if marcus:
         print('R2 events per pass',list(map(len,passes)),flush=True)
     shots=[]
     if play:
-        sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+        sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-vf',stamp('setsar=1'),
+                '-c:v','libx264','-crf','12','-preset','veryfast','-threads','3','-movflags','+faststart','session.mp4'],check=True)
     elif intro:
         clean='--clean-only' in sys.argv
         records=re.findall(r'ENG_INTRO end hud=(\d) ticks=(\d+) peak=(\d+) dropped=(\d+)',runtime)
@@ -562,10 +575,19 @@ if marcus:
     elif obs:
         if 'ENG_DOM tick=' not in runtime:
             raise RuntimeError('No visible Dom animation in S01')
-        ticks=900 if s02 else OBS_TICKS
-        target_frames=1800 if s02 else 7203
+        if steps and ('ENG_INTRO closed available=3145728 captions=2047' not in runtime or
+                      f'ENG_STEPS handoff tick={HANDOFF_TICK} available=3145728 dropped=0' not in runtime or
+                      'ENG_S02 first=' not in runtime):
+            raise RuntimeError('Missing handoff from the opening to gameplay')
+        if steps and not all(marker in runtime for marker in (
+                'ENG_PATH begin=202 ', 'ENG_PATH prompt=496', 'ENG_PATH selected=542 route=1',
+                'ENG_PATH return=745 route=1 lines=63')):
+            raise RuntimeError('Incomplete Dom dialogue, choice or control return')
+        ticks=STEPS_TICKS if steps else 900 if s02 else OBS_TICKS
+        target_frames=2*(HANDOFF_TICK+ticks) if steps else 1800 if s02 else 7203
         h=2166136261
-        for byte in layers[-OBS_BYTES:][:ticks*8]:
+        track_end=len(layers)-(INTRO_BYTES if steps else 0)
+        for byte in layers[track_end-OBS_BYTES:track_end-OBS_BYTES+ticks*8]:
             h=((h^byte)*16777619)&0xffffffff
         rows=[tuple(map(int,row)) for row in re.findall(
             r'ENG_OBS end hud=(\d) ticks=(\d+) hash=(\d+) dropped=(\d+)',runtime)]
@@ -573,13 +595,14 @@ if marcus:
         if rows!=[(int(name=='replay'),ticks,h,0) for name in obs_names]:
             raise RuntimeError('Incomplete OBS input or dropped geometry')
         if s02:
-            stops=re.findall(r'ENG_OBS tick=360 .*? x=(-?\d+) z=(-?\d+)',runtime)
+            checkpoint=780 if steps else 360
+            stops=re.findall(rf'ENG_OBS tick={checkpoint} .*? x=(-?\d+) z=(-?\d+)',runtime)
             if len(stops)!=len(rows) or any(not (512*64<int(x)<844*64 and 36*64<=int(z)<=188*64)
                                             for x,z in stops):
                 raise RuntimeError('Marcus did not enter S02')
         names=obs_names
         if s02:
-            stem='passage100' if cpu100 else 'passage400'
+            stem=('steps' if steps else 'passage')+str(clock*100)
             names=[stem+('-clean' if name=='clean' else '') for name in obs_names]
         elif cpu100:
             names=['cpu100' if name=='replay' else 'cpu100-clean' for name in obs_names]
@@ -602,7 +625,7 @@ if marcus:
             # Seeking first can round across the final marker at 59.817 Hz.
             filters=(f'fps=60,trim=start_frame={first}:end_frame={last},setpts=(PTS-STARTPTS)*{target_frames}/{last-first},'
                      'fps=60,tpad=stop_mode=clone:stop_duration=0.12,setsar=1')
-            sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-an','-vf',filters,
+            sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-an','-vf',stamp(filters),
                     '-frames:v',str(target_frames),'-c:v','libx264','-preset','veryfast','-crf','12',
                     '-threads','3','-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     elif room or play:
@@ -636,7 +659,7 @@ if marcus:
             if abs((last-first)-1242)>45:raise RuntimeError('Unstable emulation clock')
             filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*1242/{last-first},'
                      'fps=60,tpad=stop_mode=clone:stop_duration=0.1,setsar=1')
-            sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-vf',filters,
+            sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-vf',stamp(filters),
                     '-frames:v','1242','-an','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                     '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     elif aim:
@@ -716,14 +739,14 @@ elif '--video' in sys.argv:
         if pages != [1,2,11,12,13,10,1,2,11,12,11,12,13,12,13,10,1,4,5,4,6,4,7,4,8,4,1] or changes!=[
                 ('1','0'),('3','6'),('5','7'),('7','6'),('8','1')]:
             raise RuntimeError('Unexpected menu traversal, inspect emulator.log')
-        codec=['-vf','setsar=1','-c:v','libx264','-preset','veryfast','-crf','13','-threads','3','-pix_fmt','yuv420p']
+        codec=['-vf',stamp('setsar=1'),'-c:v','libx264','-preset','veryfast','-crf','13','-threads','3','-pix_fmt','yuv420p']
         game='menu'
     elif dev8:
         runtime=Path('emulator.log').read_text(errors='replace')
         rows=re.findall(r'ENG_DEV8 seq=(\d+) vb=(\d+) fps10=(\d+) cover=(\d+) peek=(\d+) swap=(\d+) sprint=(\d+) mode=(\d+) tick=(\d+) analog=(\d+)',runtime)
         if not rows or not any(all(int(value)>0 for value in row[3:7]) and row[9]=='1' for row in rows):
             raise RuntimeError('Movement test did not reach all controller checkpoints')
-        codec=['-vf','scale=1280:960:flags=neighbor,setsar=1','-c:v','libx264','-preset','veryfast','-crf','14','-threads','3','-pix_fmt','yuv420p']
+        codec=['-vf',stamp('scale=1280:960:flags=neighbor,setsar=1'),'-c:v','libx264','-preset','veryfast','-crf','14','-threads','3','-pix_fmt','yuv420p']
     sp.run(['ffmpeg','-loglevel','error','-y','-i','test.mp4','-f','s16le','-ar','44100','-ac','2',
             '-ss',str(offset),'-i','game.raw','-map','0:v','-map','1:a',*codec,
             '-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',game+'.mp4'],check=True)

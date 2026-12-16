@@ -45,6 +45,9 @@ struct Take {
     }
 } take;
 int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
+#if defined(ENG_STEPS)
+#include "path.inc"
+#endif
 #include "courtyard.inc"
 void effectsTick();
 #if defined(ENG_OBS)
@@ -136,6 +139,9 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
         shadeMap[y*64+x]=v+((v+1)<<5)+((v+2)<<10);
     }
     gpu.uploadToVRAM(shadeMap,psyqo::Rect{576,0,64,64});
+#if defined(ENG_STEPS)
+    path::load(gpu,reinterpret_cast<const uint8_t*>(obs::track));
+#endif
     ramsyscall_printf("ENG_MARCUS ready=1 verts=%u triangles=%u joints=%u poses=%u\n",
         header->vertices,header->faces,header->joints,header->poses);
     if(header->wretch())ramsyscall_printf("ENG_WRETCH ready=1 clips=%u\n",header->clips);
@@ -213,6 +219,10 @@ void tick(int buttons,const Sample& s){
         if(edge&Siege::L3)motion.Begin();
 #endif
         if(!paused){
+#if defined(ENG_STEPS)
+            if(path::tick(buttons,false))motion.Tick(0,0,0,0);
+            else
+#endif
             motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0,
                         (buttons&Siege::L1)!=0,(buttons&Siege::L2)!=0,(buttons&Siege::R2)!=0);
 #if defined(ENG_OBS)
@@ -360,15 +370,17 @@ void aimHud(){
     if(motion.AimWeight>=128 || motion.ActionTicks)hudSprite(144,104,32,32,0,0,32,32,1,0xb0b0b0);
     if(!motion.HudTicks)return;
     int value=motion.Rounds,segments=(24*motion.Gauge+65)/66;
-    hudSprite(227,16,80,22,0,36,64,18,4);
-    hudSprite(237,17,30,13,32,0,30,13,2);
+    // Leave the top scanlines clear for the capture's CPU/RAM label.
+    constexpr int top=23;
+    hudSprite(227,top,80,22,0,36,64,18,4);
+    hudSprite(237,top+1,30,13,32,0,30,13,2);
     for(int x=241;x>=229;x-=6){
         const int digit=value%10;
-        hudSprite(x,30,5,7,32+(digit%5)*6,14+(digit/5)*7,5,7,1);
+        hudSprite(x,top+14,5,7,32+(digit%5)*6,14+(digit/5)*7,5,7,1);
         value/=10;
     }
-    hudSprite(250,33,52,3,0,32,52,3,3,0x181818);
-    if(segments)hudSprite(250,33,2*segments,3,0,32,2*segments,3,1);
+    hudSprite(250,top+17,52,3,0,32,52,3,3,0x181818);
+    if(segments)hudSprite(250,top+17,2*segments,3,0,32,2*segments,3,1);
 }
 // Keep short flashes visible even if several simulation ticks share a frame.
 struct Spark {int x,y,z,life;};
@@ -456,6 +468,12 @@ void render(){
         joints=current;
     }
 #if defined(ENG_OBS)
+#if defined(ENG_STEPS)
+    const int savedYaw=motion.Yaw,savedSin=motion.ViewSin,savedCos=motion.ViewCos;
+    motion.Yaw=path::cameraYaw();
+    motion.ViewSin=motion.Wave(motion.Yaw);
+    motion.ViewCos=motion.Wave(motion.Yaw+16384);
+#endif
     yard::setup(true);
 #else
     if(walking)yard::setup(replay!=nullptr);
@@ -539,6 +557,12 @@ void render(){
             renderEffects(joints,c,s);
             aimHud();
         }
+#if defined(ENG_STEPS)
+        motion.Yaw=savedYaw;
+        motion.ViewSin=savedSin;
+        motion.ViewCos=savedCos;
+        if(!paused)path::draw();
+#endif
         // Boundary pulse is present only in the raw capture. The published
         // clip starts at the first input tick and ends before the next pulse.
         if(pulse)rect(16,24,24,24,0x00ffff,1);

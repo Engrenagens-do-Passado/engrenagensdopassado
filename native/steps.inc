@@ -1,0 +1,68 @@
+// One PS1 session. Only the opening owns the GPU pages until its last frame.
+// The supplied PC recording returns control after 3286 frames at 60 Hz.
+constexpr int handoffTick=1643;
+namespace cinematic {
+#include "intro.inc"
+}
+namespace playing {
+#include "marcus.inc"
+}
+namespace marcus {
+namespace movie=cinematic::marcus;
+namespace walk=playing::marcus;
+Ps1EmbeddedAsset gameplay;
+unsigned gameOffset;
+bool playingNow=false,info=true,pulse=false;
+
+void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
+    constexpr unsigned sceneBytes=3*1024*1024;
+    check(block.Length>offset+sceneBytes);
+    gameplay={block.Data,block.Length-sceneBytes};
+    gameOffset=offset;
+    movie::load(gpu,block,gameplay.Length);
+}
+
+void tick(int buttons,const Sample& s){
+    if(!playingNow){
+        movie::tick(buttons,s);
+        info=movie::info;
+        pulse=movie::pulse;
+        if(movie::cursor==0)ramsyscall_printf("ENG_STEPS start\n");
+        if(movie::cursor>=0)replayTick=movie::cursor+1;
+        if(movie::cursor<handoffTick)return;
+
+        // The last cinematic ordering table has drained and CIN2 is free.
+        check(!movie::pool.used && !movie::count);
+        walk::load(*movie::device,gameplay,gameOffset);
+        walk::info=info;
+        if(walk::yard::room::mode==6){
+            walk::motion.RecordedPassage=true;
+            walk::padHash=2166136261u;
+            walk::obs::frame=0;
+        }
+        playingNow=true;
+        ramsyscall_printf("ENG_STEPS handoff tick=%d available=%u dropped=%u\n",
+                          handoffTick,metrics::reusableBytes,movie::dropped);
+    }
+    walk::tick(buttons&~Siege::Triangle,s);
+    if(walk::obs::frame>=0)
+        replayTick=handoffTick+clamp(walk::obs::frame,0,walk::obs::ticks);
+    info=walk::info;
+    pulse=walk::pulse;
+}
+
+namespace yard::room {
+void begin(psyqo::GPU& gpu){
+    if(playingNow)walk::yard::room::begin(gpu);
+    else movie::yard::room::begin(gpu);
+}
+void submit(psyqo::GPU& gpu){
+    if(playingNow)walk::yard::room::submit(gpu);
+    else movie::yard::room::submit(gpu);
+}
+}
+void render(){
+    if(playingNow)walk::render();
+    else movie::render();
+}
+}

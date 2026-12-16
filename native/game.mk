@@ -9,6 +9,10 @@ LDFLAGS += -Wl,--defsym=RAM_SIZE=0x800000
 override EXTRA_LDSCRIPT = game/native/dev8.ld
 endif
 include Makefile
+ifeq ($(STEPS),1)
+$(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_STEPS=1
+$(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc game/native/steps.inc game/native/path.inc
+endif
 ifeq ($(INTRO),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_INTRO=1
 $(call ps1_objects,game/native/bastiao.cpp): game/native/intro.inc
