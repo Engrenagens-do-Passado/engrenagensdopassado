@@ -1,5 +1,8 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly)
 $ErrorActionPreference='Stop'
+if($CleanOnly -and !$Obs){throw 'Use -CleanOnly com -Obs.'}
+if($Obs -and ($Play -or $Match)){throw 'Use -Obs sozinho.'}
+if($Obs){$Walk=$true}
 if($Play -and $Match){throw 'Escolha -Play ou -Match.'}
 if($Play -or $Match){$Walk=$true}
 if($Walk){$Lancer=$true}
@@ -15,10 +18,11 @@ $game='bastiao'
 $native="$b\native"
 if(!$Retail){
     $profileName=if($Menu){'menu'}elseif($Walk){'walk'}elseif($Lancer){'lancer'}elseif($Marcus){'marcus'}elseif($Preview){'preview'}else{'dev8'}
+    if($Obs){$profileName='obs'}
     $remote+="/$profileName"
     $b+="\$profileName"
     $native=$b
-    if($Lancer){
+    if($Lancer -and !$Obs){
         $native=Join-Path (Split-Path -Parent $b) 'marcus'
         New-Item -ItemType Directory -Force -Path $b | Out-Null
     }
@@ -52,6 +56,8 @@ if(!$Retail){
         $flag+=' --walk'
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
         if($Play){$flag+=' --play'; $files='session.mp4'}
+        if($Obs){$flag+=' --obs'; $files='replay.mp4','clean.mp4'}
+        if($CleanOnly){$flag+=' --clean-only'; $files='clean.mp4'}
         if($Match){
             $flag+=' --match'
             $files='passarela.mp4','portao.mp4','passarela-clean.mp4','portao-clean.mp4'
@@ -73,6 +79,7 @@ try {
     if($Lancer){$launchArgs+='--lancer'}
     if($Walk){$launchArgs+='--walk'}
     if($Match){$launchArgs+='--match'}
+    if($Obs){$launchArgs+='--obs'}
     python -B "$PSScriptRoot/native/launch.py" @launchArgs
 } finally {
     $env:PYTHONPATH=$previousPyPath
@@ -83,6 +90,11 @@ $logCode=$LASTEXITCODE
 python -B "$PSScriptRoot/tools/footage.py"
 if($LASTEXITCODE){throw 'Sincronizacao incompleta. Confira os destinos e repita tools/footage.py.'}
 if($logCode -or $runCode){throw 'DuckStation'}
+if($Obs){
+    $review='dev/helworks/builds/helengine-ps1/engrenagens/comparador/data'
+    scp -q "$b\obs.json" "${server}:$review/obs.json"
+    if($LASTEXITCODE){throw 'Falha ao publicar a linha do tempo no comparador.'}
+}
 if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
     # Publish only a finished game capture that passed the controller checks.
     ssh -o BatchMode=yes $server "cd $remote && python3 -B ../comparador/app/import_capture.py cover dev8.mp4 --auto-cover"

@@ -1,6 +1,7 @@
-param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk)
+param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Obs)
 $ErrorActionPreference='Stop'
 $g=$PSScriptRoot
+if($Obs){$Walk=$true}
 if($Walk){$Lancer=$true}
 if($Lancer){$Marcus=$true}
 if($Marcus -and ($Menu -or $Retail -or $Preview)){throw 'Use -Marcus sozinho.'}
@@ -13,6 +14,7 @@ $p='C:\dev\helworks\helengine-ps1'
 $b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
 $n=if($Retail){"$b\native"}elseif($Menu){"$b\menu"}elseif($Marcus){"$b\marcus"}elseif($Preview){"$b\preview"}else{"$b\dev8"}
 Set-Location -LiteralPath $p
+if($Obs){$n="$b\obs"}
 New-Item -ItemType Directory -Force -Path $n,"$n\out" | Out-Null
 if($Retail -and !$Fast) {
     & "$g\build.ps1" -Prepare:$Prepare -SceneOnly
@@ -25,6 +27,7 @@ if(!$Retail){$packArgs += '--dev8'}
 if($Menu){$packArgs += '--menu'}
 if($Marcus){$packArgs += '--marcus'}
 if($Lancer){$packArgs += '--lancer'}
+if($Obs){$packArgs+='--obs'}
 if($Preview){$packArgs += @('--preview',$Preview)}
 python -B "$g\native\pack.py" @packArgs
 if($LASTEXITCODE){throw 'assets'}
@@ -34,7 +37,7 @@ foreach($part in 'Makefile','src','scripts','linker','third_party'){
 }
 $opts+=$lock.image.reference
 $ErrorActionPreference='Continue'
-docker @opts make -j4 -f game/native/game.mk BUILD=Release "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
+docker @opts make -j4 -f game/native/game.mk BUILD=Release "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" "OBS=$([int]$Obs.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
 if($LASTEXITCODE){Get-Content "$n\make.err" -First 22;throw 'make'}
 if($Retail){
     docker @opts python3 -B scripts/check-retail-memory.py --elf out/helengine_ps1.elf --exe out/helengine_ps1.ps-exe > "$b\retail.log"
@@ -49,6 +52,7 @@ $exe="$n\out\helengine_ps1.ps-exe"
 $checkArgs=@('--check-template',$exe)
 if($Menu){$checkArgs+='--menu'}
 if($Marcus){$checkArgs+='--marcus'}
+if($Obs){$checkArgs+='--obs'}
 python -B "$g\native\gears.py" @checkArgs
 if($LASTEXITCODE){throw 'Gears PC template'}
 Get-Item -LiteralPath $exe | Select-Object FullName,Length

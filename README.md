@@ -44,6 +44,14 @@ Use `.\capture.ps1 -Match` para gravar a passarela e o portão com e sem painel.
 
 O arquivo registra milissegundos desde o início, direção de WASD (direita e frente positivas), deslocamento relativo do mouse (direita e baixo positivos), espaço, E, R, Shift e os dois botões principais do mouse. Ao trocar de janela, a coleta pausa e o relógio continua para preservar a sincronização. O CSV guarda os eventos `start`, `sample`, `mark`, `pause`, `resume` e `stop`. A taxa de amostragem varia e movimentos do mouse são contagens brutas. A conversão para o analógico direito depende da sensibilidade usada no jogo. O OBS funciona de forma independente.
 
+### Repetir a sessão do OBS no PS1
+
+Em [Features](http://192.168.15.12:8794/#features), o vídeo inteiro do PC fica à esquerda. O PS1 à direita desenha o personagem e uma sala de teste durante os mesmos 120,05 s. O [primeiro avanço](http://192.168.15.12:8794/#features@4572) fica em 1:16,2. Até o jogador assumir o controle, o personagem permanece em repouso. O menu, a abertura e a pausa só aparecem no PC.
+
+Compile com `.\ps1.ps1 -Obs` e use `.\capture.ps1 -Obs` para as passagens com painel e sem painel. Acrescente `-CleanOnly` para repetir apenas a segunda. Este perfil requer o Gears e o CSV local desta tomada em `footage/inputs`. O lançador confere a assinatura do CSV e anexa 28.816 bytes de comandos aos recursos do personagem. O vídeo do OBS fica exclusivamente no comparador e no arquivo de gravações. O PS1 calcula o hash das 3.602 amostras recebidas e informa os descartes de geometria no fim de cada passagem.
+
+O conversor em `native/obs.py` alinha o relógio de entrada em 4,15 s da referência, medidos pelo movimento da imagem. Ele usa o estado de WASD no analógico esquerdo, acumula os deslocamentos do mouse a cada 1/30 s e compensa a zona morta do direito. O botão direito aproxima a câmera. A simulação desta cena cobre locomoção, orientação e enquadramento. O ganho do mouse é aproximado e giros rápidos podem saturar o analógico. O perfil não simula os outros botões nem as colisões do nível original.
+
 ### Painel de desempenho
 
 O PS1 desenha o painel no canto superior direito. A taxa de renderização usa os quadros enviados em uma janela de 30 VBlanks NTSC. A simulação é de 30 Hz. A RAM em KiB inclui a imagem carregada, BSS, o heap alcançado na inicialização, os pacotes adicionais ativos e a profundidade da pilha no momento da leitura. A estimativa exclui as áreas do sistema, a VRAM e a RAM de áudio.

@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'native'))
 import gears
 import launch
+import obs
 
 
 class InstallTest(unittest.TestCase):
@@ -42,6 +43,37 @@ class InstallTest(unittest.TestCase):
 
 
 class SessionTest(unittest.TestCase):
+    def test_obs_gameplay_clock_and_mouse(self):
+        def sample(ms, x=0, y=0, dx=0, dy=0, **keys):
+            return dict(ms=ms,move_x=x,move_y=y,mouse_dx=dx,mouse_dy=dy,
+                        **{name:keys.get(name,0) for name in obs.BUTTONS})
+        data,events=obs.timeline([
+            sample(0,dx=20),sample(72047,-1,1,11,-3,right_mouse=1),
+            sample(72051,-1,1,12,-4),sample(72120),sample(115299)])
+        self.assertEqual(len(data),3602*8)
+        self.assertEqual(gears.payload_size(False,True,True)-gears.payload_size(False,True),len(data))
+        self.assertEqual(data[:2235*8],bytes(2235*8))
+        tick=(72047+obs.OFFSET_MS)*30//1000
+        # The two mouse reports straddle the start of a new simulation tick.
+        self.assertEqual(struct.unpack_from('<4bB',data,tick*8),(-127,127,*obs.sticks(11,-3),32))
+        self.assertEqual(struct.unpack_from('<4bB',data,(tick+1)*8),(-127,127,*obs.sticks(12,-4),0))
+        self.assertEqual(data[3504*8:],bytes((3602-3504)*8))
+        self.assertEqual(events[0][0],0)
+        self.assertTrue(all(abs(n)<=127 for n in obs.sticks(9000,-9000)))
+        self.assertRaises(ValueError,obs.timeline,[sample(500),sample(10)])
+        self.assertRaises(ValueError,gears.payload_size,False,False,True)
+
+    def test_obs_direction_and_button_taps(self):
+        idle={k:0 for k in ('move_x','move_y','mouse_dx','mouse_dy',*obs.BUTTONS)}
+        data,events=obs.timeline([dict(idle,ms=72055,mouse_dx=-9,mouse_dy=8,left_mouse=1),
+                                  dict(idle,ms=72065,mouse_dx=-10,mouse_dy=4)])
+        sample=next(v for v in events if v[0]==2286)
+        self.assertEqual(sample[3:5],list(obs.sticks(-19,12)))
+        self.assertEqual(sample[5:], [16,-19,12])
+        self.assertLess(sample[3],0)
+        self.assertLess(sample[4],0)
+        self.assertEqual(data[2287*8:],bytes((3602-2287)*8))
+
     def test_analog_replay(self):
         replay = launch.replay_bytes()
         self.assertEqual(replay[:4], b'PAD1')

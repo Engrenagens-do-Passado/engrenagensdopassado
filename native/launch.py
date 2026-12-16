@@ -33,7 +33,10 @@ def main():
             if any(layers[-len(replay):]):
                 raise ValueError('No space for the replay')
             layers=layers[:-len(replay)]+replay
-    if len(layers) != payload_size(menu,marcus):
+    if '--obs' in flags:
+        from obs import prepare
+        layers+=prepare()
+    if len(layers) != payload_size(menu,marcus,'--obs' in flags):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode
 

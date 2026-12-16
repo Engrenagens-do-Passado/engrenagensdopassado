@@ -142,6 +142,21 @@ class ReviewTest(TestCase):
             self.assertLess(ticks[-1],621)
             self.assertTrue(all(n in ticks for n,label in route['cues']))
 
+    def test_obs_requires_the_archived_video(self):
+        key='obs/20261216-023338Z-obs-pc-123456789abc.mp4'
+        source=server.FOOTAGE/key
+        source.parent.mkdir(exist_ok=True,parents=True)
+        session=server.ROOT/'data/obs.json'
+        session.parent.mkdir(exist_ok=True)
+        session.write_text(json.dumps(dict(video=key,duration=120.05)))
+        self.addCleanup(session.unlink)
+        self.assertNotIn('obs',json.loads(self.request('/api/motion')))
+        source.write_bytes(b'012345')
+        self.addCleanup(source.unlink)
+        self.assertEqual(json.loads(self.request('/api/motion'))['obs']['video'],key)
+        self.assertEqual(self.request('/footage/'+key,Range='bytes=2-3',status=206),b'23')
+        self.request('/footage/inputs/private.csv',status=404)
+
     def test_trimmed_start(self):
         doc = self.request()
         doc['rows'][0]['start'] = 3.125

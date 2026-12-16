@@ -28,6 +28,9 @@ int route=0, cursor=-1;
 unsigned padHash=0;
 bool pulse=false;
 #include "courtyard.inc"
+#if defined(ENG_OBS)
+#include "obs.inc"
+#endif
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
@@ -52,12 +55,16 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     if(header->walk){
         motion.Begin();
         angle=512;
+#if defined(ENG_OBS)
+        obs::load(block.Data+offset+1024*1024,block.Length-offset-1024*1024);
+#else
         const uint8_t* tail=block.Data+block.Length-4-2*duration*sizeof(Axes);
         if(tail[0]=='P' && tail[1]=='A' && tail[2]=='D' && tail[3]=='1'){
             check(reinterpret_cast<const uint8_t*>(animation+total*header->joints)<=tail);
             replay=reinterpret_cast<const Axes*>(tail+4);
             ramsyscall_printf("ENG_MATCH ready=1\n");
         }
+#endif
         ramsyscall_printf("ENG_WALK ready=1\n");
     }
     for(int i=0;i<header->vertices;++i)
@@ -82,6 +89,10 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
 void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
+#if defined(ENG_OBS)
+    obs::tick(edge);
+    return;
+#endif
     if(header->walk){
         if(replay){
             if(edge&(Siege::Triangle|Siege::X)){
@@ -171,7 +182,11 @@ void render(){
     for(int n=0;n<clip;++n)frame+=header->lengths[n];
     const bool walking=header->walk;
     const Pose* joints=walking?walkingPose():animation+frame*header->joints;
+#if defined(ENG_OBS)
+    yard::setup(true);
+#else
     if(walking)yard::setup(replay!=nullptr);
+#endif
     int viewYaw=motion.Facing-motion.Yaw;
     const int c=walking?-motion.Wave(viewYaw+16384):sine(angle+256);
     const int s=walking?-motion.Wave(viewYaw):sine(angle);

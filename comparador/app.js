@@ -38,7 +38,14 @@ function symbol(id,name,label) {
   $(id).replaceChildren(icon(name))
 }
 const ref=$('ref'), ps=$('ps1'), bar=$('timeline'), dialog=$('dialog')
-const frame=1001/30000
+const longplayFrame=1001/30000
+let frame=longplayFrame
+function reference(src,t){
+  if(ref.getAttribute('src')?.split('#')[0]!==src){
+    ref.src=src+'#t='+t
+    ref.defaultPlaybackRate=ref.playbackRate=+$('speed').value
+  }
+}
 // Absolute zero-based frames of the reference. Edits and splits only change
 // which target contains a given frame. Seek slightly inside its display time.
 const checkpoints=[
@@ -189,7 +196,7 @@ function select(id,at) {
   const parked=frameTime(stable[row.id])
   const initial=at??(parked>=row.start && parked<end ? parked : row.start)
   // Load at the requested frame, including on a cold start before metadata.
-  if(!ref.src) ref.src='/media/reference.mp4#t='+initial
+  reference('/media/reference.mp4',initial)
   seek(initial)
   if (innerWidth<=860) window.scrollTo(0,0)
 }
@@ -291,7 +298,7 @@ function playReference() {
   ref.play().catch(e=>{
     if (e.name!=='AbortError') {
       pause()
-      notice('Não foi possível reproduzir o longplay.')
+      notice('Não foi possível reproduzir a referência.')
     }
   })
 }
@@ -308,7 +315,7 @@ function step(n) { pause(); seek(ref.currentTime+n*frame) }
 ref.onwaiting=()=>{buffering=true;ps.pause()}
 ref.onplaying=()=>{buffering=false;sync(true)}
 ref.onseeked=()=>{if(row) sync(true)}
-ref.onerror=()=>notice('Falha ao abrir o longplay. Confira a conexão com o Linux.')
+ref.onerror=()=>notice('Falha ao abrir a referência. Confira a conexão com o Linux.')
 ps.onloadedmetadata=()=>sync(true)
 ps.onerror=()=>{if(linked){pause();notice('Captura indisponível. Escolha um MP4 compatível.');capture('','')}}
 $('pair').onclick=()=>mode(false)
@@ -458,7 +465,7 @@ let takes=[], take, takeTag='', fetchingTakes=false, lastCompare='#intro'
 const showingTakes=()=>location.hash==='#footage' || location.hash.startsWith('#footage/')
 let review,featureAt=0
 // Both drawings read the same signed stick samples sent to the PS1 replay.
-// A command is held until the next sample. No button presses are inferred.
+// A command is held until the next sample. OBS also carries actual PC inputs.
 function drawPad(id,xbox){
   const host=$(id)
   const shape=xbox?
@@ -502,6 +509,21 @@ function drawPad(id,xbox){
   }
 }
 const controllers=[drawPad('xboxPad',true),drawPad('dualPad',false)]
+const pcKeys=document.createElement('div')
+pcKeys.className='pcKeys'
+pcKeys.hidden=true
+pcKeys.innerHTML='<div class="wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>'+
+  '<div class="mouseKeys"><i></i><i></i><b></b></div>'
+$('xboxPad').prepend(pcKeys)
+const pcSwitches=pcKeys.querySelectorAll('kbd,i')
+function controllerMode(obs){
+  pcKeys.hidden=!obs
+  $('xboxPad').querySelector('.padArt').style.display=obs?'none':''
+  $('xboxPad').querySelector('strong').textContent=obs?'Teclado e mouse':'Xbox 360'
+  $('xboxPad').querySelector('span').textContent=obs?'Entrada gravada no PC':'Entrada estimada'
+  $('dualPad').querySelector('span').textContent=obs?'Eixos convertidos a 30 Hz':'Comandos reproduzidos'
+  lastAxes=undefined
+}
 let lastAxes
 function displayPads(elapsed){
   const pad=excerpts[row.feature].pad
@@ -510,14 +532,26 @@ function displayPads(elapsed){
   if(lastAxes===axes)return
   lastAxes=axes
   for(const draw of controllers)draw(axes)
+  if(row.feature==='obs'){
+    const [,x,y,,,buttons,dx,dy]=axes
+    const held=[y>0,x<0,y<0,x>0,buttons&16,buttons&32]
+    pcSwitches.forEach((button,i)=>button.classList.toggle('down',!!held[i]))
+    const dot=pcKeys.querySelector('b')
+    dot.style.transform='translate('+clamp(dx*.25,-12,12)+'px,'+clamp(dy*.25,-12,12)+'px)'
+    const [a,b]=excerpts.obs.gameplay
+    const label=$('xboxPad').querySelectorAll('.padInfo b')[1]
+    if(tick<a || tick>=b)label.textContent='—'
+  }
 }
 function featureTake(){
   // The library is newest first. Skip raw, diagnostic and free-play takes.
   const options=$('takeChoice')
   const matches=[...options.options].map(option=>{
     const suffix=option.value==='walk-clean'?'-clean':''
-    const test=new RegExp('Z-walk-'+row.feature+suffix+'-[a-f0-9]{12}\\.mp4$')
-    const hit=takes.find(t=>!t.diagnostic && t.key.startsWith('walk/') && test.test(t.key))
+    const obs=row.feature==='obs'
+    const name=obs?(suffix?'obs-clean':'obs-replay'):'walk-'+row.feature+suffix
+    const test=new RegExp('Z-'+name+'-[a-f0-9]{12}\\.mp4$')
+    const hit=takes.find(t=>!t.diagnostic && t.key.startsWith(obs?'obs/':'walk/') && test.test(t.key))
     option.disabled=!hit
     return hit
   })
@@ -547,6 +581,8 @@ async function openFeature(){
       const response=await fetch('/api/motion',{cache:'no-store'})
       if(!response.ok)throw Error()
       excerpts=await response.json()
+      if(excerpts.obs && !$('referenceChoice').querySelector('[value="obs"]'))
+        $('referenceChoice').prepend(new Option('OBS · 2:00,05','obs'))
     }catch{
       notice('Falha ao carregar os comandos. Recarregue a página.')
       return
@@ -562,10 +598,19 @@ async function openFeature(){
     featureLayout(true)
   }
   const [id,num]=location.hash.slice(1).split('@')
-  const choice=id==='features/portao'?'portao':'passarela'
-  const {start}=excerpts[choice]
-  row={feature:choice,id:choice==='portao'?'features/portao':'features',start,offset:0}
-  end=start+20.7
+  const choice=id==='features/portao'?'portao':id==='features/passarela'||!excerpts.obs?'passarela':'obs'
+  const {start,video,duration}=excerpts[choice]
+  const obs=choice==='obs'
+  if(row?.feature && (row.feature==='obs')!==obs)featureAt=0
+  frame=obs?1/60:longplayFrame
+  row={feature:choice,id:obs?'features':'features/'+choice,start,offset:0}
+  end=start+(duration??20.7)
+  $('sourceName').textContent=obs?'Gears · PC':'Longplay'
+  $('referenceChoice').setAttribute('aria-label','Gravação de referência')
+  $('featureHint').textContent=obs?
+    'O PS1 usa os comandos do PC em uma sala de teste. Durante o menu e a abertura, Marcus espera. Use Controle para ir direto à parte jogável.':
+    'O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.'
+  controllerMode(obs)
   $('referenceChoice').value=choice
   $('title').textContent='Marcus · Movimentação e Câmera'
   bar.min=start
@@ -577,13 +622,14 @@ async function openFeature(){
   const n=Number(num)
   const marked=Number.isSafeInteger(n) && frameTime(n)>=start && frameTime(n)<end
   const at=marked?frameTime(n):start+clamp(featureAt,0,end-start)
-  if(!ref.src)ref.src='/media/reference.mp4#t='+at
+  reference(obs?'/footage/'+video:'/media/reference.mp4',at)
   seek(at)
   if(marked)history.replaceState(null,'','#'+row.id+'@'+n)
   $('featuresTab').href=location.hash
   loadTakes()
 }
 function leaveFeature(){
+  frame=longplayFrame
   featureLayout(false)
   pause()
   mode(false)
@@ -603,13 +649,15 @@ function leaveFeature(){
   capture(state.localURL||clipURL(doc,row.clip),state.localURL?state.name:row.clip)
   if(state.localURL)$('offset').value=state.offset
   mode(state.over && linked)
+  reference('/media/reference.mp4',state.time)
   ref.currentTime=state.time
   display(state.time)
   sync(true)
   return true
 }
 $('referenceChoice').onchange=()=>{
-  location.hash=$('referenceChoice').value==='portao'?'#features/portao':'#features'
+  const value=$('referenceChoice').value
+  location.hash=value==='obs'?'#features':'#features/'+value
 }
 $('takeChoice').onchange=featureTake
 const groups={walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
@@ -619,6 +667,12 @@ const namesOfTakes={marcus:'Marcus · 7 animações',clean:'Marcus · Sem HUD',i
 function takeName(item) {
   const [group,file]=item.key.split('/')
   const name=file.slice(17,-17)
+  if(group==='obs')return ({
+    'obs-pc':'Gears para PC · Gravação do OBS',
+    'obs-hvid-preview':'PS1 · Prévia HVID · 74 s',
+    'obs-replay':'PS1 · Replay de teclado e mouse',
+    'obs-clean':'PS1 · Replay sem painel'
+  })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
     const route=name.match(/^walk-(passarela|portao)(-clean)?$/)

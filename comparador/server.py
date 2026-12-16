@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
 FOOTAGE = Path.home()/'dev/helprojs/engrenagens/footage'
-TAKE = re.compile(r'(?:dev8|retail|marcus|lancer|walk|menu|raw|cuts|preview)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
+TAKE = re.compile(r'(?:dev8|retail|marcus|lancer|walk|menu|raw|cuts|preview|obs)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
 STATE = ROOT / 'data/targets.json'
 LOCK = threading.Lock()
 
@@ -155,7 +155,14 @@ class Review(BaseHTTPRequestHandler):
         if url == '/api/footage':
             return self.json_response(library())
         if url == '/api/motion':
-            return self.json_response(json.loads((APP/'motion.json').read_text(encoding='utf-8')))
+            routes=json.loads((APP/'motion.json').read_text(encoding='utf-8'))
+            session=ROOT/'data/obs.json'
+            if session.is_file() and not session.is_symlink():
+                profile=json.loads(session.read_text(encoding='utf-8'))
+                key=profile['video']
+                if key.startswith('obs/') and TAKE.fullmatch(key) and (FOOTAGE/key).is_file():
+                    routes['obs']=profile
+            return self.json_response(routes)
         if url.startswith('/footage/') and TAKE.fullmatch(url[9:]):
             path, mime = FOOTAGE/url[9:], 'video/mp4'
         elif url.startswith('/poster/') and TAKE.fullmatch(url[8:]):

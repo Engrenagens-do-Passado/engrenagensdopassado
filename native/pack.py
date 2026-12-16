@@ -97,7 +97,7 @@ if marcus:
     package()
     if '--lancer' in sys.argv:
         package(PROP_PACKAGE,PROP_HASH)
-(root/'gears.bin').write_bytes(blank_slot(menu,marcus))
+(root/'gears.bin').write_bytes(blank_slot(menu,marcus,'--obs' in sys.argv))
 files=['atlas.bin','audio.bin','gears.bin']
 if '--preview' in sys.argv:
     if '--dev8' not in sys.argv:

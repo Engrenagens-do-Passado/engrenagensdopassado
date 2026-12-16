@@ -10,6 +10,8 @@ SLOT = b'ENG:GEARS:V2'
 TILE_BYTES = 32*32*2
 MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
 MARCUS_BYTES = 1024*1024
+OBS_TICKS = 3602
+OBS_BYTES = OBS_TICKS*8
 
 
 PACKAGES = {
@@ -83,27 +85,29 @@ def require_game():
         package(root, name)
 
 
-def payload_size(menu, marcus=False):
+def payload_size(menu, marcus=False, obs=False):
+    if obs and not marcus:
+        raise ValueError('OBS requires the walk profile')
     if menu and marcus:
         raise ValueError('Choose one PS1 profile')
-    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0)
+    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0) + (OBS_BYTES if obs else 0)
 
 
-def blank_slot(menu, marcus=False):
-    size = payload_size(menu, marcus)
+def blank_slot(menu, marcus=False, obs=False):
+    size = payload_size(menu, marcus, obs)
     return struct.pack('<12sI', SLOT, size) + bytes(size)
 
 
-def check_template(template, menu, marcus=False):
-    blank = blank_slot(menu, marcus)
+def check_template(template, menu, marcus=False, obs=False):
+    blank = blank_slot(menu, marcus, obs)
     if template.count(SLOT) != 1 or blank not in template:
         raise ValueError('Expected one empty Gears of War slot. Rebuild this profile.')
     return blank
 
 
-def session_image(template, layers, menu, marcus=False):
-    blank = check_template(template, menu, marcus)
-    if len(layers) != payload_size(menu,marcus) or layers[:2] == b'\0\0':
+def session_image(template, layers, menu, marcus=False, obs=False):
+    blank = check_template(template, menu, marcus, obs)
+    if len(layers) != payload_size(menu,marcus,obs) or layers[:2] == b'\0\0':
         raise ValueError('Missing or incomplete Gears of War PC data')
     if marcus and layers[TILE_BYTES:TILE_BYTES+4] != b'MRC1':
         raise ValueError('Missing Marcus viewer data')
@@ -154,7 +158,8 @@ if __name__ == '__main__':
     parser.add_argument('--check-template', type=Path)
     parser.add_argument('--menu', action='store_true')
     parser.add_argument('--marcus', action='store_true')
+    parser.add_argument('--obs', action='store_true')
     args = parser.parse_args()
     require_game()
     if args.check_template:
-        check_template(args.check_template.read_bytes(),args.menu,args.marcus)
+        check_template(args.check_template.read_bytes(),args.menu,args.marcus,args.obs)

@@ -10,7 +10,11 @@ Abra [Menu principal](http://192.168.15.12:8794/#menu), [Campanha](http://192.16
 
 ## Revisão
 
-Em [Features](http://192.168.15.12:8794/#features), **Marcus · Movimentação e Câmera** compara dois trechos de 20,7 segundos com o PS1. À esquerda, escolha a passarela em 29:34 ou o [portão em 1:25:04](http://192.168.15.12:8794/#features/portao). À direita, alterne entre a versão com FPS e RAM e a captura limpa do mesmo percurso. Os marcadores pulam para as mudanças de movimento e câmera.
+Em [Features](http://192.168.15.12:8794/#features), **Marcus · Movimentação e Câmera** abre a gravação de PC completa a 60 fps à esquerda e o PS1 em uma sala 3D à direita. Use [Controle](http://192.168.15.12:8794/#features@4470) para ver o fim da abertura ou [Avanço](http://192.168.15.12:8794/#features@4572) para ir ao primeiro W. Os indicadores mostram as teclas e o mouse registrados no PC e os eixos correspondentes do DualShock. Os dois vídeos mantêm os mesmos 120,05 segundos. O áudio vem do PC.
+
+O perfil de PC fica disponível quando o arquivo do Linux contém a referência OBS e `data/obs.json` contém a sequência gerada por `native/obs.py`. A API só publica a linha do tempo convertida. O CSV permanece no PC. A prévia HVID é outra gravação em **Footage → Sessão OBS**, separada do replay 3D.
+
+No seletor da esquerda também estão [a passarela em 29:34](http://192.168.15.12:8794/#features/passarela) e o [portão em 1:25:04](http://192.168.15.12:8794/#features/portao). Esses trechos do longplay duram 20,7 segundos. À direita, alterne entre a versão com FPS e RAM e a captura limpa do mesmo percurso.
 
 O controle de Xbox 360 mostra os eixos estimados a partir do longplay. O DualShock reproduz os mesmos valores. Em `motion.json`, cada linha de `pad` contém o instante a 30 Hz e os eixos X e Y dos analógicos esquerdo e direito. A demo mantém cada comando até o próximo. Os eixos vão de −127 a 127, com direita e cima positivas. Nenhum botão é inferido. A simulação do PS1 usa uma pista de teste.
 

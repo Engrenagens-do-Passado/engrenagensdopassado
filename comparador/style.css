@@ -195,6 +195,16 @@ dialog[open]{animation:reveal .2s cubic-bezier(.16,1,.3,1)}
 .padRow{display:flex;grid-row:3;align-items:center;justify-content:center;gap:clamp(12px,2.3vw,40px);padding:12px 0 2px;--lit:var(--accent)}
 #dualPad{--lit:#9adacb;grid-column:2}
 .padArt{width:clamp(125px,13vw,192px);height:auto}
+.pcKeys{display:flex;gap:12px;align-items:center;justify-content:center;height:90px}
+.wasd{display:grid;grid-template-columns:repeat(3,28px);gap:4px}
+.wasd kbd{border-radius:5px;border:1px solid #727782;box-shadow:0 2px #676a76;background:#353941;display:grid;place-items:center;height:26px;font:bold 12px system-ui;color:#d3d7dd}
+.wasd kbd:first-child{grid-column:2}
+.wasd kbd:nth-child(2){grid-column:1}
+.mouseKeys{position:relative;display:flex;width:38px;height:60px;border:1px solid #767983;background:#363942;border-radius:20px;overflow:hidden}
+.mouseKeys i{width:50%;height:41%;background:#525660;border:1px solid #25272b}
+.mouseKeys b{position:absolute;top:63%;left:41%;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.pcKeys .down{background:var(--accent);color:#16171a;border-color:#ffdf94}
+@media(max-width:880px){.pcKeys{gap:5px;height:79px}.wasd{grid-template-columns:repeat(3,21px)}.wasd kbd{height:21px}.mouseKeys{width:29px;height:48px}}
 .stick{fill:#343840;color:#a7aab2;stroke:currentColor}
 .stick.active{color:var(--lit);fill:#222123}
 .padInfo{min-width:172px;font-size:13px;color:var(--dim)}

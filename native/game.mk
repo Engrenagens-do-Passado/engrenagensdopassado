@@ -1,11 +1,17 @@
 # Use the platform's external objects, linker, PSYQo flags and image writer.
 override SRCS := game/native/bastiao.cpp src/platform/ps1/Ps1Video.cpp src/platform/ps1/rendering/Ps1FrameContext.cpp archive.s
+ifeq ($(OBS),1)
+CPPFLAGS += -DENG_OBS=1
+endif
 # Bind the SDK's RAM_SIZE symbol before its primary linker script is parsed.
 ifeq ($(DEV8),1)
 LDFLAGS += -Wl,--defsym=RAM_SIZE=0x800000
 override EXTRA_LDSCRIPT = game/native/dev8.ld
 endif
 include Makefile
+ifeq ($(OBS),1)
+$(call ps1_objects,game/native/bastiao.cpp): game/native/obs.inc
+endif
 $(call ps1_objects,game/native/bastiao.cpp): game/codebase/Siege.cs
 ifeq ($(DEV8),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_DEV8=1

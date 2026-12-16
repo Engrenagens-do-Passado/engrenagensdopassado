@@ -1,6 +1,6 @@
 """Run only inside our private xvfb-run display."""
 import ctypes as ct, time, os, subprocess as sp, sys, re
-from gears import payload_size, session_image
+from gears import payload_size, session_image, OBS_TICKS, OBS_BYTES
 if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
     raise RuntimeError("Use a private xvfb-run display for game capture")
 dev8="--dev8" in sys.argv
@@ -9,6 +9,8 @@ marcus="--marcus" in sys.argv
 walk="--walk" in sys.argv
 play="--play" in sys.argv
 match_inputs="--match" in sys.argv
+obs="--obs" in sys.argv
+obs_names=('clean',) if '--clean-only' in sys.argv else ('replay','clean')
 if play and not (walk and marcus and dev8 and '--video' in sys.argv):
     raise RuntimeError('Play requires the PS1 walking profile')
 game="dev8" if dev8 else "bastiao"
@@ -133,8 +135,8 @@ def snap(name):
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
-    layers=sys.stdin.buffer.read(payload_size(menu,marcus)+1)
-    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus))
+    layers=sys.stdin.buffer.read(payload_size(menu,marcus,obs)+1)
+    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus,obs))
     proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
@@ -179,6 +181,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             raise RuntimeError('Rebuild the PS1 template with -Walk')
         if match_inputs and 'ENG_MATCH ready=1' not in log_text:
             raise RuntimeError('Missing analog reference. Rebuild with -Walk.')
+        if obs and 'ENG_OBS ready=1' not in log_text:
+            raise RuntimeError('Rebuild with -Obs')
         if marcus and not walk:
             snap('model')
         if '--video' in sys.argv:
@@ -191,6 +195,20 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 if play:
                     from walk_window import show
                     show(window,key,proc)
+                elif obs:
+                    time.sleep(.65)
+                    for index,name in enumerate(obs_names):
+                        hold('zt' if name=='clean' else 't',.18)
+                        start=time.monotonic()
+                        while True:
+                            status=Path('emulator.log').read_text(errors='replace')
+                            if status.count('ENG_OBS end hud=')>index:break
+                            if proc.poll() is not None or time.monotonic()-start>140 or 'Abort at ' in status:
+                                raise RuntimeError('Incomplete OBS playback')
+                            if time.monotonic()-start>7 and status.count('ENG_OBS tick=0 ')<=index:
+                                raise RuntimeError('OBS session did not start')
+                            time.sleep(.3)
+                        time.sleep(.9)
                 elif match_inputs:
                     time.sleep(.6)
                     for button in ('t','x','zt','x'):
@@ -366,6 +384,33 @@ if marcus:
     shots=[]
     if play:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+    elif obs:
+        h=2166136261
+        for byte in layers[-OBS_BYTES:][:OBS_TICKS*8]:
+            h=((h^byte)*16777619)&0xffffffff
+        rows=[tuple(map(int,row)) for row in re.findall(
+            r'ENG_OBS end hud=(\d) ticks=(\d+) hash=(\d+) dropped=(\d+)',runtime)]
+        print('OBS replay',rows,flush=True)
+        if rows!=[(int(name=='replay'),OBS_TICKS,h,0) for name in obs_names]:
+            raise RuntimeError('Incomplete OBS input or dropped geometry')
+        pixels=sp.check_output(['ffmpeg','-v','error','-i','test.mp4','-vf','fps=60,crop=12:12:48:48,scale=1:1',
+            '-pix_fmt','rgb24','-f','rawvideo','-'])
+        pulses=[]
+        for i,(r,g,b) in enumerate(zip(pixels[::3],pixels[1::3],pixels[2::3])):
+            if r<65 and g>200 and b>200:
+                if not pulses or i>pulses[-1][1]+3:pulses.append([i,i+1])
+                else:pulses[-1][1]=i+1
+        pulses=[v for v in pulses if v[1]-v[0]>=6]
+        print('OBS time ranges',pulses,flush=True)
+        if len(pulses)!=2*len(obs_names):raise RuntimeError('Missing replay time boundaries')
+        for i,name in enumerate(obs_names):
+            first,last=pulses[2*i][1],pulses[2*i+1][0]
+            if abs(last-first-7203)>180:raise RuntimeError('Unexpected PS1 duration')
+            filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*7203/{last-first},'
+                     'fps=60,tpad=stop_mode=clone:stop_duration=0.12,setsar=1')
+            sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-an','-vf',filters,
+                    '-frames:v','7203','-c:v','libx264','-preset','veryfast','-crf','12',
+                    '-threads','3','-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     elif match_inputs:
         expected=[]
         for route in range(2):
