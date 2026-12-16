@@ -425,10 +425,5 @@ void render(){
         text(94,196,"BACK",paper,6,true);
         text(235,196,"PROFILE 1",dim,6,true);
     }
-    if(settings.fps){
-        label(22,222,"PS1   CPU 400%   8 MB",0xa7a4a0);
-        number(258,222,(rate10+5)/10,0xb5b2ae);
-        label(275,222,"FPS",0xb5b2ae);
-    }
 }
 }

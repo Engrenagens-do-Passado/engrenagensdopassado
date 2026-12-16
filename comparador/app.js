@@ -445,7 +445,7 @@ document.addEventListener('keydown',e=>{
 const player=$('player')
 let takes=[], take, takeTag='', fetchingTakes=false, lastCompare='#intro'
 const showingTakes=()=>location.hash==='#footage' || location.hash.startsWith('#footage/')
-const groups={lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
+const groups={walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
 const namesOfTakes={marcus:'Marcus · 7 animações',clean:'Marcus · Sem HUD',idle:'Em repouso',walk:'Caminhada',
   run:'Corrida',roadie:'Corrida baixa',kick:'Chute',rise:'Levantar',headset:'Comunicador',
   title:'Título',campaign:'Campanha',newgame:'Novo jogo',difficulty:'Dificuldade',loading:'Carregamento',menu:'Menu',dev8:'Movimento e cobertura'}
@@ -453,6 +453,10 @@ function takeName(item) {
   const [group,file]=item.key.split('/')
   const name=file.slice(17,-17)
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
+  if(group==='walk'){
+    if(name==='walk-session')return 'Locomoção · Sessão livre'
+    return name==='walk-clean'?'Locomoção · Sem HUD':'Marcus · Analógico esquerdo'
+  }
   if(group==='lancer'){
     if(name==='lancer')return 'Marcus + Lancer · 7 animações'
     const move=name.slice(7)
@@ -521,7 +525,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(marcus|lancer)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(marcus|lancer|walk)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)

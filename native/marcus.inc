@@ -3,7 +3,7 @@
 namespace marcus {
 struct Header {
     uint32_t magic;
-    uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer, pad;
+    uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer, walk;
 };
 struct Vec { int16_t x,y,z; };  // 1/64 of a mesh unit.
 struct Skin { Vec a,b; uint8_t first,second,mix; int8_t nx,ny,nz; uint8_t pad[2]; };
@@ -20,12 +20,18 @@ const char* const names[]={"IDLE","WALK","RUN","ROADIE RUN","KICK","GET UP","HEA
 int clip=0, step=0, angle=36, zoom=0, elevation=0, previousButtons=0;
 bool spin=false, paused=false, info=true;
 unsigned drawn=0, maximum=0, dropped=0;
+Engrenagens::Walk motion{};
+#include "courtyard.inc"
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
-          header->clips==7 && header->joints>0 && header->joints<=108);
+          header->clips==(header->walk?5:7) && header->joints>0 && header->joints<=108);
     unsigned total=0;
-    for(auto n:header->lengths){check(n>0);total+=n;}
+    for(int i=0;i<header->clips;i++){
+        int n=header->lengths[i];
+        check(n>0 && (!header->walk || n==(i==0?50:40)));
+        total+=n;
+    }
     check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
         +header->faces*sizeof(Face)+total*header->joints*sizeof(Pose)<=block.Length);
     const auto* tex=reinterpret_cast<const uint16_t*>(header+1);
@@ -37,6 +43,11 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     faces=reinterpret_cast<const Face*>(vertices+header->vertices);
     animation=reinterpret_cast<const Pose*>(faces+header->faces);
     if(header->lancer)angle=916;
+    if(header->walk){
+        motion.Begin();
+        angle=512;
+        ramsyscall_printf("ENG_WALK ready=1\n");
+    }
     for(int i=0;i<header->vertices;++i)
         check(vertices[i].first<header->joints && vertices[i].second<header->joints);
     for(int i=0;i<header->faces;++i){
@@ -59,6 +70,13 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
 void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
+    if(header->walk){
+        if(edge&Siege::Start)paused=!paused;
+        if(edge&Siege::Square)info=!info;
+        if(edge&Siege::L3)motion.Begin();
+        if(!paused)motion.Tick(s.lx,s.ly);
+        return;
+    }
     if(edge&(Siege::X|Siege::Circle)){
         clip=(clip+((edge&Siege::X)?1:6))%7;
         step=0;
@@ -83,10 +101,41 @@ Vec pose(const Pose& m,Vec v){
 }
 int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
 int sine(int n){return blend(sn(n>>2),sn((n>>2)+1),(n&3)*64);}
+// Linear crossfade in model space, once per joint before vertex skinning.
+// A diagonal combines the two adjacent cycles at the same fractional frame.
+Pose current[108];
+void mixPose(Pose& out,const Pose& a,const Pose& b,int w){
+    for(int i=0;i<9;i++)out.r[i]=int16_t(blend(a.r[i],b.r[i],w));
+    out.t={int16_t(blend(a.t.x,b.t.x,w)),int16_t(blend(a.t.y,b.t.y,w)),int16_t(blend(a.t.z,b.t.z,w))};
+}
+const Pose* walkingPose(){
+    const auto& m=motion;
+    const int count=header->joints;
+    const Pose* idle=animation+m.Idle*count;
+    if(!m.Weight)return idle;
+    int weights[]={m.Forward,m.Back,m.Left,m.Right};
+    int sum=0;
+    for(int i=0;i<4;i++)if(weights[i]){
+        sum+=weights[i];
+        const int ratio=weights[i]*256/sum;
+        const Pose* cycle=animation+(50+i*40)*count;
+        const Pose* a=cycle+(m.Phase>>8)*count;
+        const Pose* b=cycle+((m.Phase>>8)+1)%40*count;
+        for(int j=0;j<count;j++){
+            Pose p;
+            mixPose(p,a[j],b[j],m.Phase&255);
+            if(sum==weights[i])current[j]=p;
+            else mixPose(current[j],current[j],p,ratio);
+        }
+    }
+    if(m.Weight<256)for(int j=0;j<count;j++)mixPose(current[j],idle[j],current[j],m.Weight);
+    return current;
+}
 void render(){
     int frame=step;
     for(int n=0;n<clip;++n)frame+=header->lengths[n];
-    const Pose* joints=animation+frame*header->joints;
+    const bool walking=header->walk;
+    const Pose* joints=walking?walkingPose():animation+frame*header->joints;
     const int c=sine(angle+256), s=sine(angle);
     // Bound the complete silhouette across the turntable, including raised poses.
     constexpr int lens[]={410,410,410,410,355,370,382};
@@ -109,14 +158,22 @@ void render(){
         int key=clamp(114+((n.z*5+right*4+front*3)>>4),64,193);
         int rim=clamp(88-front,0,90);
         auto& dst=viewPoints[i];
-        dst.x=160-side*focal/depth;dst.y=120-(p.z-height*64)*focal/depth;dst.z=forward;
+        if(walking){
+            // In the source rig positive X goes toward the character's left.
+            auto at=yard::project(motion.X-p.x,p.z,motion.Z+p.y);
+            dst.x=at.x;dst.y=at.y;
+        }else{
+            dst.x=160-side*focal/depth;dst.y=120-(p.z-height*64)*focal/depth;
+        }
+        dst.z=forward;
         dst.color=psyqo::Color{{.r=uint8_t(key+5),.g=uint8_t(key+rim/6),.b=uint8_t(key+rim/2)}};
     }
     drawn=0;
     for(int i=0;i<header->faces;++i){
         const auto& f=faces[i];
         const auto& a=viewPoints[f.a];const auto& b=viewPoints[f.b];const auto& d=viewPoints[f.c];
-        if((b.x-a.x)*(d.y-a.y)>=(b.y-a.y)*(d.x-a.x))continue;
+        int area=(b.x-a.x)*(d.y-a.y)-(b.y-a.y)*(d.x-a.x);
+        if(walking?area<=0:area>=0)continue;
         if((a.x<0&&b.x<0&&d.x<0)||(a.x>320&&b.x>320&&d.x>320)||
            (a.y<0&&b.y<0&&d.y<0)||(a.y>240&&b.y>240&&d.y>240))continue;
         auto* frag=ctx->TryReserveTexturedTriangle();
@@ -132,6 +189,18 @@ void render(){
         ++drawn;
     }
     if(drawn>maximum)maximum=drawn;
+    if(walking){
+        used=drawn;
+        yard::render();
+        if(!analog)center(212,"ATIVE O ANALOGICO",ivory);
+        else if(paused)center(212,"PAUSA",ivory);
+        if(seq%12==0){
+            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u\n",
+                seq,motion.X,motion.Z,motion.Weight,motion.Phase,motion.Speed,int(paused),int(info),dropped);
+        }
+        if(seq%90==0)ramsyscall_printf("ENG_WALK peak=%u scene=%u\n",maximum,yard::peak);
+        return;
+    }
     // Quads belong to the UI pass. Keep this backdrop in the 3D ordering table.
     for(int i=0;i<2;++i){
         auto* frag=ctx->TryReserveTexturedTriangle();
@@ -149,10 +218,8 @@ void render(){
     if(info){
         label(14,14,header->lancer?"MARCUS + LANCER":"MARCUS",0xf2eee7);
         label(14,25,names[clip],0x9fc3d1);
-        number(260,14,(rate10+5)/10,ivory);
-        label(276,14,"FPS",ivory);
         number(14,218,header->faces,0xb5c2cb,3);label(38,218,"TRI",0xb5c2cb);
-        label(228,218,paused?"PAUSED":"400% / 8 MB",0xb5c2cb);
+        if(paused)label(262,218,"PAUSED",0xb5c2cb);
     }
     if(seq%90==0)
         ramsyscall_printf("ENG_MARCUS seq=%u frame=%u fps10=%u drawn=%u peak=%u dropped=%u\n",

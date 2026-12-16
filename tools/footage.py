@@ -37,7 +37,7 @@ def inventory():
     # Scan only the dedicated game outputs, never the longplay or unpacked resources.
     sources = [('retail',build),('dev8',build/'dev8'),('menu',build/'menu'),
                ('marcus',build/'marcus'),('lancer',build/'lancer'),('preview',build/'preview'),
-               ('cuts',build/'comparador/media')]
+               ('walk',build/'walk'),('cuts',build/'comparador/media')]
     entries = {}
     for path in sorted(root.glob('*/*')):
         if path.is_file() and not path.is_symlink() and path.suffix in ('.mp4','.png'):

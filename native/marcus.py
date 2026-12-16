@@ -17,6 +17,9 @@ CLIPS = (
     ('ROADIE RUN', 2672394, 16), ('KICK', 582994, 43), ('GET UP', 2374722, 49),
     ('HEADSET', 844594, 50),
 )
+# AR_Idle_Ready and the four synchronized AR_Walk cycles in the same AnimSet.
+WALK_CLIPS = (CLIPS[0], CLIPS[1], ('BACK', 357806, 40),
+              ('LEFT', 622342, 40), ('RIGHT', 743254, 40))
 FACES = 768
 BONES = 108
 PAGES = 4
@@ -213,7 +216,7 @@ def quantize(values,scale):
     return q.astype('<i2')
 
 
-def viewer_data(lancer=False):
+def viewer_data(lancer=False, walk=False):
     data = package()
     pos,faces,uv,bones,weights = mesh(data)
     rig = skeleton(data)
@@ -254,14 +257,16 @@ def viewer_data(lancer=False):
     polygons = b''.join(struct.pack('<3H7Bx',*face,*tex) for face,tex in zip(tri,slots))
     motion = bytearray()
     lengths = []
-    for clip in CLIPS:
+    clips = WALK_CLIPS if walk else CLIPS
+    for clip in clips:
         t,r = animate(data,rig,clip)
         frames = clip[2]
         lengths.append(frames)
         matrices = np.concatenate((quantize(r[:,palette],4096).reshape(frames,len(palette),9),
                                    quantize(t[:,palette],64)),axis=2)
         motion.extend(matrices.astype('<i2').tobytes())
-    header = struct.pack('<4s5H7HH2x',b'MRC1',len(points),len(tri),len(palette),len(CLIPS),sum(lengths),*lengths,lancer)
+    lengths.extend([0]*(7-len(clips)))
+    header = struct.pack('<4s5H7H2H',b'MRC1',len(points),len(tri),len(palette),len(clips),sum(lengths),*lengths,lancer,walk)
     result = header + pages + vert + polygons + motion
     if len(result)>MARCUS_BYTES:
         raise ValueError(f'Viewer overflow: {len(result)} bytes')

@@ -18,6 +18,27 @@ Novos perfis devem passar pela mesma validação e pelo mesmo carregamento em me
 
 O perfil padrão roda no DuckStation com CPU em **400% (135,48 MHz)** e **8 MiB de RAM**. Esta cena técnica usa um manequim e obstáculos estáticos para avaliar movimento, câmera e cobertura com dois analógicos. A simulação avança a 30 Hz e o jogo desenha a 320 × 240. A versão de 2 MiB continua disponível separadamente.
 
+## Jogar com o Marcus
+
+Compile com `.\ps1.ps1 -Walk` e execute `.\capture.ps1 -Play` no PowerShell. O emulador fica no Xvfb isolado. Só esse comando interativo abre uma janela de jogo na sessão gráfica do Linux. Ele usa GTK 3 e o primeiro controle SDL conectado ao Linux. A gravação começa depois dos avisos de inicialização. Pressione Esc ou feche a janela para finalizar e arquivar a sessão.
+
+| DualShock | Teclado na janela | Ação |
+|---|---|---|
+| Analógico esquerdo | W A S D | Andar, recuar, deslocar para os lados ou em diagonal |
+| Start | Enter | Pausar e retomar |
+| L3 | V | Voltar ao centro da pista |
+| Quadrado | Z | Alternar o painel |
+
+A câmera acompanha o Marcus por trás e mantém a orientação. A inclinação do analógico dosa a velocidade fora da zona morta circular. O PS1 combina a pose de repouso e os quatro ciclos direcionais do Gears com uma transição de seis passos de simulação (200 ms). Os ciclos seguem a mesma fase nas diagonais. A Lancer continua como acessório visual. A cena é silenciosa.
+
+Para repetir o teste sem abrir janela, use `.\capture.ps1 -Walk`. Ele percorre as oito direções, valida o retorno ao repouso e exige zero triângulos descartados. O [filtro Locomoção em Footage](http://192.168.15.12:8794/#footage) reúne os vídeos com painel, sem painel e as sessões livres.
+
+### Painel de desempenho
+
+O PS1 desenha o painel no canto superior direito. A taxa de renderização usa os quadros enviados em uma janela de 30 VBlanks NTSC. A simulação é de 30 Hz. A RAM em KiB inclui a imagem carregada, BSS, o heap alcançado na inicialização, os pacotes adicionais ativos e a profundidade da pilha no momento da leitura. A estimativa exclui as áreas do sistema, a VRAM e a RAM de áudio.
+
+No teste de locomoção no DuckStation em Linux, com CPU a 400% e 8 MiB, as amostras do painel indicaram 60,0 FPS e 1.302 KiB. O log confirmou as oito direções e o repouso, com zero descartes. A validação usou entradas de teclado no DualShock emulado. Revisões usadas no build, Helengine `acadeaef3` e plataforma PS1 `865e3d4`.
+
 ## Visualizador de animações do Marcus
 
 Use Python 3.11 com as dependências de `requirements.txt`. Os dois modos usam o mesmo executável vazio de 8 MiB e recebem os dados da instalação verificada a cada sessão. Escolha o modo no lançamento.
@@ -57,7 +78,7 @@ Para gravar e testar, execute `.\capture.ps1 -Menu`. A captura roda apenas na ja
 
 1. No PowerShell na pasta do projeto, execute `.\verify.ps1` e `.\ps1.ps1`. O build usa o SDK PSYQo fixado pela plataforma, o host C++ do projeto e a simulação compartilhada em `codebase/Siege.cs`.
 2. O arquivo em `C:\dev\helworks\builds\helengine-ps1\engrenagens\dev8\out\helengine_ps1.ps-exe` é a base vazia para o lançador. Execute `.\capture.ps1` com o Gears instalado. O DuckStation recebe a configuração de controle analógico, 8 MiB de RAM e CPU a 400%.
-3. No ambiente de captura do projeto, `.\capture.ps1 -Video` roda o teste pelo SSH no Linux, em Xvfb isolado. O arquivo `dev8.mp4` e o log `emulator.log` ficam em `dev8`. A imagem exibe a taxa calculada pelo jogo a cada 90 quadros. A captura acrescenta o clock depois de verificar o log. `.\capture.ps1` salva duas imagens.
+3. No ambiente de captura do projeto, `.\capture.ps1 -Video` roda o teste pelo SSH no Linux, em Xvfb isolado. O arquivo `dev8.mp4` e o log `emulator.log` ficam em `dev8`. A gravação mostra o painel de FPS e RAM do jogo. `.\capture.ps1` salva duas imagens.
 4. Para reproduzir a versão anterior, use `.\ps1.ps1 -Retail` e `.\capture.ps1 -Retail -Video`. Esse caminho usa Bastião, o linker de 2 MiB e o clock de fábrica.
 
 ## Controle da cena técnica
@@ -87,7 +108,7 @@ Ação de ombro para PlayStation, com a textura das coberturas carregada do Gear
 | X, círculo | Entrar na cobertura, soltar |
 | L2, R2 | Mirar ou espiar, emitir pulsos com assistência. Recolha-se para esfriar |
 | Triângulo, Start | Interagir, iniciar ou pausar. X reinicia após derrota ou vitória |
-| Segurar Select | Posição dos sticks, FPS em décimos nos últimos 90 quadros, intervalo máximo em VBlanks e pico de quads |
+| Segurar Select | Posição dos sticks, FPS em décimos nos últimos 30 VBlanks, intervalo máximo em VBlanks e pico de quads |
 
 ## Reproduzir no workspace
 

@@ -122,6 +122,16 @@ class ReviewTest(TestCase):
         self.request('/footage/%2e%2e/targets.json',status=404)
         self.request('/footage/diagnostics.txt',status=404)
 
+    def test_walk_recordings(self):
+        root = server.FOOTAGE/'walk'
+        root.mkdir(parents=True)
+        for name in ('walk','walk-clean','walk-session'):
+            key = f'walk/20261216-015240Z-{name}-123456789abc.mp4'
+            (server.FOOTAGE/key).write_bytes(b'abcdefgh')
+            self.assertEqual(self.request('/footage/'+key,Range='bytes=0-2',status=206),b'abc')
+        takes = json.loads(self.request('/api/footage'))
+        self.assertEqual(len([t for t in takes if t['key'].startswith('walk/')]),3)
+
     def test_trimmed_start(self):
         doc = self.request()
         doc['rows'][0]['start'] = 3.125

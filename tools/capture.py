@@ -6,6 +6,10 @@ if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
 dev8="--dev8" in sys.argv
 menu="--menu" in sys.argv
 marcus="--marcus" in sys.argv
+walk="--walk" in sys.argv
+play="--play" in sys.argv
+if play and not (walk and marcus and dev8 and '--video' in sys.argv):
+    raise RuntimeError('Play requires the PS1 walking profile')
 game="dev8" if dev8 else "bastiao"
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -95,6 +99,17 @@ R1 = Keyboard/R
 L2 = Keyboard/J
 R2 = Keyboard/K
 """)
+if play:
+    # DuckStation supports multiple bindings for each half-axis.
+    with (cfg/'settings.ini').open('a') as bindings:
+        bindings.write("""LLeft = SDL-0/-LeftX
+LRight = SDL-0/+LeftX
+LUp = SDL-0/-LeftY
+LDown = SDL-0/+LeftY
+Square = SDL-0/X
+L3 = SDL-0/LeftStick
+Start = SDL-0/Start
+""")
 env=dict(os.environ,SDL_AUDIO_DRIVER='disk',SDL_DISKAUDIOFILE=str(base/'game.raw'),SDL_AUDIO_DISK_OUTPUT_FILE=str(base/'game.raw'),PULSE_SERVER='unix:'+str(base/'no-sound'),ALSA_CONFIG_PATH=str(base/'asound.conf'),XDG_DATA_HOME=str(base/'data'),XDG_CONFIG_HOME=str(base/'config'),XDG_CACHE_HOME=str(base/'cache'),QT_QPA_PLATFORM='xcb',LIBGL_ALWAYS_SOFTWARE='1')
 (base/'asound.conf').write_text('pcm.!default { type null }')
 lvp=Path('/usr/share/vulkan/icd.d/lvp_icd.json')
@@ -151,10 +166,13 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             for b in buttons:key(b,0)
         hold('g',.17)
         time.sleep(1.45 if dev8 else .35)
-        if menu or marcus:
-            # Let the overclock warning expire before starting the recording.
+        # Warnings can outlive normal OSD messages. Wait outside the recording.
+        log_text=Path('emulator.log').read_text(errors='replace')
+        if 'OSD [UnsafeCfgWarn]' in log_text:
             time.sleep(11)
-        if marcus:
+        if walk and 'ENG_WALK ready=1' not in log_text:
+            raise RuntimeError('Rebuild the PS1 template with -Walk')
+        if marcus and not walk:
             snap('model')
         if '--video' in sys.argv:
             offset=(base/'game.raw').stat().st_size/(44100*4)
@@ -163,7 +181,30 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-preset','ultrafast','-crf','15',
                 '-movflags','+faststart','test.mp4'],stdin=sp.PIPE)
             try:
-                if marcus:
+                if play:
+                    from walk_window import show
+                    show(window,key,proc)
+                elif walk:
+                    start=time.monotonic()
+                    def at(seconds):
+                        time.sleep(max(0,start+seconds-time.monotonic()))
+                    # Only the emulated pad drives the game. Include continuous
+                    # changes of direction, diagonal input and a complete stop.
+                    route=[(.85,'w'),(3.25,''),(3.95,'s'),(5.9,''),(6.45,'a'),
+                           (8.15,'d'),(11.55,'a'),(13.25,'aw'),(14.8,'wd'),
+                           (16.35,'ds'),(17.9,'as'),(19.45,'')]
+                    for base_time in (0,21.6):
+                        held=set()
+                        for when,buttons in route:
+                            at(base_time+when)
+                            for k in held-set(buttons):key(k,0)
+                            for k in set(buttons)-held:key(k,1)
+                            held=set(buttons)
+                        if not base_time:
+                            at(21.0)
+                            hold('zv',.14)
+                    at(42.6)
+                elif marcus:
                     start=time.monotonic()
                     def until(seconds):
                         time.sleep(max(0,start+seconds-time.monotonic()))
@@ -304,18 +345,40 @@ if marcus:
     runtime=Path('emulator.log').read_text(errors='replace')
     clips=[int(n) for n in re.findall(r'ENG_MARCUS clip=(\d+)',runtime)]
     metrics=re.findall(r'ENG_MARCUS seq=(\d+) frame=(\d+) fps10=(\d+) drawn=(\d+) peak=(\d+) dropped=(\d+)',runtime)
-    print('Clips',clips,'metrics',metrics[-1:] or 'missing')
-    if clips!=list(range(1,7))+list(range(7)) or not metrics:
+    if not walk and (clips!=list(range(1,7))+list(range(7)) or not metrics):
         raise RuntimeError('Unexpected Marcus playback, inspect emulator.log')
     def extract(name,start,duration):
         sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
                 '-an','-vf','setsar=1','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                 '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
-    extract('marcus',0,22.2)
-    extract('clean',23.05,27.5)
-    for i,name in enumerate(('idle','walk','run','roadie','kick','rise','headset')):
-        extract(name,23.05+i*4,3.5)
-        sp.run(['ffmpeg','-v','error','-y','-ss',str(i*3.2+.75),'-i','test.mp4',
+    shots=[]
+    if play:
+        sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+    elif walk:
+        samples=[tuple(map(int,row)) for row in re.findall(
+            r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=(\d+) phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+)',runtime)]
+        stats=re.findall(r'ENG_STATS fps10=(\d+) ram_kib=(\d+)',runtime)
+        if not samples or not stats or any(s[-1] for s in samples):
+            raise RuntimeError('Missing telemetry or dropped triangles in the walking test')
+        for hud in (0,1):
+            values=[s for s in samples if s[4]==hud]
+            steps={(int(x1>x0)-int(x1<x0),int(z1>z0)-int(z1<z0))
+                   for (x0,z0,*_),(x1,z1,*_) in zip(values,values[1:])}
+            if len(steps)!=9 or not any(s[2]==256 for s in values) or not values or values[-1][2]!=0:
+                raise RuntimeError(f'Incomplete pad route for HUD {hud}: {steps}')
+        print('Walk',len(samples),'samples, all directions + idle, last FPS x10 / KiB',stats[-1])
+        extract('walk',0,20.7)
+        extract('clean',21.6,20.7)
+        shots=[('forward',2.2),('back',4.8),('left',7.4),('right',10.4),('diagonal',15.4),('idle',20.3)]
+    else:
+        print('Clips',clips,'metrics',metrics[-1:])
+        extract('marcus',0,22.2)
+        extract('clean',23.05,27.5)
+        for i,name in enumerate(('idle','walk','run','roadie','kick','rise','headset')):
+            extract(name,23.05+i*4,3.5)
+            shots.append((name,i*3.2+.75))
+    for name,when in shots:
+        sp.run(['ffmpeg','-v','error','-y','-ss',str(when),'-i','test.mp4',
                 '-frames:v','1',name+'.png'],check=True)
 elif '--video' in sys.argv:
     codec=['-c:v','copy']
@@ -339,13 +402,7 @@ elif '--video' in sys.argv:
         rows=re.findall(r'ENG_DEV8 seq=(\d+) vb=(\d+) fps10=(\d+) cover=(\d+) peek=(\d+) swap=(\d+) sprint=(\d+) mode=(\d+) tick=(\d+) analog=(\d+)',runtime)
         if not rows or not any(all(int(value)>0 for value in row[3:7]) and row[9]=='1' for row in rows):
             raise RuntimeError('Movement test did not reach all controller checkpoints')
-        # The game renders its own VBlank-based FPS and RAM indicator in the upper left.
-        overlay=("scale=1280:960:flags=neighbor,setsar=1,"
-                 "drawbox=x=752:y=52:w=472:h=68:color=0x111a22@0.95:t=fill,"
-                 "drawbox=x=752:y=52:w=5:h=68:color=0x67dfea:t=fill,"
-                 "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf:"
-                 "text='CPU 400%   135,48 MHz':expansion=none:fontsize=32:fontcolor=0xe3f4fa:x=780:y=74")
-        codec=['-vf',overlay,'-c:v','libx264','-preset','veryfast','-crf','14','-threads','3','-pix_fmt','yuv420p']
+        codec=['-vf','scale=1280:960:flags=neighbor,setsar=1','-c:v','libx264','-preset','veryfast','-crf','14','-threads','3','-pix_fmt','yuv420p']
     sp.run(['ffmpeg','-loglevel','error','-y','-i','test.mp4','-f','s16le','-ar','44100','-ac','2',
             '-ss',str(offset),'-i','game.raw','-map','0:v','-map','1:a',*codec,
             '-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',game+'.mp4'],check=True)

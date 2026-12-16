@@ -13,7 +13,7 @@ def main():
     layers = cover_tile() + (runtime_layers() if menu else b'')
     if marcus:
         from marcus import viewer_data
-        layers += viewer_data('--lancer' in flags)
+        layers += viewer_data('--lancer' in flags, '--walk' in flags)
     if len(layers) != payload_size(menu,marcus):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode

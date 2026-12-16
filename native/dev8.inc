@@ -125,15 +125,6 @@ void mannequin() {
 }
 
 void render() {
-#if defined(ENG_MENU)
-    if(menu::settings.fps)
-#endif
-    {
-    rect(14,13,134,17,dark);
-    label(20,18,"DEV   8 MB",ice);
-    number(94,18,(rate10+5)/10,ivory);
-    label(112,18,"FPS",ivory);
-    }
     const char* help = !analog ? "ATIVE OS DOIS ANALOGICOS" :
         sim.Mode==Siege::Pause ? "PAUSA    /    START" :
         sim.Cover>=0 ? "L2 ESPIAR    /    O SOLTAR" :

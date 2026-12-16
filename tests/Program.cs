@@ -135,3 +135,51 @@ s.Tick(L1|L2);Check(s.Target==0,"mira no alvo");
 for(int j=0;j<60;j++)s.Tick(0,0,0,0,-127);
 Check(s.Pitch==-1610,"limite inferior");
 Console.WriteLine("OK zona morta, velocidade, diagonal, quatro eixos, ajuste fino, L3, R3 e mira vertical");
+
+Walk w=new();
+w.Begin();
+for(int j=0;j<200;j++)w.Tick(-10,14);
+Check(w.X==0 && w.Z==-200*64 && w.Weight==0,"repouso sem deriva");
+for(int j=0;j<Walk.Fade;j++){
+    int before=w.Weight;
+    w.Tick(0,127);
+    Check(w.Weight>before && w.Forward==w.Weight,"entrada progressiva");
+}
+Check(w.Weight==256 && w.Speed==127,"frente");
+int startPhase=w.Phase, origin=w.Z;
+for(int j=0;j<40;j++)w.Tick(0,127);
+Check(w.Z-origin==40*Walk.Stride && w.Phase==startPhase,"um ciclo completo");
+for(int j=0;j<Walk.Fade;j++){
+    int before=w.Weight;
+    w.Tick(0,0);
+    Check(w.Weight<before,"saida progressiva");
+}
+int stopped=w.Z;
+for(int j=0;j<100;j++)w.Tick(0,0);
+Check(w.Z==stopped && w.Speed==0 && w.Weight==0,"parada");
+w.Begin();
+for(int j=0;j<30;j++)w.Tick(-127,127);
+Check(w.X<0 && w.X==-(w.Z+200*64) && w.Left==128 && w.Forward==128,"diagonal");
+Check(w.Speed>=125 && w.Speed<=127 && w.Phase<40*256,"limite diagonal");
+w.Begin();
+for(int j=0;j<30;j++)w.Tick(0,-64);
+Check(w.Speed==53 && w.Back==212 && w.Back==w.Weight && w.Z<-200*64,"meio curso");
+w.Begin();
+for(int j=0;j<300;j++)w.Tick(127,0);
+Check(w.X==Walk.LimitX && w.Weight==0,"sem andar contra o limite");
+for(int j=0;j<25;j++)w.Tick(127,-127);
+Check(w.X==Walk.LimitX && w.Z<-200*64 && w.Back>0 && w.Right==0,"deslizar no limite");
+w.Begin();
+for(int j=0;j<Walk.Fade;j++)w.Tick(-127,0);
+for(int j=0;j<Walk.Fade/2;j++)w.Tick(127,0);
+Check(w.Weight==0,"reversao passando pelo neutro");
+for(int j=0;j<Walk.Fade/2;j++)w.Tick(127,0);
+Check(w.Right==256 && w.Left==0,"reversao completa");
+Random movement=new(242);
+for(int j=0;j<20000;j++){
+    w.Tick(movement.Next(-128,128),movement.Next(-127,129));
+    Check(Abs(w.X)<=Walk.LimitX && Abs(w.Z)<=Walk.LimitZ,"limites");
+    Check(w.Weight>=0 && w.Weight<=256 && w.Weight==w.Forward+w.Back+w.Left+w.Right,"pesos");
+    Check(w.Idle>=0 && w.Idle<50 && w.Phase>=0 && w.Phase<40*256,"quadros");
+}
+Console.WriteLine("OK locomocao, transicoes, parada, limites e 20000 amostras de controle");

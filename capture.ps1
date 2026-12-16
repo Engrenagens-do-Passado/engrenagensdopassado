@@ -1,5 +1,7 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play)
 $ErrorActionPreference='Stop'
+if($Play){$Walk=$true}
+if($Walk){$Lancer=$true}
 if($Lancer){$Marcus=$true}
 python -B "$PSScriptRoot/native/gears.py"
 if($LASTEXITCODE){throw 'Gears of War PC required'}
@@ -11,7 +13,7 @@ $remote='dev/helworks/builds/helengine-ps1/engrenagens'
 $game='bastiao'
 $native="$b\native"
 if(!$Retail){
-    $profileName=if($Menu){'menu'}elseif($Lancer){'lancer'}elseif($Marcus){'marcus'}elseif($Preview){'preview'}else{'dev8'}
+    $profileName=if($Menu){'menu'}elseif($Walk){'walk'}elseif($Lancer){'lancer'}elseif($Marcus){'marcus'}elseif($Preview){'preview'}else{'dev8'}
     $remote+="/$profileName"
     $b+="\$profileName"
     $native=$b
@@ -23,13 +25,17 @@ if(!$Retail){
 }
 if($Preview -and ($Video -or $Retail)){throw 'Use -Preview sozinho para conferir a imagem e a entrada no jogo.'}
 python -B "$PSScriptRoot/tools/footage.py"
-if($LASTEXITCODE){Write-Warning 'Arquivo anterior incompleto. Verifique o Drive e o servidor.'}
+if($LASTEXITCODE){throw 'Arquivo anterior incompleto. Verifique o Drive e o servidor antes de regravar.'}
 ssh -o BatchMode=yes $server "mkdir -p $remote"
 if($LASTEXITCODE){throw 'SSH'}
 scp -q "$native\out\helengine_ps1.ps-exe" "${server}:$remote/$game.exe"
 if($LASTEXITCODE){throw 'PS-X EXE'}
 scp -q "$PSScriptRoot\tools\capture.py" "$PSScriptRoot\native\gears.py" "${server}:$remote/"
 if($LASTEXITCODE){throw 'capture scripts'}
+if($Play){
+    scp -q "$PSScriptRoot\tools\walk_window.py" "${server}:$remote/"
+    if($LASTEXITCODE){throw 'interactive window'}
+}
 $flag=''
 $files='titulo.png','jogo.png','abrigo.png','mira.png','flanco.png','metricas.png','eixos.png','digital.png','reconexao.png'
 if($Video){$flag='--video'; $files='bastiao.mp4','dente.png','giro.png','pausa.png'}
@@ -41,12 +47,17 @@ if(!$Retail){
         $flag='--dev8 --marcus --video'
         $files='marcus.mp4','idle.png','walk.png','run.png','roadie.png','kick.png','rise.png','headset.png'
     }
+    if($Walk){
+        $flag+=' --walk'
+        $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
+        if($Play){$flag+=' --play'; $files='session.mp4'}
+    }
     if($Menu){
         $flag='--dev8 --menu --video'
         $files='menu.mp4','title.png','main.png','campaign.png','newgame.png','casual.png','hardcore.png','insane.png','loading.png','options.png','controls.png','play.png','return.png'
     }
 }
-$run="cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 capture.py $flag"
+$run="cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 -B capture.py $flag"
 $previousPyPath=$env:PYTHONPATH
 try {
     $deps='C:\dev\helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps'
@@ -55,24 +66,31 @@ try {
     if($Menu){$launchArgs+='--menu'}
     if($Marcus){$launchArgs+='--marcus'}
     if($Lancer){$launchArgs+='--lancer'}
+    if($Walk){$launchArgs+='--walk'}
     python -B "$PSScriptRoot/native/launch.py" @launchArgs
 } finally {
     $env:PYTHONPATH=$previousPyPath
 }
 $runCode=$LASTEXITCODE
 scp -q "${server}:$remote/emulator.log" "$b\emulator.log"
-if($LASTEXITCODE -or $runCode){throw 'DuckStation'}
+$logCode=$LASTEXITCODE
+python -B "$PSScriptRoot/tools/footage.py"
+if($LASTEXITCODE){throw 'Sincronizacao incompleta. Confira os destinos e repita tools/footage.py.'}
+if($logCode -or $runCode){throw 'DuckStation'}
 if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
     # Publish only a finished game capture that passed the controller checks.
     ssh -o BatchMode=yes $server "cd $remote && python3 -B ../comparador/app/import_capture.py cover dev8.mp4 --auto-cover"
     if($LASTEXITCODE){Write-Warning 'Gravacao pronta. Falha ao atualizar o comparador em #cover.'}
 }
 if(!$Retail){
-    Get-Content "$b\emulator.log" | Select-String 'ENG_DEV8|CPU clock speed is set' | ForEach-Object { $_.Line } | Select-Object -Last 9
+    $pattern=if($Walk){'ENG_STATS|ENG_WALK peak'}else{'ENG_DEV8|CPU clock speed is set'}
+    Get-Content "$b\emulator.log" | Select-String $pattern | ForEach-Object { $_.Line } | Select-Object -Last 9
 }
 foreach($file in $files){
     scp -q "${server}:$remote/$file" "$b\$file"
     if($LASTEXITCODE){throw $file}
 }
-python -B "$PSScriptRoot/tools/footage.py"
-if($LASTEXITCODE){throw 'Sincronizacao incompleta. Confira os destinos e repita tools/footage.py.'}
+if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
+    python -B "$PSScriptRoot/tools/footage.py"
+    if($LASTEXITCODE){throw 'Falha ao arquivar o recorte.'}
+}

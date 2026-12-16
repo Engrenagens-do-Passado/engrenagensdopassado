@@ -3,6 +3,7 @@
 #include "platform/ps1/Ps1GamepadButtonMapping.hpp"
 #include "platform/ps1/rendering/Ps1FrameContext.hpp"
 #include "psyqo/application.hh"
+#include "psyqo/alloc.h"
 #include "psyqo/advancedpad.hh"
 #include "psyqo/scene.hh"
 #include "psyqo/kernel.hh"
@@ -13,6 +14,9 @@
 #define class struct
 #define const static constexpr
 #include "../codebase/Siege.cs"
+#if defined(ENG_MARCUS)
+#include "../codebase/Walk.cs"
+#endif
 #undef const
 #undef class
 #undef sealed
@@ -20,6 +24,7 @@
 using namespace helengine::ps1;
 using Engrenagens::Siege;
 extern "C" const uint8_t he_ps1_authored_archive[], he_ps1_authored_archive_end[];
+extern "C" char __heap_start, __ram_top;
 namespace {
 Siege sim{};
 using Pad=psyqo::AdvancedPad;
@@ -27,6 +32,8 @@ Pad pad;
 bool analog=false;
 struct Sample {int buttons,lx,ly,rx,ry;};
 Ps1FrameContext buffers[2];
+Ps1PacketOverflowBudget packetBudget;
+unsigned residentBytes;
 Ps1FrameContext* ctx;
 Ps1EmbeddedArchive archive;
 struct Part {int16_t x,y,z,w,h,d; uint32_t rgb;};
@@ -131,6 +138,28 @@ void number(int x,int y,int n,int color,int digits=2){
     char buf[6]={};
     for(int j=digits;j>0;){buf[--j]='0'+n%10;n/=10;}
     label(x,y,buf,color);
+}
+// Use the SDK heap high-water mark at initialization. Runtime allocations
+// in these scenes are the frame packets, counted live by the PS1 backend.
+unsigned ramKiB(){
+    unsigned sp;
+    asm volatile("move %0, $sp" : "=r"(sp));
+    return (residentBytes+packetBudget.Bytes()+(reinterpret_cast<unsigned>(&__ram_top)-sp)+1023)/1024;
+}
+void performance(){
+    const unsigned kib=ramKiB();
+    rect(225,16,82,27,0x10171e,2);
+    rect(225,16,2,27,0x88c6ce,1);
+    label(232,21,"FPS",0x9fc3d1);
+    label(232,31,"RAM",0x9fc3d1);
+    if(rate10){
+        number(278,21,rate10/10,ivory);
+        label(290,21,".",ivory);
+        number(296,21,rate10%10,ivory,1);
+    }else label(290,21,"--",ivory);
+    number(256,31,kib,ivory,4);
+    label(284,31,"KIB",ivory);
+    if(seq%90==0)ramsyscall_printf("ENG_STATS fps10=%u ram_kib=%u resident=%u extra=%u\n",rate10,kib,residentBytes,packetBudget.Bytes());
 }
 void clockface(int x,int y,int sec){
     number(x,y,sec/60,ivory);label(x+12,y,":",gold);number(x+18,y,sec%60,ivory);
@@ -564,6 +593,9 @@ class Level final: public psyqo::Scene {
 #else
         sim.Begin(); sim.Mode=Siege::Title; sim.Attempts=0;
 #endif
+        unsigned end=reinterpret_cast<unsigned>(psyqo_heap_end());
+        if(!end)end=reinterpret_cast<unsigned>(&__heap_start);
+        residentBytes=end-0x80010000u;
         windowStart=previous=gpu().getFrameCount();
     }
     void frame() override {
@@ -576,12 +608,17 @@ class Level final: public psyqo::Scene {
             check(ctx->Submit(gpu(),{{.r=18,.g=9,.b=9}}));
             return;
         }
+        // As in the platform renderer, fence DMA before returning overflow
+        // chunks to the allocator, including the previous display parity.
+        for(auto& frame:buffers)check(frame.ReclaimCompletedPackets(gpu()));
+        check(packetBudget.Bytes()==0);
         unsigned now=gpu().getFrameCount();
         unsigned elapsed=now-previous; previous=now;
         if(elapsed>slow)slow=elapsed;
         if(elapsed>spike)spike=elapsed;
-        if(++frames>=90){
-            rate10=frames*600/(now-windowStart);
+        ++frames;
+        if(now-windowStart>=30){
+            rate10=(frames*600+(now-windowStart)/2)/(now-windowStart);
             worst=spike;spike=0;windowStart=now;frames=0;
         }
         Sample stick=input();
@@ -609,8 +646,14 @@ class Level final: public psyqo::Scene {
             }
         }
         ctx=&buffers[gpu().getParity()&1];
-        check(ctx->Begin(++seq));
+        check(ctx->Begin(++seq,Ps1FrameContext::TriangleCapacity,&packetBudget));
         draw();
+#if defined(ENG_MARCUS)
+        if(marcus::info)
+#elif defined(ENG_MENU)
+        if(development::menu::settings.fps)
+#endif
+        performance();
         if((unsigned)used>maxPackets)maxPackets=used;
         if(ctx->HighWaterBytes()>peak) peak=ctx->HighWaterBytes();
         check(ctx->Submit(gpu(),{{.r=120,.g=128,.b=124}}));

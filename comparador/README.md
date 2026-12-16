@@ -18,7 +18,9 @@ A referência é o longplay de 2006 do LongplayArchive, ID bdvhRpvruEI. São 4 h
 4. O instante do PS1 é o tempo decorrido no alvo mais o ajuste em segundos. Um ajuste positivo adianta o vídeo B. Antes e depois da duração dele, o quadro fica parado e aparece um aviso. O áudio é da referência. Em **Sobrepor**, controle a opacidade do PS1. O player preserva as proporções dos vídeos.
 5. O comparador verifica o Linux a cada dois segundos com a aba visível e ao voltar para ela. A lista de MP4, os alvos, as notas, os ajustes e os vídeos são atualizados automaticamente. A referência mantém a posição, a velocidade e o estado de reprodução. Uma prévia local continua aberta até você trocar de alvo ou escolher outro arquivo. Se alguém editar o alvo durante uma edição sua, o servidor recusa a gravação desatualizada e mantém o rascunho na janela.
 
-O comando `.\capture.ps1 -Video` publica a gravação de movimento validada em [Movimento e cobertura](http://192.168.15.12:8794/#cover). O importador mantém o ajuste e a gravação anterior. A publicação automática reconhece `dev8.mp4` e `dev8-<hash>.mp4`. Um vínculo com outro nome é preservado. A captura técnica usa CPU a 400% e 8 MB. Os 60 fps da legenda indicam a taxa do arquivo. Confira o desempenho do jogo nos dados do emulador e da harness.
+O comando `.\capture.ps1 -Video` publica a gravação de movimento validada em [Movimento e cobertura](http://192.168.15.12:8794/#cover). O importador mantém o ajuste e a gravação anterior. A publicação automática reconhece `dev8.mp4` e `dev8-<hash>.mp4`. Um vínculo com outro nome é preservado. A captura técnica usa CPU a 400% e 8 MiB. Os 60 fps da legenda indicam a taxa do arquivo. O painel no canto superior direito informa a taxa medida pelo jogo e a estimativa de RAM em KiB.
+
+Em **Footage**, o filtro **Locomoção** reúne o trajeto automático de `.\capture.ps1 -Walk`, a versão sem painel e as sessões de `.\capture.ps1 -Play`. A opção interativa abre uma janela no Linux. Feche a janela para concluir a gravação.
 
 ## Quadros de revisão
 
