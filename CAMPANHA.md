@@ -2,7 +2,7 @@
 
 ## PS1 de 2 MiB a 100%
 
-Use gerar-rom.ps1 -Plataforma PS1 -WorkRoot $work e abra o CUE de output/ps1/Console-2MiB junto da ISO. O disco dispensa o lan?ador. Para o replay use campanha.ps1 -Retail -Replay -WorkRoot $work. A confirma??o da dificuldade congela o quadro e libera o menu antes da leitura do CD. Verifique o v?deo bruto com tools/check_loading_video.py e a pasta da sess?o.
+Use gerar-rom.ps1 -Plataforma PS1 -WorkRoot $work e abra o CUE de output/ps1/Console-2MiB junto da ISO. O disco dispensa o lançador. Para o replay use campanha.ps1 -Retail -Replay -WorkRoot $work. A confirmação da dificuldade congela o quadro e libera o menu antes da leitura do CD. Verifique o vídeo bruto com tools/check_loading_video.py e a pasta da sessão.
 
 ## Desenvolvimento com 8 MiB
 
@@ -26,7 +26,7 @@ Para jogar, use `.\campanha.ps1 -WorkRoot $work -SkipBuild -Play`. A prévia na 
 
 Em **Options → Control Settings → Vibration**, a vibração começa ligada. No salão, os três impactos usam o relógio da cena mesmo com R3 solto. A captura isolada com teclado permite conferir a negociação e os comandos do DualShock pelo log. Para sentir os pulsos é preciso um controle com os motores mapeados. Confira a [gravação no segundo impacto](http://localhost:8794/?take=af126741b79e#features/steps@7327).
 
-Use `.\campanha.ps1 -WorkRoot $work -Replay` para gravar a [Campanha](http://localhost:8794/#features/steps) desde o menu até a porta. A gravação segue sem cortes durante o carregamento e a abertura. O replay e o comparador usam por padrão **100% de CPU e 8 MiB**. Use `-Replay -Cpu800` para medir a mesma cena com overclock. O seletor acompanha a última versão sincronizada a 100%, inclusive quando há uma gravação mais nova a 800%. Escolha uma data para fixar um take antigo ou ver um teste sem sincronização.
+Use `.\campanha.ps1 -WorkRoot $work -Replay` para gravar a [Campanha](http://localhost:8794/#features/steps) desde o menu até a porta. A gravação segue sem cortes durante o carregamento e a abertura. O comparador seleciona 2 MiB a 100%. Use ?ram=8 para este perfil. Use `-Replay -Cpu800` para medir a mesma cena com overclock. O seletor acompanha a última versão sincronizada a 100%, inclusive quando há uma gravação mais nova a 800%. Escolha uma data para fixar um take antigo ou ver um teste sem sincronização.
 
 Ao abrir o comparador sem número de quadro, a campanha começa pelas vinhetas da Epic e da Microsoft. Use o [atalho do menu](http://localhost:8794/#features/steps@463) para voltar ao início da tomada. No PC, o quadro 1567 dispara a cena e o quadro 1571 já cobre a troca do último quadro de carregamento no PS1. Os links com quadro explícito usam os tempos originais do OBS.
 
