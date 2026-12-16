@@ -10,6 +10,12 @@ Abra [Menu principal](http://192.168.15.12:8794/#menu), [Campanha](http://192.16
 
 ## Revisão
 
+Em [Features](http://192.168.15.12:8794/#features), **Marcus · Movimentação e Câmera** compara dois trechos de 20,7 segundos com o PS1. À esquerda, escolha a passarela em 29:34 ou o [portão em 1:25:04](http://192.168.15.12:8794/#features/portao). À direita, alterne entre a versão com FPS e RAM e a captura limpa do mesmo percurso. Os marcadores pulam para as mudanças de movimento e câmera.
+
+O controle de Xbox 360 mostra os eixos estimados a partir do longplay. O DualShock reproduz os mesmos valores. Em `motion.json`, cada linha de `pad` contém o instante a 30 Hz e os eixos X e Y dos analógicos esquerdo e direito. A demo mantém cada comando até o próximo. Os eixos vão de −127 a 127, com direita e cima positivas. Nenhum botão é inferido. A simulação do PS1 usa uma pista de teste.
+
+Depois de mudar os comandos, execute `.\capture.ps1 -Match` e publique o mesmo `motion.json` junto com o comparador. A aba seleciona a gravação mais recente de cada rota e variante no arquivo do Linux. As escolhas preservam os cortes, as notas e a posição de **Comparar**.
+
 A referência é o longplay de 2006 do LongplayArchive, ID bdvhRpvruEI. São 4 h 36 min 27 s a 30000/1001 fps. Os 41 alvos iniciais combinam cortes manuais da abertura e do início do Ato 1 com os demais capítulos embutidos. O menu abre pausado após o clarão. O botão de reinício volta ao começo exato do alvo. A primeira cutscene inclui a transição do carregamento para a imagem escura.
 
 1. Selecione o alvo. Use espaço para reproduzir e pausar, vírgula e ponto para percorrer quadros da referência e as setas horizontais para saltar um segundo.

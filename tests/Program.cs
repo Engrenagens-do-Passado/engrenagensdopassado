@@ -183,3 +183,21 @@ for(int j=0;j<20000;j++){
     Check(w.Idle>=0 && w.Idle<50 && w.Phase>=0 && w.Phase<40*256,"quadros");
 }
 Console.WriteLine("OK locomocao, transicoes, parada, limites e 20000 amostras de controle");
+w.Begin();
+for(int i=0;i<90;i++)w.Tick(0,0,-9,9);
+Check(w.Yaw==0 && w.Pitch==0 && w.X==0 && w.Z==-200*64,"repouso dos dois analogicos");
+for(int i=0;i<13;i++)w.Tick(0,0,127,0);
+Check(Abs(w.Yaw-16384)<160 && w.Facing==0 && w.Speed==0,"orbita independente");
+for(int i=0;i<30;i++)w.Tick(0,127,0,0);
+Check(w.X>4500 && Abs(w.Z+200*64)<100 && w.Facing==w.Yaw,"frente relativa a camera");
+for(int i=0;i<60;i++)w.Tick(0,0,0,127);
+Check(w.Pitch==2900,"limite para cima");
+for(int i=0;i<60;i++)w.Tick(0,0,0,-127);
+Check(w.Pitch==-5300,"limite para baixo");
+w.Begin();
+for(int i=0;i<3000;i++){
+    w.Tick(72,97,-107,(i%100<50)?-49:49);
+    Check(w.Yaw>=0 && w.Yaw<65536 && w.Facing>=0 && w.Facing<65536,"volta completa");
+    Check(w.Pitch>=-5300 && w.Pitch<=2900 && Abs(w.X)<=Walk.LimitX && Abs(w.Z)<=Walk.LimitZ,"giro em movimento");
+}
+Console.WriteLine("OK orbita, inclinacao, movimento relativo e dois analogicos simultaneos");

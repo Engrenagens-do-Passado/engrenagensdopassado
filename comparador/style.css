@@ -177,3 +177,88 @@ dialog[open]{animation:reveal .2s cubic-bezier(.16,1,.3,1)}
   #marks{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
   #marks button{padding:5px;justify-content:start}
 }
+
+/* Features shares the transport with Compare. Keep both videos at equal height. */
+.feature.layout{display:block;height:auto}
+.feature aside,.feature .adjust{display:none}
+.feature main{margin:auto;max-width:min(1640px,calc(180dvh + 80px))}
+.feature h1{margin:0}
+.feature .heading{margin-bottom:12px}
+#sourceName{font-weight:inherit}
+.feature .caption{height:48px}
+.feature .caption select{margin-left:auto;color:var(--dim);font-size:13px;font-weight:500;max-width:100%}
+.feature .caption select:hover{color:var(--fg)}
+.feature #stage:not(.over){grid-template-columns:minmax(0,16fr) minmax(0,12fr)}
+.feature #stage:not(.over) .b{aspect-ratio:4/3}
+.feature #stage:not(.over) .a{aspect-ratio:16/9}
+.feature #stage.over .screen{margin:auto}
+.padRow{display:flex;grid-row:3;align-items:center;justify-content:center;gap:clamp(12px,2.3vw,40px);padding:12px 0 2px;--lit:var(--accent)}
+#dualPad{--lit:#9adacb;grid-column:2}
+.padArt{width:clamp(125px,13vw,192px);height:auto}
+.stick{fill:#343840;color:#a7aab2;stroke:currentColor}
+.stick.active{color:var(--lit);fill:#222123}
+.padInfo{min-width:172px;font-size:13px;color:var(--dim)}
+.padInfo strong{display:block;color:var(--fg);font-size:15px}
+.padInfo span{display:block;font-size:12px;margin-bottom:6px}
+.padInfo div{display:flex;justify-content:space-between;gap:8px}
+.padInfo b{font-weight:600;color:var(--lit)}
+.feature .transport{margin-top:12px}
+.feature #stage.over .screen{max-height:clamp(220px,calc(100dvh - 570px),60vh)}
+#openTake{justify-self:end;padding:8px;color:var(--accent);text-decoration:none;font-size:13px;font-weight:600}
+#openTake:hover{text-decoration:underline}
+.feature #marks{justify-content:space-between}
+.feature #marks button{min-height:46px}
+#featureHint{color:var(--dim);font-size:13px;margin:12px 0 4px}
+@media(max-width:970px){
+  .project{display:none}
+}
+@media(max-width:720px){
+  .feature .heading{margin-bottom:6px}
+  .feature .caption{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 6px;height:auto;padding:8px 0;min-width:0}
+  .feature .caption select{margin:0;grid-column:1/3;font-size:12px;width:100%;border:1px solid var(--line);padding:6px 2px}
+  .feature #marks{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:4px}
+  .feature #marks button{padding:6px;font-size:12px}
+  #openTake{margin-left:auto;font-size:12px;padding:6px 2px}
+}
+@media(max-width:510px){
+  header{display:grid;grid-template-columns:1fr auto auto;height:auto;gap:0 10px!important;padding:8px 14px 0!important}
+  .brand{font-size:17px!important;min-height:34px}
+  .brand svg{display:block;width:22px}
+  .tabs{grid-row:2;grid-column:1/-1;height:42px;justify-content:space-between;font-size:14px}
+  .tabs a{justify-content:center;flex:1}
+  #connection{font-size:11px!important;gap:5px}
+  #help{grid-column:3;grid-row:1}
+  .feature #stage:not(.over){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .feature #stage:not(.over) .a{aspect-ratio:4/3}
+}
+@media(min-width:861px) and (max-height:950px){
+  /* Keep playback and the movement shortcuts visible on laptop displays. */
+  .feature main{max-width:min(1640px,calc(max(265px,100dvh - 479px) * 28 / 9 + 2 * var(--pad) + 14px));padding-bottom:8px}
+  .feature .padRow{padding-top:7px;gap:20px}
+  .feature .padArt{width:142px}
+  .feature .heading{margin:12px 0 0}
+  .feature .caption{height:40px}
+  .feature .transport{padding:8px 15px;margin-top:10px}
+  .feature #timeline{margin:0 0 4px}
+  .feature #marks{padding:6px 0}
+  .feature #featureHint{margin:6px 0 0}
+}
+@media(max-width:800px){
+  .padRow{gap:8px}
+  .padInfo{min-width:140px;font-size:12px}
+  .padArt{width:110px}
+}
+@media(max-width:670px){
+  .padRow{flex-direction:column;gap:1px;padding-top:6px}
+  .padArt{width:min(31vw,130px)}
+  .padInfo{width:100%;max-width:175px;min-width:0;font-size:11px}
+  .padInfo strong,.padInfo span{text-align:center}
+  .padInfo span{font-size:11px;margin-bottom:3px}
+  .padInfo strong{font-size:13px}
+  .padInfo div{gap:0}
+}
+@media(max-width:385px){
+  .feature #marks{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+  .feature #marks button{padding:4px 2px;font-size:11px}
+  .feature #marks time{font-size:11px}
+}

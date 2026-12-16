@@ -42,6 +42,16 @@ class InstallTest(unittest.TestCase):
 
 
 class SessionTest(unittest.TestCase):
+    def test_analog_replay(self):
+        replay = launch.replay_bytes()
+        self.assertEqual(replay[:4], b'PAD1')
+        self.assertEqual(len(replay), 4+2*621*4)
+        for i in range(2):
+            block = replay[4+i*621*4:4+(i+1)*621*4]
+            samples = list(struct.iter_unpack('4b',block))
+            self.assertTrue(all(any(s[axis] for s in samples) for axis in range(4)))
+            self.assertTrue(any(abs(s[2])>90 for s in samples))
+
     def test_character_profile_requires_the_mesh_at_launch(self):
         blank = gears.blank_slot(False, True)
         size = gears.payload_size(False, True)

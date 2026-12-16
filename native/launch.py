@@ -1,7 +1,21 @@
 """Supply the PS1 runtime from this PC installation for one isolated run."""
 import subprocess
 import sys
+import json
+from pathlib import Path
 from gears import payload_size, require_game
+
+def replay_bytes():
+    profiles=json.loads((Path(__file__).resolve().parents[1]/'comparador/motion.json').read_text(encoding='utf-8'))
+    out=bytearray(b'PAD1')
+    for name in ('passarela','portao'):
+        samples=profiles[name]['pad']
+        for tick in range(621):
+            axes=next(v[1:] for v in reversed(samples) if v[0]<=tick)
+            if len(axes)!=4 or not all(-127<=a<=127 for a in axes):
+                raise ValueError('Invalid replay input')
+            out.extend(a&255 for a in axes)
+    return bytes(out)
 
 
 def main():
@@ -14,6 +28,11 @@ def main():
     if marcus:
         from marcus import viewer_data
         layers += viewer_data('--lancer' in flags, '--walk' in flags)
+        if '--match' in flags:
+            replay=replay_bytes()
+            if any(layers[-len(replay):]):
+                raise ValueError('No space for the replay')
+            layers=layers[:-len(replay)]+replay
     if len(layers) != payload_size(menu,marcus):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode

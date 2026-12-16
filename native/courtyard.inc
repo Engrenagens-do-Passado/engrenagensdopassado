@@ -1,13 +1,41 @@
-// Fixed heading for the left-stick test. Keep the ground, shadows and
-// skinned character in the same projection. Coordinates here are in 1/64.
+// Shoulder camera. World and skinned coordinates use 1/64 mesh units.
 namespace yard {
-constexpr int lens=252, horizon=76, eye=150, distance=304;
+constexpr int lens=252;
+int centre, pivot, distance, shoulder, tiltCos, tiltSin, horizon, sideSin, sideCos;
+Point actor;
 unsigned triangles=0, peak=0;
-Point project(int x,int y,int z){
-    int depth=z-motion.CameraZ+distance*64;
-    return {160+(x-motion.CameraX-25*64)*lens/depth,horizon+(eye*64-y)*lens/depth,depth,0,0};
+Point rotate(int x,int z){
+    x-=motion.CameraX;
+    z-=motion.CameraZ;
+    return {((x*motion.ViewCos-z*motion.ViewSin)>>10)-shoulder,0,
+            (x*motion.ViewSin+z*motion.ViewCos)>>10};
 }
-Point world(int x,int y,int z){return project(x*64,y*64,z*64);}
+Point tilt(int x,int y,int z){
+    int down=pivot-y;
+    return {x,(down*tiltCos-z*tiltSin)>>10,distance+((z*tiltCos+down*tiltSin)>>10)};
+}
+void setup(bool close){
+    pivot=(close?124:90)*64;
+    distance=(close?200:304)*64;
+    shoulder=(close?45:25)*64;
+    centre=close?151:122;
+    int pitch=(close?960:1780)-motion.Pitch;
+    tiltSin=motion.Wave(pitch);
+    tiltCos=motion.Wave(pitch+16384);
+    horizon=centre-lens*tiltSin/tiltCos;
+    actor=rotate(motion.X,motion.Z);
+}
+Point screen(Point p){
+    return {clamp(160+p.x*lens/p.z,-310,630),clamp(centre+p.y*lens/p.z,-125,365),p.z};
+}
+Point world(int x,int y,int z){
+    Point q=rotate(x*64,z*64);
+    return tilt(q.x,y*64,q.z);
+}
+Point project(int x,int y,int z){
+    Point q=rotate(x,z);
+    return screen(tilt(q.x,y,q.z));
+}
 psyqo::Color rgb(int color){
     return {{.r=uint8_t(color>>16),.g=uint8_t(color>>8),.b=uint8_t(color)}};
 }
@@ -25,15 +53,35 @@ void panel(Point a,Point b,Point c,Point d,int shade,int bucket){
     tri(a,b,c,shade,bucket);
     tri(c,b,d,shade,bucket);
 }
+// Clip the four corners before perspective division. Camera rotation makes
+// the old constant world-Z cut invalid for both pavement and walls.
+void surface(Point a,Point b,Point c,Point d,int color,int order){
+    constexpr int nearPlane=80*64;
+    const Point quad[]={a,b,d,c};
+    Point poly[6],p=c;
+    int count=0,mask=7;
+    for(const auto& q:quad){
+        mask&=(q.z<nearPlane?1:0)|(q.x*3>q.z*2?2:0)|(q.x*3<-q.z*2?4:0);
+    }
+    if(mask)return;
+    for(const auto& q:quad){
+        if((p.z<nearPlane)!=(q.z<nearPlane)){
+            int t=(nearPlane-p.z)*1024/(q.z-p.z);
+            poly[count++]=screen({p.x+((q.x-p.x)*t>>10),p.y+((q.y-p.y)*t>>10),nearPlane});
+        }
+        if(q.z>=nearPlane)poly[count++]=screen(q);
+        p=q;
+    }
+    for(int i=2;i<count;i++)tri(poly[0],poly[i-1],poly[i],color,order);
+}
+Point facade(int x,int y,int z){
+    return world(x*sideCos+z*sideSin,y,z*sideCos-x*sideSin);
+}
 void wall(int x,int y,int z,int w,int h,int shade,int bucket){
-    panel(world(x,y+h,z),world(x+w,y+h,z),world(x,y,z),world(x+w,y,z),shade,bucket);
+    surface(facade(x,y+h,z),facade(x+w,y+h,z),facade(x,y,z),facade(x+w,y,z),shade,bucket);
 }
 void slab(int x,int z,int w,int d,int shade,int bucket){
-    // Everything nearer than this is below the bottom of the image.
-    int nearZ=motion.CameraZ/64-distance+226;
-    if(z+d<=nearZ)return;
-    int front=z<nearZ?nearZ:z;
-    panel(world(x,0,front),world(x+w,0,front),world(x,0,z+d),world(x+w,0,z+d),shade,bucket);
+    surface(world(x,0,z),world(x+w,0,z),world(x,0,z+d),world(x+w,0,z+d),shade,bucket);
 }
 void sky(){
     for(int i=0;i<2;i++){
@@ -42,9 +90,12 @@ void sky(){
         auto& t=f->primitive;
         t=psyqo::Prim::GouraudTriangle(rgb(i?0xf2d1a3:0x566674));
         t.setColorB(rgb(0x566674)).setColorC(rgb(0xf2d1a3));
-        t.setPointA(vertex({i*320,i*103})).setPointB(vertex({320,0})).setPointC(vertex({0,103}));
+        int base=clamp(horizon+20,1,240);
+        t.setPointA(vertex({i*320,i*base})).setPointB(vertex({320,0})).setPointC(vertex({0,base}));
         check(ctx->Insert(*f,255));
     }
+}
+void skyline(){
     // Chimneys across the valley and a closer line of buttresses.
     for(int i=-8;i<=8;i++){
         int x=i*260, h=225+((i*73)&127);
@@ -63,46 +114,38 @@ void sky(){
     }
 }
 void parapet(){
-    for(int i=-3;i<=3;i++){
-        int x=i*192-96;
-        wall(x,0,720,192,110,0x414345,237);
-        wall(x+10,18,720,172,74,0x32363a,236);
-        wall(x+10,76,720,172,16,0x282e32,235);
-        wall(x,102,720,192,8,0x90877c,234);
-        wall(x-14,0,715,28,137,0x585856,233);
-        wall(x-18,129,715,36,10,0xa39882,232);
-        wall(x-8,83,715,16,25,0x201e1d,232);
-        wall(x-4,87,715,8,16,0xffb661,231);
-    }
-    for(int side=-1;side<=1;side+=2){
-        int x=side*592;
-        // The side walls stay outside the walkable area.
-        int nearZ=motion.CameraZ/64-distance+100;
-        for(int z=-960;z<720;z+=240){
-            if(z+240<=nearZ)continue;
-            int s=z<nearZ?nearZ:z;
-            if(ab(x-25-motion.CameraX/64)*lens>(z+240-motion.CameraZ/64+distance)*162)continue;
-            auto strip=[&](int bottom,int top,int color,int order){
-                panel(world(x,top,s),world(x,top,z+240),world(x,bottom,s),world(x,bottom,z+240),color,order);
-            };
-            strip(0,98,0x363d43,230);
-            strip(86,98,0x807b73,229);
-            strip(9,23,0x20272c,229);
-            if(z>=nearZ)wall(x-19,0,z,38,123,0x46494c,228);
-        }
+    for(int x=-960;x<960;x+=192){
+        auto p=facade(x+96,50,960);
+        if(p.z < -100*64 || ab(p.x)>p.z*2/3+180*64)continue;
+        wall(x,0,960,192,110,0x414345,237);
+        wall(x+10,18,960,172,74,0x32363a,236);
+        wall(x+10,76,960,172,16,0x282e32,235);
+        wall(x,102,960,192,8,0x90877c,234);
+        wall(x-14,0,955,28,137,0x585856,233);
+        wall(x-18,129,955,36,10,0xa39882,232);
+        wall(x-8,83,955,16,25,0x201e1d,232);
+        wall(x-4,87,955,8,16,0xffb661,231);
     }
 }
 void render(){
     triangles=0;
     sky();
-    parapet();
+    for(int i=0;i<4;i++){
+        sideCos=(i==0)-(i==2);
+        sideSin=(i==1)-(i==3);
+        // At most three sides of the surrounding architecture can be in view.
+        if(sideCos*motion.ViewCos+sideSin*motion.ViewSin<-690)continue;
+        skyline();
+        parapet();
+    }
     // Dark mortar, staggered paving, brass lane inlays and distance marks.
     panel({0,horizon},{320,horizon},{0,240},{320,240},0x303439,251);
-    for(int j=-6;j<5;j++){
+    for(int j=-7;j<7;j++){
         int z=j*144;
-        if(z+144<motion.CameraZ/64-78)continue;
-        for(int i=-4;i<=3;i++){
+        for(int i=-6;i<=5;i++){
             int x=i*192+(j&1)*96;
+            auto q=world(x+96,0,z+72);
+            if(q.z< -48*64 || ab(q.x)>q.z*2/3+204*64)continue;
             int tone=(i*13+j*7)&3;
             int color=0x555659+tone*0x030302;
             slab(x+1,z+1,189,141,color,250);
@@ -114,7 +157,10 @@ void render(){
         }
         slab(-5,z+32,10,56,0x89877e,247);
     }
-    for(int i=-4;i<4;i++)slab(i*144,-632,120,11,0xbb8b53,247);
+    for(int i=-4;i<4;i++)for(int side=-1;side<=1;side+=2){
+        slab(i*144,side*624,120,11,0xbb8b53,247);
+        slab(side*544,i*144,11,120,0xbb8b53,247);
+    }
     for(int ring=0;ring<2;ring++){
         int w=ring?34:52, d=ring?38:52;
         Point centre=project(motion.X,0,motion.Z);

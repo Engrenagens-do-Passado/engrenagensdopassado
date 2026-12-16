@@ -53,16 +53,23 @@ const checkpoints=[
   [3217,'Escurecimento'],[3284,'Retorno ao jogo']
 ]
 const frameTime=n=>n*frame+.001
+// Independent longplay excerpts. The route is timed by tools/capture.py.
+let excerpts
+const featureRoute=hash=>/^#features(?:\/|@|$)/.test(hash)
+const showingFeatures=()=>featureRoute(location.hash)
+const clockTime=t=>row?.feature?Math.max(0,t-row.start):t
 let visibleMarks=[]
 function showMarks() {
   const marks=$('marks')
-  visibleMarks=checkpoints.filter(([n])=>frameTime(n)>=row.start && frameTime(n)<end)
+  const cues=row.feature && excerpts[row.feature].cues
+  visibleMarks=row.feature?cues.map(([tick,label])=>[Math.ceil((row.start+tick/30)/frame),label]):
+    checkpoints.filter(([n])=>frameTime(n)>=row.start && frameTime(n)<end)
   marks.hidden=!visibleMarks.length
   marks.replaceChildren()
-  for(const [n,label] of visibleMarks) {
+  for(const [index,[n,label]] of visibleMarks.entries()) {
     const button=document.createElement('button')
     const time=document.createElement('time')
-    time.textContent=stamp(n*frame)
+    time.textContent=stamp(row.feature?cues[index][0]/30:n*frame)
     button.title='Quadro '+n+' · '+label
     button.dataset.frame=n
     button.append(time,label)
@@ -187,6 +194,7 @@ function select(id,at) {
   if (innerWidth<=860) window.scrollTo(0,0)
 }
 function move(delta) {
+  if(row.feature)return
   const next=doc.rows[doc.rows.indexOf(row)+delta]
   if (next) select(next.id)
 }
@@ -209,6 +217,7 @@ function capture(src,name) {
   ps.playbackRate=ref.playbackRate
   ps.hidden=!linked
   $('empty').hidden=linked
+  $('empty').querySelector('strong').textContent=row?.feature?'Sem gravação de locomoção':'Sem captura de PS1'
   $('outside').hidden=true
   $('details').textContent=localURL?'Prévia local':!linked?'Pendente':technical(name)?'Teste técnico · 400% · 8 MB · 60 fps':'Captura'
   $('clipname').textContent=!localURL && technical(name)?name+' · Teste técnico':name
@@ -216,12 +225,12 @@ function capture(src,name) {
   $('overlay').title=linked?'Sobrepor os vídeos':'Vincule uma captura para sobrepor'
   if (!linked) mode(false)
   for (const id of ['offset','plus','minus']) $(id).disabled=!linked
-  $('offset').value=row.offset.toFixed(3)
+  $('offset').value=(row?.offset??0).toFixed(3)
 }
 function sync(force=false) {
-  if (!linked || !ps.readyState) return
+  if (!linked || !row || !ps.readyState) return
   const t=ref.currentTime-row.start+(localURL?+$('offset').value:row.offset)
-  const outside=t<0 || t>=ps.duration
+  const outside=t<-.001 || t>=ps.duration+(row.feature ? .05 : 0)
   $('outside').hidden=!outside
   const play=running && !buffering && !outside && !ref.seeking && !ref.paused
   if (!play) ps.pause()
@@ -230,11 +239,13 @@ function sync(force=false) {
   if (play && ps.paused) ps.play().catch(e=>{if(e.name!=='AbortError') pause()})
 }
 function display(t) {
+  if(row.feature)displayPads(t-row.start)
   const current=Math.floor(t/frame)
   // Show the frame timestamp while parked at a checkpoint.
   const shown=Math.abs(t-frameTime(current))<.00001 ? current*frame : t
+  const selected=row.feature?(visibleMarks.findLast(([n])=>n<=current)??visibleMarks[0])[0]:current
   for (const button of $('marks').children) {
-    const active=Number(button.dataset.frame)===current
+    const active=Number(button.dataset.frame)===selected
     if (active!==button.hasAttribute('aria-current')) {
       if (active) button.setAttribute('aria-current','true')
       else button.removeAttribute('aria-current')
@@ -242,8 +253,8 @@ function display(t) {
   }
   bar.value=t
   bar.style.setProperty('--fill',100*(t-row.start)/(end-row.start)+'%')
-  $('now').textContent=stamp(shown)
-  bar.setAttribute('aria-valuetext',stamp(shown))
+  $('now').textContent=stamp(clockTime(shown))
+  bar.setAttribute('aria-valuetext',stamp(clockTime(shown)))
   $('split').disabled=t<row.start+.1 || t>end-.1
 }
 function seek(t) {
@@ -326,7 +337,7 @@ $('search').oninput=()=>renderList()
 $('filter').onclick=()=>{pressed('filter',onlyLinked=!onlyLinked);renderList(true)}
 
 async function save(action,data) {
-  if (busy) return
+  if (busy || row.feature) return
   busy=true
   const id=row.id, at=ref.currentTime
   $('save').disabled=true
@@ -429,7 +440,7 @@ $('change').onclick=$('link').onclick=()=>{
 }
 $('help').onclick=()=>modal('Atalhos de teclado',
   '<p>Espaço · Reproduzir ou pausar</p><p>← / → · Voltar ou avançar 1 segundo</p>'+
-  '<p>Vírgula / ponto · Quadro anterior ou próximo</p><p>↑ / ↓ · Alvo anterior ou próximo</p>'+
+  '<p>Vírgula / ponto · Quadro anterior ou próximo</p>'+(row?.feature?'':'<p>↑ / ↓ · Alvo anterior ou próximo</p>')+
   '<p>[ / ] · Ponto anterior ou próximo</p>'+
   '<p>L · Repetir alvo</p><p>O · Alternar sobreposição</p><p>Esc · Fechar janela</p>')
 document.addEventListener('keydown',e=>{
@@ -445,6 +456,162 @@ document.addEventListener('keydown',e=>{
 const player=$('player')
 let takes=[], take, takeTag='', fetchingTakes=false, lastCompare='#intro'
 const showingTakes=()=>location.hash==='#footage' || location.hash.startsWith('#footage/')
+let review,featureAt=0
+// Both drawings read the same signed stick samples sent to the PS1 replay.
+// A command is held until the next sample. No button presses are inferred.
+function drawPad(id,xbox){
+  const host=$(id)
+  const shape=xbox?
+    'M15 39 Q20 8 40 9 L64 12 Q80 6 96 12 L120 9 Q140 8 145 39 C154 69 155 91 141 92 Q133 93 113 69 Q80 62 47 69 Q27 93 19 92 C5 91 6 69 15 39Z':
+    'M19 25 Q21 10 39 12 L121 12 Q139 10 141 25 L155 78 Q158 92 147 94 Q139 96 133 86 L116 66 Q105 76 94 64 L66 64 Q55 76 44 66 L27 86 Q21 96 13 94 Q2 92 5 78Z'
+  const sticks=xbox?[[37,33],[101,55]]:[[55,58],[105,58]]
+  const dpad=xbox?'56 55':'36 35'
+  const button=(i,color,glyph)=>{
+    const [x,y]=[[0,-11],[11,0],[0,11],[-11,0]][i]
+    return '<g transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
+      (xbox?'<text text-anchor="middle" y="2.8" fill="'+color+'" font-size="8" font-weight="700">'+glyph+'</text>':
+      '<path d="'+glyph+'" fill="none" stroke="'+color+'" stroke-width="1.3"/>')+'</g>'
+  }
+  const faces=xbox?
+    [['#f4ca56','Y'],['#ef765e','B'],['#90cb83','A'],['#7cbdfa','X']]:
+    [['#75ccbf','M0 -3L3 2H-3Z'],['#ed7775','M-3 0a3 3 0 1 1 6 0a3 3 0 1 1 -6 0'],['#8ab0e8','M-2.5 -2.5L2.5 2.5M-2.5 2.5L2.5 -2.5'],['#eeb0cd','M-2.5 -2.5h5v5h-5Z']]
+  host.innerHTML='<svg class="padArt" viewBox="0 0 160 100" aria-hidden="true">'+
+    '<path d="M23 20L29 5Q40 1 50 6L52 18 M108 18L110 6Q120 1 131 5L137 20" fill="#434852" stroke="#747881"/>'+
+    '<path d="'+shape+'" stroke="'+(xbox?'#ecece4':'#858894')+'" stroke-width="1.3" fill="'+(xbox?'#cbcdd0':'#464951')+'"/>'+
+    '<g transform="translate('+dpad+')"><circle r="14" fill="#252932"/><path d="M-4 -11H4V-4H11V4H4V11H-4V4H-11V-4H-4Z" fill="#666c75" stroke="#888d96"/></g>'+
+    '<g transform="translate(123 34)">'+faces.map(([c,g],i)=>button(i,c,g)).join('')+'</g>'+
+    '<path d="M59 31h7v4h-7z M93 30l8 3-8 3z" fill="#1b1d24"/>'+
+    (xbox?'<circle cx="80" cy="29" r="8" fill="#525860" stroke="#f0f1ec"/><circle cx="80" cy="29" r="4" fill="#a0b694"/>':
+      '<path d="M73 26h14v5H73zM73 45h14v5H73z" fill="#23262a"/><circle cx="80" cy="53" r="1.5" fill="#cb6765"/>')+
+    sticks.map(([x,y])=>'<g transform="translate('+x+' '+y+')"><circle r="13.6" fill="#101216" stroke="#888b93"/>'+
+      '<g class="stick"><circle r="9" stroke-width="1.7"/><circle r="5.8" fill="none" stroke="currentColor" opacity=".42"/></g></g>').join('')+
+    '</svg><div class="padInfo"><strong>'+(xbox?'Xbox 360':'DualShock')+'</strong><span>'+(xbox?'Entrada estimada':'Comandos reproduzidos')+'</span>'+
+    '<div>Movimento <b></b></div><div>Câmera <b></b></div></div>'
+  const caps=host.querySelectorAll('.stick'), labels=host.querySelectorAll('b')
+  return axes=>{
+    for(let i=0;i<2;i++){
+      const x=axes[1+2*i],y=axes[2+2*i]
+      const cap=caps[i]
+      cap.setAttribute('transform','translate('+(x*6/127)+' '+(-y*6/127)+')')
+      cap.classList.toggle('active',!!(x||y))
+      const direction=Math.round(Math.atan2(x,y)*4/Math.PI)
+      const headings=['Frente','Frente dir.','Direita','Trás dir.','Trás','Trás esq.','Esquerda','Frente esq.']
+      const looking=['Cima','Cima dir.','Direita','Baixo dir.','Baixo','Baixo esq.','Esquerda','Cima esq.']
+      labels[i].textContent=x||y?(i?looking:headings)[(direction+8)%8]:(i?'Fixa':'Parado')
+    }
+  }
+}
+const controllers=[drawPad('xboxPad',true),drawPad('dualPad',false)]
+let lastAxes
+function displayPads(elapsed){
+  const pad=excerpts[row.feature].pad
+  const tick=Math.max(0,Math.floor(elapsed*30+1e-5))
+  const axes=pad.findLast(sample=>sample[0]<=tick)
+  if(lastAxes===axes)return
+  lastAxes=axes
+  for(const draw of controllers)draw(axes)
+}
+function featureTake(){
+  // The library is newest first. Skip raw, diagnostic and free-play takes.
+  const options=$('takeChoice')
+  const matches=[...options.options].map(option=>{
+    const suffix=option.value==='walk-clean'?'-clean':''
+    const test=new RegExp('Z-walk-'+row.feature+suffix+'-[a-f0-9]{12}\\.mp4$')
+    const hit=takes.find(t=>!t.diagnostic && t.key.startsWith('walk/') && test.test(t.key))
+    option.disabled=!hit
+    return hit
+  })
+  const item=matches[options.selectedIndex]||matches.find(Boolean)
+  if(item)options.selectedIndex=matches.indexOf(item)
+  const src=item?'/footage/'+item.key:''
+  if((ps.getAttribute('src')||'')!==src || !row.clip){
+    row.clip=item?.key||''
+    capture(src,row.clip)
+  }
+  $('openTake').hidden=!item
+  $('dualPad').hidden=!item
+  if(item)$('openTake').href='#footage/'+item.key
+}
+function featureLayout(on){
+  $('compareView').classList.toggle('feature',on)
+  $('sourceName').textContent=on?'Longplay':'Referência'
+  for(const id of ['referenceChoice','takeChoice','featureHint','xboxPad','dualPad'])$(id).hidden=!on
+  for(const id of ['sourceDetail','details','change','link','prev','next','edit','split','note'])$(id).hidden=on
+  $('marks').setAttribute('aria-label',on?'Movimentação e câmera':'Pontos de revisão')
+  if(!on)$('openTake').hidden=true
+}
+async function openFeature(){
+  pause()
+  if(!excerpts){
+    try{
+      const response=await fetch('/api/motion',{cache:'no-store'})
+      if(!response.ok)throw Error()
+      excerpts=await response.json()
+    }catch{
+      notice('Falha ao carregar os comandos. Recarregue a página.')
+      return
+    }
+    if(!showingFeatures())return
+  }
+  if(!row?.feature){
+    // Retain a local preview and its unsaved alignment between tabs.
+    if(row)review={id:row.id,time:ref.currentTime,over:!$('blend').hidden,
+      localURL,name:$('clipname').textContent,offset:$('offset').value}
+    localURL=''
+    mode(false)
+    featureLayout(true)
+  }
+  const [id,num]=location.hash.slice(1).split('@')
+  const choice=id==='features/portao'?'portao':'passarela'
+  const {start}=excerpts[choice]
+  row={feature:choice,id:choice==='portao'?'features/portao':'features',start,offset:0}
+  end=start+20.7
+  $('referenceChoice').value=choice
+  $('title').textContent='Marcus · Movimentação e Câmera'
+  bar.min=start
+  bar.max=end
+  $('start').textContent=stamp(0)
+  $('end').textContent=stamp(end-start)
+  showMarks()
+  featureTake()
+  const n=Number(num)
+  const marked=Number.isSafeInteger(n) && frameTime(n)>=start && frameTime(n)<end
+  const at=marked?frameTime(n):start+clamp(featureAt,0,end-start)
+  if(!ref.src)ref.src='/media/reference.mp4#t='+at
+  seek(at)
+  if(marked)history.replaceState(null,'','#'+row.id+'@'+n)
+  $('featuresTab').href=location.hash
+  loadTakes()
+}
+function leaveFeature(){
+  featureLayout(false)
+  pause()
+  mode(false)
+  row=undefined
+  if(!review){
+    capture('','')
+    $('title').textContent='Carregando…'
+    return false
+  }
+  const state=review
+  review=undefined
+  if(lastCompare!==location.hash){
+    if(state.localURL)URL.revokeObjectURL(state.localURL)
+    return false
+  }
+  renderTarget(Math.max(0,doc.rows.findIndex(r=>r.id===state.id)),true)
+  capture(state.localURL||clipURL(doc,row.clip),state.localURL?state.name:row.clip)
+  if(state.localURL)$('offset').value=state.offset
+  mode(state.over && linked)
+  ref.currentTime=state.time
+  display(state.time)
+  sync(true)
+  return true
+}
+$('referenceChoice').onchange=()=>{
+  location.hash=$('referenceChoice').value==='portao'?'#features/portao':'#features'
+}
+$('takeChoice').onchange=featureTake
 const groups={walk:'Locomoção',lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
 const namesOfTakes={marcus:'Marcus · 7 animações',clean:'Marcus · Sem HUD',idle:'Em repouso',walk:'Caminhada',
   run:'Corrida',roadie:'Corrida baixa',kick:'Chute',rise:'Levantar',headset:'Comunicador',
@@ -454,6 +621,8 @@ function takeName(item) {
   const name=file.slice(17,-17)
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    const route=name.match(/^walk-(passarela|portao)(-clean)?$/)
+    if(route)return 'Movimentação e Câmera · '+(route[1]==='portao'?'Portão':'Passarela')+(route[2]?' · Sem painel':'')
     if(name==='walk-session')return 'Locomoção · Sessão livre'
     return name==='walk-clean'?'Locomoção · Sem HUD':'Marcus · Analógico esquerdo'
   }
@@ -525,7 +694,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(marcus|lancer|walk)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-passarela|walk-portao)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)
@@ -536,44 +705,54 @@ async function loadTakes() {
   try{
     const res=await fetch('/api/footage',{cache:'no-store',signal:AbortSignal.timeout(8000),
       headers:takeTag?{'If-None-Match':takeTag}:{}})
-    if(!showingTakes())return
+    if(!showingTakes() && !showingFeatures())return
     if(!res.ok && res.status!==304)throw Error()
     connection('Linux conectado')
     if(res.status===304) return
     const videos=await res.json()
-    if(!showingTakes())return
+    if(!showingTakes() && !showingFeatures())return
     takes=videos
     takeTag=res.headers.get('ETag')||''
-    showTakes()
+    if(showingFeatures() && row?.feature)featureTake()
+    else if(showingFeatures())return
+    else showTakes()
   }catch{
-    if(showingTakes())connection('Reconectando…',false)
+    if(showingTakes() || showingFeatures())connection('Reconectando…',false)
   }finally{fetchingTakes=false}
 }
 player.onloadedmetadata=showInfo
 player.onerror=()=>{$('takeInfo').textContent='Não foi possível abrir este vídeo.'}
 $('takeFilter').onchange=()=>showTakes(true)
 function workspace(){
-  const browse=showingTakes()
+  const browse=showingTakes(), feature=showingFeatures()
   const returning=!$('footageView').hidden
   $('compareView').hidden=browse
   $('footageView').hidden=!browse
   $('help').hidden=browse
-  $(browse?'footageTab':'compareTab').setAttribute('aria-current','page')
-  $(browse?'compareTab':'footageTab').removeAttribute('aria-current')
+  for(const id of ['compareTab','featuresTab','footageTab'])$(id).removeAttribute('aria-current')
+  $(browse?'footageTab':feature?'featuresTab':'compareTab').setAttribute('aria-current','page')
+  $('compareTab').href=lastCompare
   if(browse){
     pause()
-    $('compareTab').href=lastCompare
+    if(location.hash.startsWith('#footage/') && !location.hash.startsWith('#footage/'+$('takeFilter').value+'/'))
+      $('takeFilter').value=''
     if(takes.length)showTakes()
     loadTakes()
   }else{
     player.pause()
-    if(doc && (!returning || lastCompare!==location.hash))openLink()
+    if(feature)return openFeature()
+    const fromFeature=row?.feature
+    const restored=fromFeature && leaveFeature()
+    if(doc && !restored && (fromFeature || !returning || lastCompare!==location.hash))openLink()
     refresh()
   }
 }
 window.addEventListener('hashchange',e=>{
   const old=new URL(e.oldURL).hash
-  if(!old.startsWith('#footage'))lastCompare=old||'#title'
+  if(featureRoute(old)){
+    if(row?.feature)featureAt=ref.currentTime-row.start
+    $('featuresTab').href=old
+  }else if(!old.startsWith('#footage'))lastCompare=old||'#title'
   workspace()
 })
 // Keep the reference clock and all playback controls intact during live updates.
@@ -613,7 +792,7 @@ function refreshTargets(data) {
 
 let etag='', polling=false, retrying=false
 async function refresh() {
-  if (showingTakes()) return loadTakes()
+  if (showingTakes() || showingFeatures()) return loadTakes()
   if (polling || busy || document.hidden) return
   const before=doc
   polling=true
@@ -622,7 +801,7 @@ async function refresh() {
       headers:etag?{'If-None-Match':etag}:{}})
     if (res.status!==304 && !res.ok) throw Error('HTTP '+res.status)
     const data=res.status===304?null:await res.json()
-    if (busy || doc!==before || showingTakes()) return
+    if (busy || doc!==before || showingTakes() || showingFeatures()) return
     if (retrying || !doc) connection('Linux conectado')
     retrying=false
     if (!data) return

@@ -132,6 +132,16 @@ class ReviewTest(TestCase):
         takes = json.loads(self.request('/api/footage'))
         self.assertEqual(len([t for t in takes if t['key'].startswith('walk/')]),3)
 
+    def test_motion(self):
+        routes = json.loads(self.request('/api/motion'))
+        self.assertEqual(set(routes), {'passarela','portao'})
+        for route in routes.values():
+            ticks = [sample[0] for sample in route['pad']]
+            self.assertEqual(ticks,sorted(set(ticks)))
+            self.assertEqual(ticks[0],0)
+            self.assertLess(ticks[-1],621)
+            self.assertTrue(all(n in ticks for n,label in route['cues']))
+
     def test_trimmed_start(self):
         doc = self.request()
         doc['rows'][0]['start'] = 3.125

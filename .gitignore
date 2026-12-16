@@ -30,6 +30,7 @@
 !/tools/*.py
 !/comparador/*.py
 !/comparador/*.js
+!/comparador/motion.json
 !/comparador/*.html
 !/comparador/*.css
 !/comparador/*.md

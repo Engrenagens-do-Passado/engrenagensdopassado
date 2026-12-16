@@ -21,6 +21,12 @@ int clip=0, step=0, angle=36, zoom=0, elevation=0, previousButtons=0;
 bool spin=false, paused=false, info=true;
 unsigned drawn=0, maximum=0, dropped=0;
 Engrenagens::Walk motion{};
+constexpr int duration=621;
+struct Axes { int8_t lx,ly,rx,ry; };
+const Axes* replay=nullptr;
+int route=0, cursor=-1;
+unsigned padHash=0;
+bool pulse=false;
 #include "courtyard.inc"
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
@@ -46,6 +52,12 @@ void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     if(header->walk){
         motion.Begin();
         angle=512;
+        const uint8_t* tail=block.Data+block.Length-4-2*duration*sizeof(Axes);
+        if(tail[0]=='P' && tail[1]=='A' && tail[2]=='D' && tail[3]=='1'){
+            check(reinterpret_cast<const uint8_t*>(animation+total*header->joints)<=tail);
+            replay=reinterpret_cast<const Axes*>(tail+4);
+            ramsyscall_printf("ENG_MATCH ready=1\n");
+        }
         ramsyscall_printf("ENG_WALK ready=1\n");
     }
     for(int i=0;i<header->vertices;++i)
@@ -71,10 +83,33 @@ void tick(int buttons,const Sample& s){
     const int edge=buttons&~previousButtons;
     previousButtons=buttons;
     if(header->walk){
+        if(replay){
+            if(edge&(Siege::Triangle|Siege::X)){
+                route=(edge&Siege::X)?1:0;
+                cursor=-7;
+                padHash=2166136261u;
+                motion.Begin();
+                motion.X=motion.CameraX=(route?0:-340)*64;
+                motion.Z=motion.CameraZ=(route?-455:-430)*64;
+            }
+            if(edge&Siege::Square)info=!info;
+            if(cursor==-1 && !pulse)return;
+            pulse=cursor<0 || (cursor>=duration && cursor<duration+7);
+            if(cursor>=0 && cursor<duration){
+                const Axes& a=replay[route*duration+cursor];
+                motion.Tick(a.lx,a.ly,a.rx,a.ry);
+                const auto* raw=reinterpret_cast<const uint8_t*>(&a);
+                for(int i=0;i<4;i++)padHash=(padHash^raw[i])*16777619u;
+                if(cursor==duration-1)ramsyscall_printf("ENG_MATCH route=%d hud=%d hash=%u yaw=%d pitch=%d dropped=%u\n",
+                    route,int(info),padHash,motion.Yaw,motion.Pitch,dropped);
+            }
+            if(cursor<duration+7)++cursor;
+            return;
+        }
         if(edge&Siege::Start)paused=!paused;
         if(edge&Siege::Square)info=!info;
         if(edge&Siege::L3)motion.Begin();
-        if(!paused)motion.Tick(s.lx,s.ly);
+        if(!paused)motion.Tick(s.lx,s.ly,s.rx,s.ry);
         return;
     }
     if(edge&(Siege::X|Siege::Circle)){
@@ -136,7 +171,10 @@ void render(){
     for(int n=0;n<clip;++n)frame+=header->lengths[n];
     const bool walking=header->walk;
     const Pose* joints=walking?walkingPose():animation+frame*header->joints;
-    const int c=sine(angle+256), s=sine(angle);
+    if(walking)yard::setup(replay!=nullptr);
+    int viewYaw=motion.Facing-motion.Yaw;
+    const int c=walking?-motion.Wave(viewYaw+16384):sine(angle+256);
+    const int s=walking?-motion.Wave(viewYaw):sine(angle);
     // Bound the complete silhouette across the turntable, including raised poses.
     constexpr int lens[]={410,410,410,410,355,370,382};
     const int focal=lens[clip]+zoom;
@@ -160,12 +198,13 @@ void render(){
         auto& dst=viewPoints[i];
         if(walking){
             // In the source rig positive X goes toward the character's left.
-            auto at=yard::project(motion.X-p.x,p.z,motion.Z+p.y);
+            auto at=yard::screen(yard::tilt(yard::actor.x+side,p.z,yard::actor.z-forward));
             dst.x=at.x;dst.y=at.y;
+            dst.z=yard::distance-at.z;
         }else{
             dst.x=160-side*focal/depth;dst.y=120-(p.z-height*64)*focal/depth;
+            dst.z=forward;
         }
-        dst.z=forward;
         dst.color=psyqo::Color{{.r=uint8_t(key+5),.g=uint8_t(key+rim/6),.b=uint8_t(key+rim/2)}};
     }
     drawn=0;
@@ -192,13 +231,16 @@ void render(){
     if(walking){
         used=drawn;
         yard::render();
+        // Boundary pulse is present only in the raw capture. The published
+        // clip starts at the first input tick and ends before the next pulse.
+        if(pulse)rect(16,24,24,24,0x00ffff,1);
         if(!analog)center(212,"ATIVE O ANALOGICO",ivory);
         else if(paused)center(212,"PAUSA",ivory);
         if(seq%12==0){
             ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u\n",
                 seq,motion.X,motion.Z,motion.Weight,motion.Phase,motion.Speed,int(paused),int(info),dropped);
         }
-        if(seq%90==0)ramsyscall_printf("ENG_WALK peak=%u scene=%u\n",maximum,yard::peak);
+        if(seq%90==0)ramsyscall_printf("ENG_WALK peak=%u scene=%u yaw=%d pitch=%d\n",maximum,yard::peak,motion.Yaw,motion.Pitch);
         return;
     }
     // Quads belong to the UI pass. Keep this backdrop in the 3D ordering table.

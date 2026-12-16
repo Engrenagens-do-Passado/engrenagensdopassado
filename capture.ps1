@@ -1,6 +1,7 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match)
 $ErrorActionPreference='Stop'
-if($Play){$Walk=$true}
+if($Play -and $Match){throw 'Escolha -Play ou -Match.'}
+if($Play -or $Match){$Walk=$true}
 if($Walk){$Lancer=$true}
 if($Lancer){$Marcus=$true}
 python -B "$PSScriptRoot/native/gears.py"
@@ -51,6 +52,10 @@ if(!$Retail){
         $flag+=' --walk'
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
         if($Play){$flag+=' --play'; $files='session.mp4'}
+        if($Match){
+            $flag+=' --match'
+            $files='passarela.mp4','portao.mp4','passarela-clean.mp4','portao-clean.mp4'
+        }
     }
     if($Menu){
         $flag='--dev8 --menu --video'
@@ -67,6 +72,7 @@ try {
     if($Marcus){$launchArgs+='--marcus'}
     if($Lancer){$launchArgs+='--lancer'}
     if($Walk){$launchArgs+='--walk'}
+    if($Match){$launchArgs+='--match'}
     python -B "$PSScriptRoot/native/launch.py" @launchArgs
 } finally {
     $env:PYTHONPATH=$previousPyPath

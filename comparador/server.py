@@ -154,6 +154,8 @@ class Review(BaseHTTPRequestHandler):
             return self.reply(json.loads(STATE.read_text(encoding='utf-8')))
         if url == '/api/footage':
             return self.json_response(library())
+        if url == '/api/motion':
+            return self.json_response(json.loads((APP/'motion.json').read_text(encoding='utf-8')))
         if url.startswith('/footage/') and TAKE.fullmatch(url[9:]):
             path, mime = FOOTAGE/url[9:], 'video/mp4'
         elif url.startswith('/poster/') and TAKE.fullmatch(url[8:]):

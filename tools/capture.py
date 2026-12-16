@@ -8,6 +8,7 @@ menu="--menu" in sys.argv
 marcus="--marcus" in sys.argv
 walk="--walk" in sys.argv
 play="--play" in sys.argv
+match_inputs="--match" in sys.argv
 if play and not (walk and marcus and dev8 and '--video' in sys.argv):
     raise RuntimeError('Play requires the PS1 walking profile')
 game="dev8" if dev8 else "bastiao"
@@ -106,6 +107,10 @@ if play:
 LRight = SDL-0/+LeftX
 LUp = SDL-0/-LeftY
 LDown = SDL-0/+LeftY
+RLeft = SDL-0/-RightX
+RRight = SDL-0/+RightX
+RUp = SDL-0/-RightY
+RDown = SDL-0/+RightY
 Square = SDL-0/X
 L3 = SDL-0/LeftStick
 Start = SDL-0/Start
@@ -172,6 +177,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             time.sleep(11)
         if walk and 'ENG_WALK ready=1' not in log_text:
             raise RuntimeError('Rebuild the PS1 template with -Walk')
+        if match_inputs and 'ENG_MATCH ready=1' not in log_text:
+            raise RuntimeError('Missing analog reference. Rebuild with -Walk.')
         if marcus and not walk:
             snap('model')
         if '--video' in sys.argv:
@@ -184,6 +191,11 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 if play:
                     from walk_window import show
                     show(window,key,proc)
+                elif match_inputs:
+                    time.sleep(.6)
+                    for button in ('t','x','zt','x'):
+                        hold(button,.15)
+                        time.sleep(21.75)
                 elif walk:
                     start=time.monotonic()
                     def at(seconds):
@@ -354,6 +366,38 @@ if marcus:
     shots=[]
     if play:
         sp.run(['ffmpeg','-v','error','-y','-i','test.mp4','-c','copy','-movflags','+faststart','session.mp4'],check=True)
+    elif match_inputs:
+        expected=[]
+        for route in range(2):
+            h=2166136261
+            start=len(layers)-2*621*4+route*621*4
+            for byte in layers[start:start+621*4]:
+                h=((h^byte)*16777619)&0xffffffff
+            expected.append(h)
+        rows=[tuple(map(int,v)) for v in re.findall(
+            r'ENG_MATCH route=(\d) hud=(\d) hash=(\d+) yaw=\d+ pitch=-?\d+ dropped=(\d+)',runtime)]
+        print('Analog input checks from PS1',rows,flush=True)
+        if rows!=[(i,hud,expected[i],0) for hud in (1,0) for i in range(2)]:
+            raise RuntimeError('PS1 input sequence mismatch or dropped geometry')
+        # Use the displayed frame boundaries, not the host keystroke time.
+        pixels=sp.check_output(['ffmpeg','-v','error','-i','test.mp4','-vf','crop=12:12:48:48,scale=1:1',
+            '-pix_fmt','rgb24','-f','rawvideo','-'])
+        pulses=[]
+        for i,(r,g,b) in enumerate(zip(pixels[::3],pixels[1::3],pixels[2::3])):
+            if r<70 and g>185 and b>185:
+                if not pulses or i>pulses[-1][1]+2:pulses.append([i,i+1])
+                else:pulses[-1][1]=i+1
+        pulses=[v for v in pulses if v[1]-v[0]>=5]
+        print('Timing boundaries',pulses,flush=True)
+        if len(pulses)!=8:raise RuntimeError('Expected four bracketed input passes')
+        for i,name in enumerate(('passarela','portao','passarela-clean','portao-clean')):
+            first,last=pulses[2*i][1],pulses[2*i+1][0]
+            if abs((last-first)-1242)>45:raise RuntimeError('Unstable emulation clock')
+            filters=(f'trim=end_frame={last-first},setpts=(PTS-STARTPTS)*1242/{last-first},'
+                     'fps=60,tpad=stop_mode=clone:stop_duration=0.1,setsar=1')
+            sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-vf',filters,
+                    '-frames:v','1242','-an','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
+                    '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     elif walk:
         samples=[tuple(map(int,row)) for row in re.findall(
             r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=(\d+) phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+)',runtime)]

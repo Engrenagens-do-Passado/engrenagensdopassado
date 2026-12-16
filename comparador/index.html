@@ -14,6 +14,7 @@
   <span class="project">Gears of War <span>2006</span></span>
   <div class="tabs" role="navigation" aria-label="Seções">
     <a href="#intro" id="compareTab" aria-current="page">Comparar</a>
+    <a href="#features" id="featuresTab">Features</a>
     <a href="#footage" id="footageTab">Footage</a>
   </div>
   <span id="connection" role="status">Conectando…</span>
@@ -33,14 +34,27 @@
     <div class="switch"><button id="pair" data-icon="pair" aria-pressed="true">Lado a lado</button><button id="overlay" data-icon="layers" aria-pressed="false">Sobrepor</button></div>
   </div>
   <section id="stage" aria-label="Comparador">
-    <div class="caption original"><b>A</b> Referência <span>Xbox 360 · 29,97 fps</span></div>
+    <div class="caption original"><b>A</b> <strong id="sourceName">Referência</strong> <span id="sourceDetail">Xbox 360 · 29,97 fps</span>
+      <select id="referenceChoice" aria-label="Trecho do longplay" hidden>
+        <option value="passarela">Passarela · 29:34</option>
+        <option value="portao">Portão · 1:25:04</option>
+      </select>
+    </div>
     <div class="screen a"><video id="ref" playsinline muted preload="metadata"></video></div>
-    <div class="caption ps"><b>B</b> PS1 <span id="details"></span><button id="change" title="Escolher captura" data-icon="folder"></button></div>
+    <div class="caption ps"><b>B</b> PS1 <span id="details"></span>
+      <select id="takeChoice" aria-label="Versão da captura de PS1" hidden>
+        <option value="walk">Com FPS e RAM</option>
+        <option value="walk-clean">Sem painel</option>
+      </select>
+      <button id="change" title="Escolher captura" data-icon="folder"></button>
+    </div>
     <div class="screen b">
       <video id="ps1" playsinline muted preload="metadata" hidden></video>
       <div id="empty"><span data-icon="film"></span><strong>Sem captura de PS1</strong><button id="link" data-icon="plus">Vincular captura</button></div>
       <span id="outside" hidden>Fora da captura</span>
     </div>
+    <div class="padRow" id="xboxPad" hidden></div>
+    <div class="padRow" id="dualPad" hidden></div>
   </section>
   <div id="blend" hidden><label for="mix">Opacidade do PS1</label><input aria-label="Opacidade do PS1" id="mix" type="range" value="50" max="100"><output for="mix">50%</output></div>
   <section class="transport" aria-label="Reprodução">
@@ -57,9 +71,11 @@
         <button id="reset" data-icon="reset" title="Voltar ao início"></button>
       </div>
       <button id="split" data-icon="cut" title="Dividir no quadro atual">Dividir alvo</button>
+      <a id="openTake" hidden>Abrir em Footage</a>
     </div>
   </section>
   <section id="marks" aria-label="Pontos de revisão" hidden></section>
+  <p id="featureHint" hidden>O PS1 reproduz os comandos estimados pela imagem do longplay. A gravação do Xbox não inclui dados do controle.</p>
   <div class="row adjust">
     <label for="offset" data-icon="link">Ajuste do PS1</label>
     <div class="cluster"><button id="minus" title="Recuar captura em um quadro da referência" data-icon="minus"></button>

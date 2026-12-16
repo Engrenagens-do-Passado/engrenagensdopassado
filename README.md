@@ -25,13 +25,24 @@ Compile com `.\ps1.ps1 -Walk` e execute `.\capture.ps1 -Play` no PowerShell. O e
 | DualShock | Teclado na janela | Ação |
 |---|---|---|
 | Analógico esquerdo | W A S D | Andar, recuar, deslocar para os lados ou em diagonal |
+| Analógico direito | Q / E e U / I | Girar para a esquerda ou direita e olhar para cima ou baixo |
 | Start | Enter | Pausar e retomar |
 | L3 | V | Voltar ao centro da pista |
 | Quadrado | Z | Alternar o painel |
 
-A câmera acompanha o Marcus por trás e mantém a orientação. A inclinação do analógico dosa a velocidade fora da zona morta circular. O PS1 combina a pose de repouso e os quatro ciclos direcionais do Gears com uma transição de seis passos de simulação (200 ms). Os ciclos seguem a mesma fase nas diagonais. A Lancer continua como acessório visual. A cena é silenciosa.
+A câmera gira em torno do Marcus mesmo parado. Ao andar, ele acompanha a orientação da câmera. A inclinação do analógico esquerdo dosa a velocidade fora da zona morta circular. O PS1 combina a pose de repouso e os quatro ciclos direcionais do Gears com uma transição de seis passos de simulação (200 ms). Os ciclos seguem a mesma fase nas diagonais. A Lancer continua como acessório visual. A cena é silenciosa.
 
 Para repetir o teste sem abrir janela, use `.\capture.ps1 -Walk`. Ele percorre as oito direções, valida o retorno ao repouso e exige zero triângulos descartados. O [filtro Locomoção em Footage](http://192.168.15.12:8794/#footage) reúne os vídeos com painel, sem painel e as sessões livres.
+
+Use `.\capture.ps1 -Match` para gravar a passarela e o portão com e sem painel. Cada execução reproduz no PS1 621 amostras dos dois analógicos a 30 Hz. O lançador confere os quatro eixos pelo hash calculado na demo. [Features](http://192.168.15.12:8794/#features) exibe o longplay e o resultado lado a lado. Os comandos da referência são estimativas visuais e a pista do PS1 é um cenário de teste.
+
+### Gravar os comandos no Gears para PC
+
+1. Abra `.\record.ps1` no Windows e inicie o vídeo pelo OBS. O gravador abre em espera.
+2. Volte ao Gears e pressione **F8**. Para facilitar o alinhamento com o vídeo, fique parado por um segundo e faça uma virada rápida. **F9** insere uma marca no CSV.
+3. Pressione **F8** de novo ou clique em **Parar e salvar**. Finalize o vídeo pelo OBS. Cada tomada cria um CSV em `footage/inputs` com data e hora UTC no nome. Esses dados ficam no PC, fora do Git.
+
+O arquivo registra milissegundos desde o início, direção de WASD (direita e frente positivas), deslocamento relativo do mouse (direita e baixo positivos), espaço, E, R, Shift e os dois botões principais do mouse. Ao trocar de janela, a coleta pausa e o relógio continua para preservar a sincronização. O CSV guarda os eventos `start`, `sample`, `mark`, `pause`, `resume` e `stop`. A taxa de amostragem varia e movimentos do mouse são contagens brutas. A conversão para o analógico direito depende da sensibilidade usada no jogo. O OBS funciona de forma independente.
 
 ### Painel de desempenho
 
