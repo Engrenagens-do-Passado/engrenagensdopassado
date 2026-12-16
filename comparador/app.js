@@ -475,7 +475,7 @@ function drawPad(id,xbox){
   const dpad=xbox?'56 55':'36 35'
   const button=(i,color,glyph)=>{
     const [x,y]=[[0,-11],[11,0],[0,11],[-11,0]][i]
-    return '<g transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
+    return '<g '+(!xbox && i===2?'id="crossButton" ':'')+'transform="translate('+x+' '+y+')"><circle r="5.3" fill="#14171d" stroke="#545762"/>'+
       (xbox?'<text text-anchor="middle" y="2.8" fill="'+color+'" font-size="8" font-weight="700">'+glyph+'</text>':
       '<path d="'+glyph+'" fill="none" stroke="'+color+'" stroke-width="1.3"/>')+'</g>'
   }
@@ -517,6 +517,7 @@ pcKeys.innerHTML='<div class="wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</
 $('xboxPad').prepend(pcKeys)
 const pcSwitches=pcKeys.querySelectorAll('kbd,i')
 function controllerMode(obs){
+  $('crossButton').classList.remove('held')
   pcKeys.hidden=!obs
   $('xboxPad').querySelector('.padArt').style.display=obs?'none':''
   $('xboxPad').querySelector('strong').textContent=obs?'Teclado e mouse':'Xbox 360'
@@ -539,6 +540,7 @@ function displayPads(elapsed){
     const dot=pcKeys.querySelector('b')
     dot.style.transform='translate('+clamp(dx*.25,-12,12)+'px,'+clamp(dy*.25,-12,12)+'px)'
     const [a,b]=excerpts.obs.gameplay
+    $('crossButton').classList.toggle('held',tick>=a && tick<b && !!(buttons&1))
     const label=$('xboxPad').querySelectorAll('.padInfo b')[1]
     if(tick<a || tick>=b)label.textContent='—'
   }
@@ -675,6 +677,8 @@ function takeName(item) {
   })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    if(name==='walk-run'||name==='walk-run-clean')
+      return 'Marcus · Corrida com X'+(name.endsWith('-clean')?' · Sem painel':'')
     const route=name.match(/^walk-(passarela|portao)(-clean)?$/)
     if(route)return 'Movimentação e Câmera · '+(route[1]==='portao'?'Portão':'Passarela')+(route[2]?' · Sem painel':'')
     if(name==='walk-session')return 'Locomoção · Sessão livre'
@@ -748,7 +752,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-passarela|walk-portao)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-run|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)

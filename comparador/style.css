@@ -207,6 +207,8 @@ dialog[open]{animation:reveal .2s cubic-bezier(.16,1,.3,1)}
 @media(max-width:880px){.pcKeys{gap:5px;height:79px}.wasd{grid-template-columns:repeat(3,21px)}.wasd kbd{height:21px}.mouseKeys{width:29px;height:48px}}
 .stick{fill:#343840;color:#a7aab2;stroke:currentColor}
 .stick.active{color:var(--lit);fill:#222123}
+#crossButton.held circle{fill:var(--lit);stroke:white}
+#crossButton.held path{stroke:#16171a}
 .padInfo{min-width:172px;font-size:13px;color:var(--dim)}
 .padInfo strong{display:block;color:var(--fg);font-size:15px}
 .padInfo span{display:block;font-size:12px;margin-bottom:6px}

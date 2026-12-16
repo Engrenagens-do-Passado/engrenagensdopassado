@@ -20,6 +20,8 @@ void setup(bool close){
     distance=(close?200:304)*64;
     shoulder=(close?45:25)*64;
     centre=close?151:122;
+    // Follow the lowered shoulders smoothly on the walk-to-run crossfade.
+    pivot-=motion.RunWeight*8;
     if(zooming){distance=148*64;shoulder=48*64;pivot=137*64;centre=144;}
     int pitch=(close?960:1780)-motion.Pitch;
     tiltSin=motion.Wave(pitch);

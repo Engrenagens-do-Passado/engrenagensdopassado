@@ -34,11 +34,11 @@ bool pulse=false;
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
-          header->clips==(header->walk?5:7) && header->joints>0 && header->joints<=108);
+          header->clips==(header->walk?6:7) && header->joints>0 && header->joints<=108);
     unsigned total=0;
     for(int i=0;i<header->clips;i++){
         int n=header->lengths[i];
-        check(n>0 && (!header->walk || n==(i==0?50:40)));
+        check(n>0 && (!header->walk || n==(i==0?50:i==5?16:40)));
         total+=n;
     }
     check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
@@ -120,7 +120,7 @@ void tick(int buttons,const Sample& s){
         if(edge&Siege::Start)paused=!paused;
         if(edge&Siege::Square)info=!info;
         if(edge&Siege::L3)motion.Begin();
-        if(!paused)motion.Tick(s.lx,s.ly,s.rx,s.ry);
+        if(!paused)motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0);
         return;
     }
     if(edge&(Siege::X|Siege::Circle)){
@@ -161,7 +161,7 @@ const Pose* walkingPose(){
     if(!m.Weight)return idle;
     int weights[]={m.Forward,m.Back,m.Left,m.Right};
     int sum=0;
-    for(int i=0;i<4;i++)if(weights[i]){
+    for(int i=0;i<4 && m.RunWeight<256;i++)if(weights[i]){
         sum+=weights[i];
         const int ratio=weights[i]*256/sum;
         const Pose* cycle=animation+(50+i*40)*count;
@@ -172,6 +172,20 @@ const Pose* walkingPose(){
             mixPose(p,a[j],b[j],m.Phase&255);
             if(sum==weights[i])current[j]=p;
             else mixPose(current[j],current[j],p,ratio);
+        }
+    }
+    if(m.RunWeight){
+        // Both cycles start with the same planted foot. Preserve that contact
+        // during a transition instead of restarting the run on button down.
+        const int phase=m.Phase*16/40;
+        const Pose* cycle=animation+210*count;
+        const Pose* a=cycle+(phase>>8)*count;
+        const Pose* b=cycle+((phase>>8)+1)%16*count;
+        for(int j=0;j<count;j++){
+            Pose p;
+            mixPose(p,a[j],b[j],phase&255);
+            if(m.RunWeight==256)current[j]=p;
+            else mixPose(current[j],current[j],p,m.RunWeight);
         }
     }
     if(m.Weight<256)for(int j=0;j<count;j++)mixPose(current[j],idle[j],current[j],m.Weight);
@@ -252,8 +266,9 @@ void render(){
         if(!analog)center(212,"ATIVE O ANALOGICO",ivory);
         else if(paused)center(212,"PAUSA",ivory);
         if(seq%12==0){
-            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u\n",
-                seq,motion.X,motion.Z,motion.Weight,motion.Phase,motion.Speed,int(paused),int(info),dropped);
+            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u run=%d cross=%d\n",
+                seq,motion.X,motion.Z,motion.Weight,motion.Phase,motion.Speed,int(paused),int(info),dropped,
+                motion.RunWeight,int((previousButtons&Siege::X)!=0));
         }
         if(seq%90==0)ramsyscall_printf("ENG_WALK peak=%u scene=%u yaw=%d pitch=%d\n",maximum,yard::peak,motion.Yaw,motion.Pitch);
         return;

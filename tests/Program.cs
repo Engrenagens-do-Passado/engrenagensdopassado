@@ -201,3 +201,37 @@ for(int i=0;i<3000;i++){
     Check(w.Pitch>=-5300 && w.Pitch<=2900 && Abs(w.X)<=Walk.LimitX && Abs(w.Z)<=Walk.LimitZ,"giro em movimento");
 }
 Console.WriteLine("OK orbita, inclinacao, movimento relativo e dois analogicos simultaneos");
+w.Begin();
+for(int i=0;i<12;i++)w.Tick(0,0,0,0,true);
+Check(w.RunWeight==0 && w.Speed==0 && w.Z==-200*64,"X parado");
+for(int i=0;i<12;i++)w.Tick(0,127);
+for(int i=0;i<Walk.Fade;i++){
+    int old=w.RunWeight;
+    w.Tick(0,127,0,0,true);
+    Check(w.RunWeight>old,"entrada da corrida");
+}
+int runStart=w.Z, foot=w.Phase;
+for(int i=0;i<16;i++)w.Tick(0,127,0,0,true);
+Check(w.RunWeight==256 && w.Z-runStart==16*3*Walk.Stride && w.Phase==foot,"ciclo da corrida");
+for(int i=0;i<Walk.Fade;i++){
+    int old=w.RunWeight;
+    w.Tick(0,127,0,0,false);
+    Check(w.RunWeight<old,"soltar X volta a andar");
+}
+runStart=w.Z;
+w.Tick(0,127);
+Check(w.RunWeight==0 && w.Z-runStart==Walk.Stride,"velocidade normal");
+for(int i=0;i<16;i++)w.Tick(-127,127,0,0,true);
+Check(w.Facing==57344 && w.RunWeight==256,"corrida diagonal");
+for(int i=0;i<16;i++)w.Tick(0,-127,0,0,true);
+Check(w.Facing==32768 && w.Back==256,"virar para correr para tras");
+for(int i=0;i<16;i++)w.Tick(0,0,0,0,true);
+Check(w.RunWeight==0 && w.Weight==0,"parar mantendo X");
+for(int i=0;i<300;i++)w.Tick(127,0,0,0,true);
+Check(w.X==Walk.LimitX && w.RunWeight==0,"corrida contra o limite");
+w.Begin();
+for(int i=0;i<24;i++)w.Tick(0,127,70,30,true);
+Check(w.RunWeight==256 && w.Facing==w.Yaw && w.X>0 && w.Pitch>0,"correr movendo a camera");
+w.Begin();
+Check(w.RunWeight==0 && w.RunTicks==0,"reinicio durante corrida");
+Console.WriteLine("OK segurar e soltar X, corrida em 3x, ciclo de 16 poses, diagonais e transicoes");

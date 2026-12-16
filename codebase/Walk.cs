@@ -8,6 +8,7 @@ namespace Engrenagens {
         public const int LimitX=480*64, LimitZ=560*64, Stride=192, Fade=6;
         public int X, Z, CameraX, CameraZ, Phase, Idle, Speed, Weight;
         public int Forward, Back, Left, Right, Index, SumX, SumZ, Moving;
+        public int RunTicks, RunWeight;
         // 65536 units per revolution. Positive yaw turns right, pitch looks up.
         public int Yaw, Pitch, Facing, ViewSin, ViewCos;
 #if __cplusplus
@@ -24,16 +25,28 @@ namespace Engrenagens {
             int i=angle>>8;
             return Sin(i)+((Sin(i+1)-Sin(i))*(angle&255)>>8);
         }
+        // Bearing in turn units, measured clockwise from camera forward.
+        // Approximate atan in one octant and mirror into the other seven.
+        public static int Bearing(int x,int z) {
+            int ax=Abs(x),az=Abs(z);
+            if(ax+az==0)return 0;
+            int ratio=ax>az?az*256/ax:ax*256/az;
+            int angle=ratio*(8192+((256-ratio)*2848>>8))>>8;
+            if(ax>az)angle=16384-angle;
+            if(z<0)angle=32768-angle;
+            return x<0?-angle:angle;
+        }
         public void Begin() {
             Yaw=Pitch=Facing=ViewSin=0;
             ViewCos=1024;
             X=CameraX=0;
             Z=CameraZ=-200*64;
             Phase=11*256;
+            RunTicks=RunWeight=0;
             Idle=Speed=Weight=Index=SumX=SumZ=Forward=Back=Left=Right=Moving=0;
             for(int i=0;i<Fade;i++) HistoryX[i]=HistoryZ[i]=0;
         }
-        public void Tick(int lx,int ly,int rx,int ry) {
+        public void Tick(int lx,int ly,int rx,int ry,bool runHeld=false) {
             int look=Radius(rx,ry);
             Yaw=(Yaw+10*Axis(rx,look,14))&65535;
             Pitch=Clamp(Pitch+5*Axis(ry,look,14),-5300,2900);
@@ -59,10 +72,18 @@ namespace Engrenagens {
                 z=(wz*ViewCos+wx*ViewSin)/1048576;
             }
             Speed=Clamp(Radius(x,z),0,127);
-            X=Clamp(X+wx*Stride/(127*1024),-LimitX,LimitX);
-            Z=Clamp(Z+wz*Stride/(127*1024),-LimitZ,LimitZ);
-            // Orbit freely at rest. On movement take the shortest turn.
-            if(Speed>0)Facing=(Facing+Clamp(((Yaw-Facing+32768)&65535)-32768,-2400,2400))&65535;
+            // X is a hold, never a toggle. Fade the pace and pose together.
+            RunTicks=Speed==0?0:Clamp(RunTicks+((runHeld && radius>18)?1:-1),0,Fade);
+            RunWeight=RunTicks*256/Fade;
+            int stride=Stride+(Stride*2*RunWeight>>8);
+            X=Clamp(X+wx*stride/(127*1024),-LimitX,LimitX);
+            Z=Clamp(Z+wz*stride/(127*1024),-LimitZ,LimitZ);
+            // Walking strafes, running turns the torso into the direction of travel.
+            if(Speed>0){
+                int target=Yaw+(RunWeight>=128?Bearing(x,z):0);
+                int turn=RunWeight>0?5500:2400;
+                Facing=(Facing+Clamp(((target-Facing+32768)&65535)-32768,-turn,turn))&65535;
+            }
             CameraX+=(X-CameraX)/6;
             CameraZ+=(Z-CameraZ)/6;
             Idle=(Idle+1)%50;
@@ -74,7 +95,9 @@ namespace Engrenagens {
             int lateral=Weight*Abs(x)/(Abs(x)+Abs(z));
             if(x>0)Right=lateral; else Left=lateral;
             if(z>0)Forward=Weight-lateral; else Back=Weight-lateral;
-            Phase=(Phase+Speed*256*256/(127*Weight))%(40*256);
+            // One gait cycle spans 40 walk frames or 16 roadie frames.
+            int cadence=256+RunWeight*3/2;
+            Phase=(Phase+Speed*256*cadence/(127*Weight))%(40*256);
         }
 #if !__cplusplus
         public void Tick(int lx,int ly) { Tick(lx,ly,0,0); }

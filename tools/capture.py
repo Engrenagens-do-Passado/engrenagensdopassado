@@ -7,6 +7,7 @@ dev8="--dev8" in sys.argv
 menu="--menu" in sys.argv
 marcus="--marcus" in sys.argv
 walk="--walk" in sys.argv
+sprint="--run" in sys.argv
 play="--play" in sys.argv
 match_inputs="--match" in sys.argv
 obs="--obs" in sys.argv
@@ -113,6 +114,7 @@ RLeft = SDL-0/-RightX
 RRight = SDL-0/+RightX
 RUp = SDL-0/-RightY
 RDown = SDL-0/+RightY
+Cross = SDL-0/A
 Square = SDL-0/X
 L3 = SDL-0/LeftStick
 Start = SDL-0/Start
@@ -223,7 +225,14 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                     route=[(.85,'w'),(3.25,''),(3.95,'s'),(5.9,''),(6.45,'a'),
                            (8.15,'d'),(11.55,'a'),(13.25,'aw'),(14.8,'wd'),
                            (16.35,'ds'),(17.9,'as'),(19.45,'')]
-                    for base_time in (0,21.6):
+                    if sprint:
+                        # X alone, walk, hold, release, turn the camera, run on
+                        # a diagonal, then return to idle with X still held.
+                        route=[(.25,'x'),(.90,'w'),(2.0,'wx'),(3.55,'w'),
+                               (4.65,'we'),(5.50,'w'),(5.85,'wx'),(7.15,'wax'),
+                               (7.85,'wx'),(8.35,'w'),(9.1,'dx'),(10.2,'x'),(11.1,'')]
+                    period=12.5 if sprint else 21.6
+                    for base_time in (0,period):
                         held=set()
                         for when,buttons in route:
                             at(base_time+when)
@@ -231,9 +240,9 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                             for k in set(buttons)-held:key(k,1)
                             held=set(buttons)
                         if not base_time:
-                            at(21.0)
+                            at(period-.6)
                             hold('zv',.14)
-                    at(42.6)
+                    at(period*2-.6)
                 elif marcus:
                     start=time.monotonic()
                     def until(seconds):
@@ -443,6 +452,22 @@ if marcus:
             sp.run(['ffmpeg','-v','error','-y','-ss',str(first/60),'-i','test.mp4','-vf',filters,
                     '-frames:v','1242','-an','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
                     '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
+    elif sprint:
+        rows=[tuple(map(int,row)) for row in re.findall(
+            r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=\d+ phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+) run=(\d+) cross=(\d+)',runtime)]
+        if any(v[4] for v in rows):raise RuntimeError('Dropped geometry during sprint')
+        for hud in (1,0):
+            samples=[v for v in rows if v[3]==hud]
+            if not any(speed==0 and weight==0 and held for _,_,speed,_,_,weight,held in samples):
+                raise RuntimeError('Expected idle while holding X')
+            runs=[i for i,v in enumerate(samples) if v[2]>=125 and v[5:]==(256,1)]
+            if not runs or not any(v[2]==127 and v[5:]==(0,0) for v in samples[runs[0]+1:]):
+                raise RuntimeError('Expected run and return to walk after X release')
+            stride=max(abs(samples[i][1]-samples[i-1][1]) for i in runs if i)
+            if stride<2700:raise RuntimeError('Expected faster movement with X held')
+            print('Roadie Run HUD',hud,'full-speed samples',len(runs),'peak Z delta',stride)
+        extract('run',0,11.7)
+        extract('run-clean',12.5,11.7)
     elif walk:
         samples=[tuple(map(int,row)) for row in re.findall(
             r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=(\d+) phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+)',runtime)]

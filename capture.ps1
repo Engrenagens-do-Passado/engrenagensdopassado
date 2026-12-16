@@ -1,5 +1,7 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer,[switch]$Walk,[switch]$Play,[switch]$Match,[switch]$Obs,[switch]$CleanOnly,[switch]$Run)
 $ErrorActionPreference='Stop'
+if($Run -and ($Play -or $Obs -or $Match)){throw 'Use -Run sozinho.'}
+if($Run){$Walk=$true}
 if($CleanOnly -and !$Obs){throw 'Use -CleanOnly com -Obs.'}
 if($Obs -and ($Play -or $Match)){throw 'Use -Obs sozinho.'}
 if($Obs){$Walk=$true}
@@ -56,6 +58,7 @@ if(!$Retail){
         $flag+=' --walk'
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
         if($Play){$flag+=' --play'; $files='session.mp4'}
+        if($Run){$flag+=' --run'; $files='run.mp4','run-clean.mp4'}
         if($Obs){$flag+=' --obs'; $files='replay.mp4','clean.mp4'}
         if($CleanOnly){$flag+=' --clean-only'; $files='clean.mp4'}
         if($Match){
@@ -68,12 +71,12 @@ if(!$Retail){
         $files='menu.mp4','title.png','main.png','campaign.png','newgame.png','casual.png','hardcore.png','insane.png','loading.png','options.png','controls.png','play.png','return.png'
     }
 }
-$run="cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 -B capture.py $flag"
+$remoteCommand="cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 -B capture.py $flag"
 $previousPyPath=$env:PYTHONPATH
 try {
     $deps='C:\dev\helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps'
     if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previousPyPath"}
-    $launchArgs=@($server,$run)
+    $launchArgs=@($server,$remoteCommand)
     if($Menu){$launchArgs+='--menu'}
     if($Marcus){$launchArgs+='--marcus'}
     if($Lancer){$launchArgs+='--lancer'}

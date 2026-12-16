@@ -19,7 +19,7 @@ CLIPS = (
 )
 # AR_Idle_Ready and the four synchronized AR_Walk cycles in the same AnimSet.
 WALK_CLIPS = (CLIPS[0], CLIPS[1], ('BACK', 357806, 40),
-              ('LEFT', 622342, 40), ('RIGHT', 743254, 40))
+              ('LEFT', 622342, 40), ('RIGHT', 743254, 40), CLIPS[3])
 FACES = 768
 BONES = 108
 PAGES = 4
