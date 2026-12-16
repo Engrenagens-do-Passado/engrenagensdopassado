@@ -115,6 +115,7 @@ RRight = SDL-0/+RightX
 RUp = SDL-0/-RightY
 RDown = SDL-0/+RightY
 Cross = SDL-0/A
+L1 = SDL-0/LeftShoulder
 Square = SDL-0/X
 L3 = SDL-0/LeftStick
 Start = SDL-0/Start
@@ -226,12 +227,13 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                            (8.15,'d'),(11.55,'a'),(13.25,'aw'),(14.8,'wd'),
                            (16.35,'ds'),(17.9,'as'),(19.45,'')]
                     if sprint:
-                        # X alone, walk, hold, release, turn the camera, run on
-                        # a diagonal, then return to idle with X still held.
-                        route=[(.25,'x'),(.90,'w'),(2.0,'wx'),(3.55,'w'),
-                               (4.65,'we'),(5.50,'w'),(5.85,'wx'),(7.15,'wax'),
-                               (7.85,'wx'),(8.35,'w'),(9.1,'dx'),(10.2,'x'),(11.1,'')]
-                    period=12.5 if sprint else 21.6
+                        # Same heading, three gaits. Release Cross at full stick,
+                        # then turn and test the side and backward run cycles.
+                        route=[(.18,'x'),(.75,'wh'),(2,'w'),(3.15,'wx'),
+                               (4.15,'w'),(4.65,'e'),(5.5,''),(5.8,'w'),
+                               (6.7,'wx'),(7.75,'wh'),(8.65,'d'),(9.6,'a'),
+                               (10.55,'s'),(11.35,'wax'),(12.45,'x'),(13.35,'')]
+                    period=14.5 if sprint else 21.6
                     for base_time in (0,period):
                         held=set()
                         for when,buttons in route:
@@ -454,20 +456,20 @@ if marcus:
                     '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
     elif sprint:
         rows=[tuple(map(int,row)) for row in re.findall(
-            r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=\d+ phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+) run=(\d+) cross=(\d+)',runtime)]
+            r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=\d+ phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+) roadie=(\d+) cross=(\d+) jog=(\d+)',runtime)]
         if any(v[4] for v in rows):raise RuntimeError('Dropped geometry during sprint')
         for hud in (1,0):
             samples=[v for v in rows if v[3]==hud]
-            if not any(speed==0 and weight==0 and held for _,_,speed,_,_,weight,held in samples):
+            if not any(speed==0 and weight==0 and held for _,_,speed,_,_,weight,held,_ in samples):
                 raise RuntimeError('Expected idle while holding X')
-            runs=[i for i,v in enumerate(samples) if v[2]>=125 and v[5:]==(256,1)]
-            if not runs or not any(v[2]==127 and v[5:]==(0,0) for v in samples[runs[0]+1:]):
-                raise RuntimeError('Expected run and return to walk after X release')
-            stride=max(abs(samples[i][1]-samples[i-1][1]) for i in runs if i)
-            if stride<2700:raise RuntimeError('Expected faster movement with X held')
-            print('Roadie Run HUD',hud,'full-speed samples',len(runs),'peak Z delta',stride)
-        extract('run',0,11.7)
-        extract('run-clean',12.5,11.7)
+            stages=[(0,0,0),(0,0,256),(256,1,256),(0,0,256)]
+            for v in samples:
+                if stages and v[2]==127 and v[5:]==stages[0]:
+                    stages.pop(0)
+            if stages:raise RuntimeError('Expected walk, run, roadie and return to run')
+            print('HUD',hud,'verified walk, upright run, roadie, upright run')
+        extract('gaits',0,13.8)
+        extract('gaits-clean',14.5,13.8)
     elif walk:
         samples=[tuple(map(int,row)) for row in re.findall(
             r'ENG_WALK seq=\d+ x=(-?\d+) z=(-?\d+) blend=(\d+) phase=\d+ speed=(\d+) paused=0 hud=(\d+) dropped=(\d+)',runtime)]

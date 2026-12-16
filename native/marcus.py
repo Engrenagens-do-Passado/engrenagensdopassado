@@ -17,9 +17,11 @@ CLIPS = (
     ('ROADIE RUN', 2672394, 16), ('KICK', 582994, 43), ('GET UP', 2374722, 49),
     ('HEADSET', 844594, 50),
 )
-# AR_Idle_Ready and the four synchronized AR_Walk cycles in the same AnimSet.
+# Direction order for AR_Walk and AR_Run is forward, back, left, right.
 WALK_CLIPS = (CLIPS[0], CLIPS[1], ('BACK', 357806, 40),
-              ('LEFT', 622342, 40), ('RIGHT', 743254, 40), CLIPS[3])
+              ('LEFT', 622342, 40), ('RIGHT', 743254, 40), CLIPS[3],
+              CLIPS[2], ('RUN BACK', 1959278, 20),
+              ('RUN LEFT', 2973934, 20), ('RUN RIGHT', 3255926, 20))
 FACES = 768
 BONES = 108
 PAGES = 4
@@ -265,8 +267,12 @@ def viewer_data(lancer=False, walk=False):
         matrices = np.concatenate((quantize(r[:,palette],4096).reshape(frames,len(palette),9),
                                    quantize(t[:,palette],64)),axis=2)
         motion.extend(matrices.astype('<i2').tobytes())
-    lengths.extend([0]*(7-len(clips)))
-    header = struct.pack('<4s5H7H2H',b'MRC1',len(points),len(tri),len(palette),len(clips),sum(lengths),*lengths,lancer,walk)
+    # The last bank of the fixed MRC1 header holds all four run directions.
+    if walk:
+        if lengths[6:]!=[20]*4:
+            raise ValueError('Expected four synchronized run cycles')
+        lengths[6:]=[sum(lengths[6:])]
+    header = struct.pack('<4s5H7H2H',b'MRC1',len(points),len(tri),len(palette),len(lengths),sum(lengths),*lengths,lancer,walk)
     result = header + pages + vert + polygons + motion
     if len(result)>MARCUS_BYTES:
         raise ValueError(f'Viewer overflow: {len(result)} bytes')

@@ -34,11 +34,12 @@ bool pulse=false;
 void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
     header=reinterpret_cast<const Header*>(block.Data+offset);
     check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
-          header->clips==(header->walk?6:7) && header->joints>0 && header->joints<=108);
+          header->clips==7 && header->joints>0 && header->joints<=108);
+    constexpr int locomotionFrames[]={50,40,40,40,40,16,4*20};
     unsigned total=0;
     for(int i=0;i<header->clips;i++){
         int n=header->lengths[i];
-        check(n>0 && (!header->walk || n==(i==0?50:i==5?16:40)));
+        check(n>0 && (!header->walk || n==locomotionFrames[i]));
         total+=n;
     }
     check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
@@ -120,7 +121,7 @@ void tick(int buttons,const Sample& s){
         if(edge&Siege::Start)paused=!paused;
         if(edge&Siege::Square)info=!info;
         if(edge&Siege::L3)motion.Begin();
-        if(!paused)motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0);
+        if(!paused)motion.Tick(s.lx,s.ly,s.rx,s.ry,(buttons&Siege::X)!=0,(buttons&Siege::L1)!=0);
         return;
     }
     if(edge&(Siege::X|Siege::Circle)){
@@ -161,21 +162,31 @@ const Pose* walkingPose(){
     if(!m.Weight)return idle;
     int weights[]={m.Forward,m.Back,m.Left,m.Right};
     int sum=0;
-    for(int i=0;i<4 && m.RunWeight<256;i++)if(weights[i]){
+    for(int i=0;i<4 && m.RoadieWeight<256;i++)if(weights[i]){
         sum+=weights[i];
         const int ratio=weights[i]*256/sum;
-        const Pose* cycle=animation+(50+i*40)*count;
-        const Pose* a=cycle+(m.Phase>>8)*count;
-        const Pose* b=cycle+((m.Phase>>8)+1)%40*count;
+        const Pose* walk=animation+(50+i*40)*count;
+        const Pose* jog=animation+(226+i*20)*count;
+        const int phase=m.Phase/2;
+        const Pose* a=walk+(m.Phase>>8)*count;
+        const Pose* b=walk+((m.Phase>>8)+1)%40*count;
+        const Pose* c=jog+(phase>>8)*count;
+        const Pose* d=jog+((phase>>8)+1)%20*count;
         for(int j=0;j<count;j++){
             Pose p;
-            mixPose(p,a[j],b[j],m.Phase&255);
+            if(m.JogWeight<256)mixPose(p,a[j],b[j],m.Phase&255);
+            if(m.JogWeight>0){
+                Pose running;
+                mixPose(running,c[j],d[j],phase&255);
+                if(m.JogWeight==256)p=running;
+                else mixPose(p,p,running,m.JogWeight);
+            }
             if(sum==weights[i])current[j]=p;
             else mixPose(current[j],current[j],p,ratio);
         }
     }
-    if(m.RunWeight){
-        // Both cycles start with the same planted foot. Preserve that contact
+    if(m.RoadieWeight){
+        // All cycles start with the same planted foot. Preserve that contact
         // during a transition instead of restarting the run on button down.
         const int phase=m.Phase*16/40;
         const Pose* cycle=animation+210*count;
@@ -184,8 +195,8 @@ const Pose* walkingPose(){
         for(int j=0;j<count;j++){
             Pose p;
             mixPose(p,a[j],b[j],phase&255);
-            if(m.RunWeight==256)current[j]=p;
-            else mixPose(current[j],current[j],p,m.RunWeight);
+            if(m.RoadieWeight==256)current[j]=p;
+            else mixPose(current[j],current[j],p,m.RoadieWeight);
         }
     }
     if(m.Weight<256)for(int j=0;j<count;j++)mixPose(current[j],idle[j],current[j],m.Weight);
@@ -266,9 +277,9 @@ void render(){
         if(!analog)center(212,"ATIVE O ANALOGICO",ivory);
         else if(paused)center(212,"PAUSA",ivory);
         if(seq%12==0){
-            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u run=%d cross=%d\n",
+            ramsyscall_printf("ENG_WALK seq=%u x=%d z=%d blend=%d phase=%d speed=%d paused=%d hud=%d dropped=%u roadie=%d cross=%d jog=%d\n",
                 seq,motion.X,motion.Z,motion.Weight,motion.Phase,motion.Speed,int(paused),int(info),dropped,
-                motion.RunWeight,int((previousButtons&Siege::X)!=0));
+                motion.RoadieWeight,int((previousButtons&Siege::X)!=0),motion.JogWeight);
         }
         if(seq%90==0)ramsyscall_printf("ENG_WALK peak=%u scene=%u yaw=%d pitch=%d\n",maximum,yard::peak,motion.Yaw,motion.Pitch);
         return;

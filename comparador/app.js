@@ -525,13 +525,15 @@ function controllerMode(obs){
   $('dualPad').querySelector('span').textContent=obs?'Eixos convertidos a 30 Hz':'Comandos reproduzidos'
   lastAxes=undefined
 }
-let lastAxes
+let lastAxes,lastGameplay
 function displayPads(elapsed){
-  const pad=excerpts[row.feature].pad
+  const {pad,gameplay}=excerpts[row.feature]
   const tick=Math.max(0,Math.floor(elapsed*30+1e-5))
   const axes=pad.findLast(sample=>sample[0]<=tick)
-  if(lastAxes===axes)return
+  const active=gameplay && tick>=gameplay[0] && tick<gameplay[1]
+  if(lastAxes===axes && active===lastGameplay)return
   lastAxes=axes
+  lastGameplay=active
   for(const draw of controllers)draw(axes)
   if(row.feature==='obs'){
     const [,x,y,,,buttons,dx,dy]=axes
@@ -539,10 +541,18 @@ function displayPads(elapsed){
     pcSwitches.forEach((button,i)=>button.classList.toggle('down',!!held[i]))
     const dot=pcKeys.querySelector('b')
     dot.style.transform='translate('+clamp(dx*.25,-12,12)+'px,'+clamp(dy*.25,-12,12)+'px)'
-    const [a,b]=excerpts.obs.gameplay
-    $('crossButton').classList.toggle('held',tick>=a && tick<b && !!(buttons&1))
+    const cross=active && !!(buttons&1)
+    $('crossButton').classList.toggle('held',cross)
+    // The OBS keyboard track uses full stick travel. Show the requested gait
+    // even while the animation blends or the character touches a wall.
+    let gait='Eixos convertidos a 30 Hz'
+    if(active && (x||y)){
+      if(cross)gait='Corrida abaixada · X'
+      else gait=buttons&8?'Caminhada · L1':'Corrida normal'
+    }
+    $('dualPad').querySelector('span').textContent=gait
     const label=$('xboxPad').querySelectorAll('.padInfo b')[1]
-    if(tick<a || tick>=b)label.textContent='—'
+    if(!active)label.textContent='—'
   }
 }
 function featureTake(){
@@ -677,6 +687,8 @@ function takeName(item) {
   })[name]||name
   if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
   if(group==='walk'){
+    if(name==='walk-gaits'||name==='walk-gaits-clean')
+      return 'Marcus · Caminhada e duas corridas'+(name.endsWith('-clean')?' · Sem painel':'')
     if(name==='walk-run'||name==='walk-run-clean')
       return 'Marcus · Corrida com X'+(name.endsWith('-clean')?' · Sem painel':'')
     const route=name.match(/^walk-(passarela|portao)(-clean)?$/)
@@ -752,7 +764,7 @@ function showTakes(selectFirst=false) {
     return
   }
   const key=location.hash.slice('#footage/'.length)
-  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-run|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const latest=shown.find(t=>/Z-(marcus|lancer|walk|walk-run|walk-gaits|walk-passarela|walk-portao|obs-replay)-[a-f0-9]{12}\.mp4$/.test(t.key))
   const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
   if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
   chooseTake(choice)

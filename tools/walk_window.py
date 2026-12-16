@@ -39,10 +39,12 @@ def show(xid, key, proc):
     held = set()
 
     def send(_, event, down):
-        name = Gdk.keyval_name(event.keyval)
+        name = Gdk.keyval_name(Gdk.keyval_to_lower(event.keyval))
+        if name in ('Shift_L','Shift_R'):
+            name = 'h'
         if name == 'Escape':
             win.destroy()
-        elif name in ('w','a','s','d','q','e','u','i','x','z','v','Return') and down != (name in held):
+        elif name in ('w','a','s','d','q','e','u','i','x','z','v','h','Return') and down != (name in held):
             key(name,int(down))
             (held.add if down else held.discard)(name)
         return True

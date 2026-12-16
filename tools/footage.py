@@ -53,6 +53,11 @@ def inventory():
                 continue
             if not re.fullmatch(r'[A-Za-z0-9_-]+',p.stem):
                 continue
+            # A power loss can leave an empty capture. Keep it out of the
+            # library so poster generation cannot block the next recording.
+            if p.stat().st_size == 0:
+                print(f'Skipping empty capture: {p}', file=sys.stderr)
+                continue
             sha = digest(p)
             if sha in entries:
                 continue

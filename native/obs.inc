@@ -34,7 +34,8 @@ void tick(int edge){
     const auto* raw=reinterpret_cast<const uint8_t*>(&input);
     for(unsigned i=0;i<sizeof(Input);++i)padHash=(padHash^raw[i])*16777619u;
     const auto a=input.sticks;
-    motion.Tick(a.lx,a.ly,a.rx,a.ry,(input.keys&1)!=0 && frame>=first && frame<last);
+    const bool active=frame>=first && frame<last;
+    motion.Tick(a.lx,a.ly,a.rx,a.ry,active && (input.keys&1),active && (input.keys&8));
     yard::zooming=(input.keys&32)!=0 && frame>=first && frame<last;
     if(frame%300==0 || frame==first || frame==last)
         ramsyscall_printf("ENG_OBS tick=%d yaw=%d pitch=%d x=%d z=%d\n",frame,motion.Yaw,motion.Pitch,motion.X,motion.Z);

@@ -8,7 +8,7 @@ namespace Engrenagens {
         public const int LimitX=480*64, LimitZ=560*64, Stride=192, Fade=6;
         public int X, Z, CameraX, CameraZ, Phase, Idle, Speed, Weight;
         public int Forward, Back, Left, Right, Index, SumX, SumZ, Moving;
-        public int RunTicks, RunWeight;
+        public int JogWeight, RoadieTicks, RoadieWeight;
         // 65536 units per revolution. Positive yaw turns right, pitch looks up.
         public int Yaw, Pitch, Facing, ViewSin, ViewCos;
 #if __cplusplus
@@ -42,11 +42,11 @@ namespace Engrenagens {
             X=CameraX=0;
             Z=CameraZ=-200*64;
             Phase=11*256;
-            RunTicks=RunWeight=0;
+            JogWeight=RoadieTicks=RoadieWeight=0;
             Idle=Speed=Weight=Index=SumX=SumZ=Forward=Back=Left=Right=Moving=0;
             for(int i=0;i<Fade;i++) HistoryX[i]=HistoryZ[i]=0;
         }
-        public void Tick(int lx,int ly,int rx,int ry,bool runHeld=false) {
+        public void Tick(int lx,int ly,int rx,int ry,bool cross=false,bool walkOnly=false) {
             int look=Radius(rx,ry);
             Yaw=(Yaw+10*Axis(rx,look,14))&65535;
             Pitch=Clamp(Pitch+5*Axis(ry,look,14),-5300,2900);
@@ -72,16 +72,21 @@ namespace Engrenagens {
                 z=(wz*ViewCos+wx*ViewSin)/1048576;
             }
             Speed=Clamp(Radius(x,z),0,127);
-            // X is a hold, never a toggle. Fade the pace and pose together.
-            RunTicks=Speed==0?0:Clamp(RunTicks+((runHeld && radius>18)?1:-1),0,Fade);
-            RunWeight=RunTicks*256/Fade;
-            int stride=Stride+(Stride*2*RunWeight>>8);
+            // Low stick travel walks. The upper range blends to an upright run.
+            // Keep this base gait active under the X override so releasing X
+            // returns directly to the gait selected by the stick.
+            int jog=walkOnly?0:Clamp((radius-80)*8,0,256);
+            int ramp=(256+Fade-1)/Fade;
+            JogWeight=Speed==0?0:JogWeight+Clamp(jog-JogWeight,-ramp,ramp);
+            RoadieTicks=Speed==0?0:Clamp(RoadieTicks+((cross && radius>18)?1:-1),0,Fade);
+            RoadieWeight=RoadieTicks*256/Fade;
+            int stride=Stride*(256+JogWeight+((512-JogWeight)*RoadieWeight>>8))>>8;
             X=Clamp(X+wx*stride/(127*1024),-LimitX,LimitX);
             Z=Clamp(Z+wz*stride/(127*1024),-LimitZ,LimitZ);
-            // Walking strafes, running turns the torso into the direction of travel.
+            // Walk and upright run can strafe. Roadie turns into the movement.
             if(Speed>0){
-                int target=Yaw+(RunWeight>=128?Bearing(x,z):0);
-                int turn=RunWeight>0?5500:2400;
+                int target=Yaw+(RoadieWeight>=128?Bearing(x,z):0);
+                int turn=RoadieWeight>0?5500:2400;
                 Facing=(Facing+Clamp(((target-Facing+32768)&65535)-32768,-turn,turn))&65535;
             }
             CameraX+=(X-CameraX)/6;
@@ -95,8 +100,8 @@ namespace Engrenagens {
             int lateral=Weight*Abs(x)/(Abs(x)+Abs(z));
             if(x>0)Right=lateral; else Left=lateral;
             if(z>0)Forward=Weight-lateral; else Back=Weight-lateral;
-            // One gait cycle spans 40 walk frames or 16 roadie frames.
-            int cadence=256+RunWeight*3/2;
+            // The shared cycle spans 40 walk, 20 upright or 16 roadie frames.
+            int cadence=256+JogWeight+((384-JogWeight)*RoadieWeight>>8);
             Phase=(Phase+Speed*256*cadence/(127*Weight))%(40*256);
         }
 #if !__cplusplus

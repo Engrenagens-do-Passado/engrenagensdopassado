@@ -147,8 +147,8 @@ for(int j=0;j<Walk.Fade;j++){
 }
 Check(w.Weight==256 && w.Speed==127,"frente");
 int startPhase=w.Phase, origin=w.Z;
-for(int j=0;j<40;j++)w.Tick(0,127);
-Check(w.Z-origin==40*Walk.Stride && w.Phase==startPhase,"um ciclo completo");
+for(int j=0;j<20;j++)w.Tick(0,127);
+Check(w.Z-origin==20*2*Walk.Stride && w.Phase==startPhase && w.JogWeight==256,"corrida normal de 20 quadros");
 for(int j=0;j<Walk.Fade;j++){
     int before=w.Weight;
     w.Tick(0,0);
@@ -189,7 +189,9 @@ Check(w.Yaw==0 && w.Pitch==0 && w.X==0 && w.Z==-200*64,"repouso dos dois analogi
 for(int i=0;i<13;i++)w.Tick(0,0,127,0);
 Check(Abs(w.Yaw-16384)<160 && w.Facing==0 && w.Speed==0,"orbita independente");
 for(int i=0;i<30;i++)w.Tick(0,127,0,0);
-Check(w.X>4500 && Abs(w.Z+200*64)<100 && w.Facing==w.Yaw,"frente relativa a camera");
+// The turn stops 126 turn units past 90 degrees. Check angular error, since
+// a full-speed run now covers twice the distance of the previous walk test.
+Check(w.X>9000 && Abs(w.Z+200*64)*64<w.X && w.Facing==w.Yaw,"frente relativa a camera");
 for(int i=0;i<60;i++)w.Tick(0,0,0,127);
 Check(w.Pitch==2900,"limite para cima");
 for(int i=0;i<60;i++)w.Tick(0,0,0,-127);
@@ -203,35 +205,48 @@ for(int i=0;i<3000;i++){
 Console.WriteLine("OK orbita, inclinacao, movimento relativo e dois analogicos simultaneos");
 w.Begin();
 for(int i=0;i<12;i++)w.Tick(0,0,0,0,true);
-Check(w.RunWeight==0 && w.Speed==0 && w.Z==-200*64,"X parado");
+Check(w.RoadieWeight==0 && w.JogWeight==0 && w.Speed==0 && w.Z==-200*64,"X parado");
+for(int i=0;i<12;i++)w.Tick(0,72);
+Check(w.JogWeight==0 && w.RoadieWeight==0 && w.Speed>0,"inclinacao parcial anda");
+for(int i=0;i<12;i++)w.Tick(0,96);
+Check(w.JogWeight==128,"transicao pelo analogico");
+for(int i=0;i<12;i++)w.Tick(0,127,0,0,false,true);
+int walkFrom=w.Z, walkFoot=w.Phase;
+for(int i=0;i<40;i++)w.Tick(0,127,0,0,false,true);
+Check(w.Z-walkFrom==40*Walk.Stride && w.Phase==walkFoot && w.JogWeight==0,"caminhada de 40 quadros com L1");
 for(int i=0;i<12;i++)w.Tick(0,127);
+Check(w.JogWeight==256 && w.RoadieWeight==0,"corrida em pe sem X");
 for(int i=0;i<Walk.Fade;i++){
-    int old=w.RunWeight;
+    int old=w.RoadieWeight;
     w.Tick(0,127,0,0,true);
-    Check(w.RunWeight>old,"entrada da corrida");
+    Check(w.RoadieWeight>old,"entrada da corrida abaixada");
 }
 int runStart=w.Z, foot=w.Phase;
 for(int i=0;i<16;i++)w.Tick(0,127,0,0,true);
-Check(w.RunWeight==256 && w.Z-runStart==16*3*Walk.Stride && w.Phase==foot,"ciclo da corrida");
+Check(w.RoadieWeight==256 && w.Z-runStart==16*3*Walk.Stride && w.Phase==foot,"ciclo da corrida abaixada");
 for(int i=0;i<Walk.Fade;i++){
-    int old=w.RunWeight;
+    int old=w.RoadieWeight;
     w.Tick(0,127,0,0,false);
-    Check(w.RunWeight<old,"soltar X volta a andar");
+    Check(w.RoadieWeight<old,"soltar X volta a correr em pe");
 }
 runStart=w.Z;
 w.Tick(0,127);
-Check(w.RunWeight==0 && w.Z-runStart==Walk.Stride,"velocidade normal");
+Check(w.RoadieWeight==0 && w.JogWeight==256 && w.Z-runStart==2*Walk.Stride,"velocidade normal");
 for(int i=0;i<16;i++)w.Tick(-127,127,0,0,true);
-Check(w.Facing==57344 && w.RunWeight==256,"corrida diagonal");
+Check(w.Facing==57344 && w.RoadieWeight==256,"corrida diagonal");
 for(int i=0;i<16;i++)w.Tick(0,-127,0,0,true);
 Check(w.Facing==32768 && w.Back==256,"virar para correr para tras");
 for(int i=0;i<16;i++)w.Tick(0,0,0,0,true);
-Check(w.RunWeight==0 && w.Weight==0,"parar mantendo X");
+Check(w.RoadieWeight==0 && w.Weight==0,"parar mantendo X");
 for(int i=0;i<300;i++)w.Tick(127,0,0,0,true);
-Check(w.X==Walk.LimitX && w.RunWeight==0,"corrida contra o limite");
+Check(w.X==Walk.LimitX && w.RoadieWeight==0 && w.JogWeight==0,"corrida contra o limite");
 w.Begin();
 for(int i=0;i<24;i++)w.Tick(0,127,70,30,true);
-Check(w.RunWeight==256 && w.Facing==w.Yaw && w.X>0 && w.Pitch>0,"correr movendo a camera");
+Check(w.RoadieWeight==256 && w.Facing==w.Yaw && w.X>0 && w.Pitch>0,"correr movendo a camera");
 w.Begin();
-Check(w.RunWeight==0 && w.RunTicks==0,"reinicio durante corrida");
-Console.WriteLine("OK segurar e soltar X, corrida em 3x, ciclo de 16 poses, diagonais e transicoes");
+Check(w.RoadieWeight==0 && w.RoadieTicks==0 && w.JogWeight==0,"reinicio durante corrida");
+for(int i=0;i<16;i++)w.Tick(-127,0);
+Check(w.Left==256 && w.JogWeight==256 && w.Facing==w.Yaw,"corrida lateral em pe");
+for(int i=0;i<16;i++)w.Tick(0,-127);
+Check(w.Back==256 && w.JogWeight==256 && w.Facing==w.Yaw,"recuo em pe");
+Console.WriteLine("OK caminhada, corrida normal nas quatro direcoes e Roadie Run com X");

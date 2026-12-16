@@ -58,7 +58,7 @@ if(!$Retail){
         $flag+=' --walk'
         $files='walk.mp4','clean.mp4','forward.png','back.png','left.png','right.png','diagonal.png','idle.png'
         if($Play){$flag+=' --play'; $files='session.mp4'}
-        if($Run){$flag+=' --run'; $files='run.mp4','run-clean.mp4'}
+        if($Run){$flag+=' --run'; $files='gaits.mp4','gaits-clean.mp4'}
         if($Obs){$flag+=' --obs'; $files='replay.mp4','clean.mp4'}
         if($CleanOnly){$flag+=' --clean-only'; $files='clean.mp4'}
         if($Match){

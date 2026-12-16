@@ -24,20 +24,23 @@ Compile com `.\ps1.ps1 -Walk` e execute `.\capture.ps1 -Play` no PowerShell. O e
 
 | DualShock | Teclado na janela | Ação |
 |---|---|---|
-| Analógico esquerdo | W A S D | Andar, recuar, deslocar para os lados ou em diagonal |
+| Analógico esquerdo | W A S D | Inclinar pouco para andar e até o fim para correr em pé. WASD equivale à inclinação máxima |
+| Segurar L1 | Segurar Shift ou H | Caminhar mesmo com o analógico no máximo |
 | Analógico direito | Q / E e U / I | Girar para a esquerda ou direita e olhar para cima ou baixo |
-| Segurar X (cruz) | Segurar X | Correr na direção do analógico esquerdo. Soltar X volta à caminhada |
+| Segurar X (cruz) | Segurar X | Fazer a corrida abaixada (Roadie Run). Ao soltar, o ritmo volta a depender do analógico e de L1 |
 | Start | Enter | Pausar e retomar |
 | L3 | V | Voltar ao centro da pista |
 | Quadrado | Z | Alternar o painel |
 
-A câmera gira em torno do Marcus mesmo parado. Ao andar, ele acompanha a orientação da câmera. A inclinação do analógico esquerdo dosa a velocidade fora da zona morta circular. O PS1 combina a pose de repouso e os quatro ciclos direcionais do Gears com uma transição de seis passos de simulação (200 ms). Os ciclos seguem a mesma fase nas diagonais. A Lancer continua como acessório visual. A cena é silenciosa.
+A câmera gira em torno do Marcus mesmo parado. Na caminhada e na corrida em pé, ele acompanha a orientação da câmera. Cada ritmo tem quatro ciclos direcionais do Gears. Nas diagonais, os ciclos se misturam sem perder a fase da passada. Na corrida abaixada, Marcus vira para a direção do movimento. A Lancer continua como acessório visual. A cena é silenciosa.
+
+A demo começa a misturar caminhada e corrida acima de 80 e chega à corrida normal em 112, na escala de 0 a 127 do analógico. Com o analógico no máximo, a corrida normal atinge o dobro da velocidade da caminhada e a abaixada, o triplo. Esses valores são ajustes da demo. Uma troca completa de ritmo leva seis passos de simulação (200 ms). O botão inferior do controle SDL corresponde à cruz do DualShock. Segurar X parado mantém o repouso.
 
 Para repetir o teste sem abrir janela, use `.\capture.ps1 -Walk`. Ele percorre as oito direções, valida o retorno ao repouso e exige zero triângulos descartados. O [filtro Locomoção em Footage](http://192.168.15.12:8794/#footage) reúne os vídeos com painel, sem painel e as sessões livres.
 
 Use `.\capture.ps1 -Match` para gravar a passarela e o portão com e sem painel. Cada execução reproduz no PS1 621 amostras dos dois analógicos a 30 Hz. O lançador confere os quatro eixos pelo hash calculado na demo. [Features](http://192.168.15.12:8794/#features) exibe o longplay e o resultado lado a lado. Os comandos da referência são estimativas visuais e a pista do PS1 é um cenário de teste.
 
-O botão inferior do controle SDL corresponde à cruz do DualShock. Com o analógico inclinado, segure X para correr com a animação **Roadie Run**. A transição dura seis passos de simulação (200 ms). A corrida atinge três vezes a velocidade da caminhada com a mesma inclinação. Parado, X mantém o repouso. O analógico direito continua livre. Use `.\capture.ps1 -Run` para gravar a demonstração automática com e sem painel.
+Use `.\capture.ps1 -Run` para gravar a [demonstração dos três ritmos](http://192.168.15.12:8794/#footage/walk/20261216-030633Z-walk-gaits-164f7aecd5c7.mp4) com e sem painel. No [primeiro avanço da gravação de PC](http://192.168.15.12:8794/#features@4572), W sozinho aciona a corrida normal. O replay converte Espaço em cruz e Shift em L1.
 
 ### Gravar os comandos no Gears para PC
 
