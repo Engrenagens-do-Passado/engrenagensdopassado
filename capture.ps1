@@ -48,6 +48,11 @@ try {
 $runCode=$LASTEXITCODE
 scp -q "${server}:$remote/emulator.log" "$b\emulator.log"
 if($LASTEXITCODE -or $runCode){throw 'DuckStation'}
+if($Video -and !$Retail -and !$Menu -and !$Preview){
+    # Publish only a finished game capture that passed the controller checks.
+    ssh -o BatchMode=yes $server "cd $remote && python3 -B ../comparador/app/import_capture.py cover dev8.mp4 --auto-cover"
+    if($LASTEXITCODE){Write-Warning 'Gravacao pronta. Falha ao atualizar o comparador em #cover.'}
+}
 if(!$Retail){
     Get-Content "$b\emulator.log" | Select-String 'ENG_DEV8|CPU clock speed is set' | ForEach-Object { $_.Line } | Select-Object -Last 9
 }

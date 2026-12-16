@@ -4,6 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest import TestCase, main
+from unittest.mock import patch
+import import_capture
 import json
 import server
 
@@ -17,13 +19,13 @@ class ReviewTest(TestCase):
         server.STATE = root/'targets.json'
         (root/'media').mkdir()
         (root/'media/reference.mp4').write_bytes(b'abcdefgh')
-        (root/'media/test.mp4').write_bytes(b'12345678')
         cls.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Review)
         cls.addClassCleanup(cls.http.server_close)
         cls.addClassCleanup(cls.http.shutdown)
         Thread(target=cls.http.serve_forever, daemon=True).start()
 
     def setUp(self):
+        (server.ROOT/'media/test.mp4').write_bytes(b'12345678')
         rows = [dict(id=str(i), start=i*10, title=str(i), clip='', offset=0, note='', thumb='a')
                 for i in range(3)]
         server.STATE.write_text(json.dumps(dict(revision=0, rows=rows, duration=30)))
@@ -38,10 +40,56 @@ class ReviewTest(TestCase):
             data = json.dumps(data)
         client.request(method, path, data, headers)
         response = client.getresponse()
+        self.tag = response.getheader('ETag')
         self.assertEqual(status, response.status)
         body = response.read()
         client.close()
         return json.loads(body) if path == '/api/targets' and status == 200 else body
+
+    def test_polling(self):
+        doc = self.request()
+        tag = self.tag
+        self.assertTrue(tag)
+        self.assertEqual(self.request(status=304, **{'If-None-Match':tag}), b'')
+        self.assertEqual(self.tag, tag)
+        self.request(data=dict(id='1', action='note', note='mudou', revision=0))
+        edited = self.request(**{'If-None-Match':tag})
+        self.assertNotEqual(self.tag, tag)
+        self.assertEqual(edited['clipVersions'], doc['clipVersions'])
+        media = server.ROOT/'media'
+        tag = self.tag
+        incoming = media/'incoming.part'
+        incoming.write_bytes(b'87654321')
+        self.request(status=304, **{'If-None-Match':tag})
+        incoming.replace(media/'test.mp4')
+        updated = self.request(**{'If-None-Match':tag})
+        self.assertNotEqual(updated['clipVersions'], doc['clipVersions'])
+        self.assertEqual(updated['revision'], edited['revision'])
+        self.assertEqual(self.request('/media/test.mp4?v=2', Range='bytes=0-2', status=206), b'876')
+
+    def test_auto_cover(self):
+        # Isolate the importer's media and API, keeping the real atomic publish and HTTP edit.
+        doc = json.loads(server.STATE.read_text())
+        doc['rows'][0].update(id='cover', clip='dev8.mp4', offset=0.125)
+        server.STATE.write_text(json.dumps(doc))
+        video = server.ROOT/'dev8.mp4'
+        video.write_bytes(b'capture')
+        probe = b'{"streams":[{"codec_name":"h264","duration":12}]}'
+        with patch.object(import_capture, 'MEDIA', server.ROOT/'media'), \
+             patch.object(import_capture, 'api', lambda change=None:self.request(data=change)), \
+             patch.object(import_capture.subprocess, 'check_output', return_value=probe):
+            import_capture.publish('cover',video,auto_cover=True)
+            result = self.request()
+            name = result['rows'][0]['clip']
+            self.addCleanup((server.ROOT/'media'/name).unlink)
+            self.assertRegex(name, r'^dev8-[0-9a-f]{16}\.mp4$')
+            self.assertEqual(result['rows'][0]['offset'], 0.125)
+            self.assertEqual(self.request('/media/'+name), b'capture')
+            import_capture.publish('cover',video,auto_cover=True)
+            self.assertEqual(self.request()['revision'], 1)
+            self.request(data=dict(id='cover',action='clip',clip='test.mp4',revision=1))
+            import_capture.publish('cover',video,auto_cover=True)
+            self.assertEqual(self.request()['rows'][0]['clip'], 'test.mp4')
 
     def test_ranges_and_paths(self):
         path = '/media/reference.mp4'

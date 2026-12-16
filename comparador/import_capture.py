@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import NamedTemporaryFile
@@ -37,11 +38,17 @@ def digest(path):
     return h.hexdigest()
 
 
-def publish(target, video, replace=False):
+def publish(target, video, replace=False, auto_cover=False):
     doc = api()
     row = next((r for r in doc['rows'] if r['id'] == target), None)
     if not row or not target.isalnum():
         raise SystemExit('Alvo desconhecido.')
+    if auto_cover:
+        if target != 'cover' or video.name != 'dev8.mp4':
+            raise SystemExit('A publicação automática exige cover e dev8.mp4.')
+        if row['clip'] and not re.fullmatch(r'dev8(?:-[a-f0-9]{16})?\.mp4', row['clip']):
+            print('Captura manual de cobertura preservada.')
+            return
     if (not video.is_file() or video.suffix.lower() != '.mp4'
             or video.resolve() == (MEDIA/'reference.mp4').resolve()):
         raise SystemExit('Informe o MP4 de uma captura de jogo finalizada.')
@@ -59,9 +66,10 @@ def publish(target, video, replace=False):
     if row['clip'] and current.is_file() and digest(current) == checksum:
         print('Captura já vinculada, ajuste preservado.')
         return
-    if row['clip'] and not replace:
+    if row['clip'] and not (replace or auto_cover):
         raise SystemExit('O alvo já tem uma captura. Use --replace para trocar o vínculo.')
-    dest = MEDIA / f'{target}-{checksum[:16]}.mp4'
+    prefix = 'dev8' if auto_cover else target
+    dest = MEDIA / f'{prefix}-{checksum[:16]}.mp4'
     if not dest.exists():
         with NamedTemporaryFile(dir=MEDIA, suffix='.part', delete=False) as tmp:
             part = Path(tmp.name)
@@ -74,7 +82,7 @@ def publish(target, video, replace=False):
             part.unlink(missing_ok=True)
     elif dest.is_symlink() or digest(dest) != checksum:
         raise SystemExit('Conflito no arquivo de destino.')
-    api(dict(id=target, action='clip', clip=dest.name, revision=doc['revision']))
+    api(dict(id=target, action='clip', clip=dest.name, revision=doc['revision'], keepOffset=auto_cover))
     print(f'http://{HOST}/#{target}', dest.name, streams[0])
 
 
@@ -83,5 +91,6 @@ if __name__ == '__main__':
     parser.add_argument('target', help='ID do alvo no endereço, por exemplo cover')
     parser.add_argument('video', type=Path)
     parser.add_argument('--replace', action='store_true')
+    parser.add_argument('--auto-cover', action='store_true', help='Atualizar somente o teste técnico de cobertura')
     args = parser.parse_args()
-    publish(args.target, args.video, args.replace)
+    publish(args.target, args.video, args.replace, args.auto_cover)

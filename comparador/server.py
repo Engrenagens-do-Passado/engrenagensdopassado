@@ -1,5 +1,6 @@
 """Trusted LAN review server. No arbitrary file serving, uploads or command execution."""
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -15,9 +16,18 @@ STATE = ROOT / 'data/targets.json'
 LOCK = threading.Lock()
 
 
-def clips():
-    return sorted(p.name for p in (ROOT/'media').glob('*.mp4')
-                  if p.name != 'reference.mp4' and p.is_file() and not p.is_symlink())
+def clip_versions():
+    # Detect an atomic replacement even when the name and byte count are unchanged.
+    versions = {}
+    for path in sorted((ROOT/'media').glob('*.mp4')):
+        if path.name == 'reference.mp4' or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        versions[path.name] = f'{info.st_mtime_ns:x}-{info.st_size:x}-{info.st_ino:x}'
+    return versions
 
 
 def update(doc, change):
@@ -49,9 +59,9 @@ def update(doc, change):
             if i+1 < len(rows):
                 rows[i+1]['start'] = until
     elif action == 'clip':
-        if change['clip'] not in ['', *clips()]:
+        if change['clip'] != '' and change['clip'] not in clip_versions():
             raise ValueError
-        row.update(clip=change['clip'], offset=0)
+        row.update(clip=change['clip'], offset=row['offset'] if change.get('keepOffset') is True else 0)
     elif action == 'offset':
         n = round(float(change['offset']), 3)
         if not -86400 <= n <= 86400:
@@ -79,8 +89,16 @@ class Review(BaseHTTPRequestHandler):
         super().end_headers()
 
     def reply(self, doc):
-        data = json.dumps(doc).encode()
+        versions = clip_versions()
+        data = json.dumps(dict(doc, clips=list(versions), clipVersions=versions)).encode()
+        tag = '"' + hashlib.sha256(data).hexdigest() + '"'
+        if self.command in ('GET', 'HEAD') and self.headers.get('If-None-Match') == tag:
+            self.send_response(304)
+            self.send_header('ETag', tag)
+            self.end_headers()
+            return
         self.send_response(200)
+        self.send_header('ETag', tag)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
@@ -99,14 +117,14 @@ class Review(BaseHTTPRequestHandler):
                 return self.send_error(413)
             change = json.loads(self.rfile.read(size))
             with LOCK:
-                doc = json.loads(STATE.read_text())
+                doc = json.loads(STATE.read_text(encoding='utf-8'))
                 if change['revision'] != doc['revision']:
                     return self.send_error(409)
                 key = update(doc, change)
                 tmp = STATE.with_suffix('.tmp')
-                tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False))
+                tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding='utf-8')
                 tmp.replace(STATE)
-            self.reply(dict(doc, selected=key, clips=clips()))
+            self.reply(dict(doc, selected=key))
         except (ValueError, TypeError, KeyError, AttributeError, StopIteration, OverflowError):
             self.send_error(400)
 
@@ -116,7 +134,7 @@ class Review(BaseHTTPRequestHandler):
     def do_GET(self):
         url = unquote(urlsplit(self.path).path)
         if url == '/api/targets':
-            return self.reply(dict(json.loads(STATE.read_text()), clips=clips()))
+            return self.reply(json.loads(STATE.read_text(encoding='utf-8')))
         if url in ('/favicon.ico', '/icon.svg'):
             path, mime = APP/'icon.svg', 'image/svg+xml'
         elif url in ('/', '/app.js', '/style.css'):
@@ -125,7 +143,7 @@ class Review(BaseHTTPRequestHandler):
             mime += '; charset=utf-8'
         elif re.fullmatch(r'/thumbs/[a-z0-9]+\.jpg', url):
             path, mime = ROOT/'data'/url[1:], 'image/jpeg'
-        elif url == '/media/reference.mp4' or (url.startswith('/media/') and url[7:] in clips()):
+        elif url == '/media/reference.mp4' or (url.startswith('/media/') and url[7:] in clip_versions()):
             path, mime = ROOT/url[1:], 'video/mp4'
         else:
             return self.send_error(404)

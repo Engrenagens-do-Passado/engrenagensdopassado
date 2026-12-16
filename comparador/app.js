@@ -153,12 +153,9 @@ function renderList(scroll=false) {
     if (box.top<pane.top || box.bottom>pane.bottom) nav.scrollTop+=box.top-pane.top-40
   }
 }
-function select(id,at) {
-  pause()
-  const i=Math.max(0,doc.rows.findIndex(r=>r.id===id))
+function renderTarget(i,scroll) {
   row=doc.rows[i]
   end=doc.rows[i+1]?.start??doc.duration
-  history.replaceState(null,'','#'+row.id)
   document.title=row.title+' · Engrenagens'
   $('title').textContent=row.title
   $('note').textContent=row.note
@@ -168,9 +165,19 @@ function select(id,at) {
   bar.max=end
   $('start').textContent=stamp(row.start)
   $('end').textContent=stamp(end)
-  renderList(true)
+  renderList(scroll)
   showMarks()
-  capture(row.clip?'/media/'+encodeURIComponent(row.clip):'',row.clip)
+}
+function clipURL(data,name) {
+  if (!name || !data.clips.includes(name)) return ''
+  const version=data.clipVersions?.[name]
+  return '/media/'+encodeURIComponent(name)+(version?'?v='+encodeURIComponent(version):'')
+}
+function select(id,at) {
+  pause()
+  renderTarget(Math.max(0,doc.rows.findIndex(r=>r.id===id)),true)
+  history.replaceState(null,'','#'+row.id)
+  capture(clipURL(doc,row.clip),row.clip)
   // Park after the transition. Reset still replays it from the original cut.
   const stable={menu:1031,campaign:1130,newgame:1170,difficulty:1230,loading:1300}
   const parked=frameTime(stable[row.id])
@@ -191,6 +198,7 @@ function mode(over) {
   $('blend').hidden=!over
   ps.style.opacity=over?$('mix').value/100:1
 }
+const technical=name=>/^dev8(?:-[a-f0-9]{16})?\.mp4$/.test(name)
 function capture(src,name) {
   if (localURL && localURL!==src) URL.revokeObjectURL(localURL)
   localURL=src.startsWith('blob:')?src:''
@@ -203,8 +211,8 @@ function capture(src,name) {
   ps.hidden=!linked
   $('empty').hidden=linked
   $('outside').hidden=true
-  $('details').textContent=localURL?'Prévia local':name==='dev8.mp4'?'Teste técnico · 400% · 8 MB · 60 fps':linked?'Captura':'Pendente'
-  $('clipname').textContent=name==='dev8.mp4'?'dev8.mp4 · Teste técnico':name
+  $('details').textContent=localURL?'Prévia local':!linked?'Pendente':technical(name)?'Teste técnico · 400% · 8 MB · 60 fps':'Captura'
+  $('clipname').textContent=!localURL && technical(name)?name+' · Teste técnico':name
   $('overlay').disabled=!linked
   $('overlay').title=linked?'Sobrepor os vídeos':'Vincule uma captura para sobrepor'
   if (!linked) mode(false)
@@ -327,9 +335,10 @@ async function save(action,data) {
   try {
     const res=await fetch('/api/targets',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({revision:doc.revision,id,action,...data})})
-    if (!res.ok) throw Error(res.status===409?'Outro dispositivo alterou os alvos. Recarregue a página.':
+    if (!res.ok) throw Error(res.status===409?'Outro dispositivo alterou os alvos. Feche a edição para atualizar.':
       'Confira os limites e os campos do alvo.')
     doc=await res.json()
+    etag=''
     if (dialog.open && !$('save').hidden) dialog.close()
     if (id!==row.id) select(row.id,ref.currentTime)
     else if (action==='offset' || action==='note') {
@@ -398,9 +407,17 @@ $('split').onclick=()=>{
     ()=>save('split',{title:$('name').value,start}),'Dividir')
   $('name').focus()
 }
+function clipOptions(names,selected) {
+  const input=$('clips')
+  input.dataset.inventory=JSON.stringify(names)
+  input.replaceChildren(new Option('Sem captura',''))
+  for(const name of names) input.add(new Option(technical(name)?name+' · Teste técnico · 400% · 8 MB':name,name))
+  if (selected && !names.includes(selected)) input.add(new Option(selected+' (indisponível)',selected))
+  input.value=selected
+}
 $('change').onclick=$('link').onclick=()=>{
   modal('Vincular captura','<label>Arquivo no Linux<select id="clips"></select></label>'+
-    '<p>O vínculo fica disponível na rede. Para incluir outra captura, coloque o MP4 na pasta media do comparador e recarregue.</p>'+
+    '<p>O vínculo fica disponível na rede. Novos MP4 na pasta media do comparador aparecem aqui automaticamente.</p>'+
     '<label>Ou testar um MP4 deste dispositivo<input type="file" accept="video/mp4" id="file"></label>'+
     '<p>A prévia local e seu ajuste valem até trocar de alvo ou recarregar.</p>',()=>{
       const file=$('file').files[0]
@@ -409,9 +426,7 @@ $('change').onclick=$('link').onclick=()=>{
       capture(URL.createObjectURL(file),file.name)
       $('offset').value='0.000'
     },'Aplicar')
-  $('clips').add(new Option('Sem captura',''))
-  for(const name of doc.clips) $('clips').add(new Option(name==='dev8.mp4'?'dev8.mp4 · Teste técnico · 400% · 8 MB':name,name))
-  $('clips').value=row.clip
+  clipOptions(doc.clips,row.clip)
 }
 $('help').onclick=()=>modal('Atalhos de teclado',
   '<p>Espaço · Reproduzir ou pausar</p><p>← / → · Voltar ou avançar 1 segundo</p>'+
@@ -429,8 +444,76 @@ document.addEventListener('keydown',e=>{
   if(action){e.preventDefault(); action()}
 })
 window.addEventListener('hashchange',()=>{if(doc)openLink()})
-fetch('/api/targets').then(r=>r.json()).then(data=>{
-  doc=data
-  openLink()
-  connection('Linux conectado')
-}).catch(()=>{connection('Sem conexão',false);notice('Não foi possível carregar os alvos. Recarregue a página.')})
+// Keep the reference clock and all playback controls intact during live updates.
+function refreshTargets(data) {
+  const previous=row, oldSrc=ps.getAttribute('src')||''
+  const at=ref.currentTime
+  const changed=data.revision!==doc.revision
+  if (changed) {
+    let i=data.rows.findIndex(r=>r.id===previous.id)
+    const nextEnd=data.rows[i+1]?.start??data.duration
+    // After a split follow the reviewed frame into its new target.
+    if (i<0 || at<data.rows[i].start || (at>=nextEnd && nextEnd<end)) {
+      i=Math.max(0,data.rows.findLastIndex(r=>r.start<=at))
+      const mark=location.hash.split('@')[1]
+      history.replaceState(null,'','#'+data.rows[i].id+(mark?'@'+mark:''))
+    }
+    doc=data
+    renderTarget(i,false)
+    display(at)
+  } else {
+    doc.clips=data.clips
+    doc.clipVersions=data.clipVersions
+  }
+  if (localURL) {
+    if (row.start!==previous.start) sync(true)
+    return
+  }
+  const src=clipURL(doc,row.clip)
+  if (oldSrc!==src) {
+    capture(src,row.clip)
+    notice(src?'Captura do PS1 atualizada.':'Captura do PS1 indisponível.')
+  } else if (row.offset!==previous.offset || row.start!==previous.start) {
+    $('offset').value=row.offset.toFixed(3)
+    sync(true)
+  }
+}
+
+let etag='', polling=false, retrying=false
+async function refresh() {
+  if (polling || busy || document.hidden) return
+  const before=doc
+  polling=true
+  try {
+    const res=await fetch('/api/targets',{cache:'no-store',signal:AbortSignal.timeout(8000),
+      headers:etag?{'If-None-Match':etag}:{}})
+    if (res.status!==304 && !res.ok) throw Error('HTTP '+res.status)
+    const data=res.status===304?null:await res.json()
+    if (busy || doc!==before) return
+    if (retrying || !doc) connection('Linux conectado')
+    retrying=false
+    if (!data) return
+    // Never rebase an in-progress edit onto a revision the reviewer hasn't seen.
+    const editingOffset=document.activeElement===$('offset') && !localURL && $('offset').value!==row?.offset.toFixed(3)
+    if (dialog.open || editingOffset) {
+      if (dialog.open && $('clips') && JSON.stringify(data.clips)!==$('clips').dataset.inventory)
+        clipOptions(data.clips,$('clips').value)
+      return
+    }
+    if (!doc) {
+      doc=data
+      openLink()
+    } else refreshTargets(data)
+    etag=res.headers.get('ETag')||''
+  } catch {
+    if (!busy && !retrying) connection('Reconectando…',false)
+    retrying=true
+  } finally {
+    polling=false
+  }
+}
+dialog.addEventListener('close',refresh)
+document.addEventListener('visibilitychange',refresh)
+window.addEventListener('online',refresh)
+setInterval(refresh,2000)
+refresh()

@@ -10,11 +10,11 @@ A referência é o longplay de 2006 do LongplayArchive, ID bdvhRpvruEI. São 4 h
 
 1. Selecione o alvo. Use espaço para reproduzir e pausar, vírgula e ponto para percorrer quadros da referência e as setas horizontais para saltar um segundo.
 2. Use o lápis para ajustar limites em segundos. Os vizinhos compartilham o mesmo ponto de corte. Para criar um novo alvo, pause no quadro desejado e escolha **Dividir alvo**. A nova parte herda a miniatura da anterior e começa sem captura. O trecho mínimo é 0,1 s.
-3. Escolha a captura pela pasta no cabeçalho do PS1. Um MP4 do dispositivo fica em prévia temporária. Para compartilhar, copie o MP4 H.264 com nome exclusivo para a pasta media no Linux, recarregue e vincule pelo seletor do servidor.
+3. Escolha a captura pela pasta no cabeçalho do PS1. Um MP4 do dispositivo fica em prévia temporária. Para compartilhar, copie o MP4 H.264 com nome exclusivo para a pasta media no Linux e vincule pelo seletor do servidor.
 4. O instante do PS1 é o tempo decorrido no alvo mais o ajuste em segundos. Um ajuste positivo adianta o vídeo B. Antes e depois da duração dele, o quadro fica parado e aparece um aviso. O áudio é da referência. Em **Sobrepor**, controle a opacidade do PS1. O player preserva as proporções dos vídeos.
-5. Os limites, notas, vínculos e ajustes dos arquivos no Linux são gravados em data/targets.json. Recarregue para ver edições de outra pessoa. O servidor recusa gravações com uma revisão antiga.
+5. O comparador verifica o Linux a cada dois segundos com a aba visível e ao voltar para ela. A lista de MP4, os alvos, as notas, os ajustes e os vídeos são atualizados automaticamente. A referência mantém a posição, a velocidade e o estado de reprodução. Uma prévia local continua aberta até você trocar de alvo ou escolher outro arquivo. Se alguém editar o alvo durante uma edição sua, o servidor recusa a gravação desatualizada e mantém o rascunho na janela.
 
-A captura dev8.mp4 é um ensaio técnico emulado com CPU a 400% e 8 MB. A taxa de 60 fps na legenda é a do arquivo. Para medir o desempenho do jogo, confira os dados do emulador e da harness.
+O comando `.\capture.ps1 -Video` publica a gravação de movimento validada em [Movimento e cobertura](http://192.168.15.12:8794/#cover). O importador mantém o ajuste e a gravação anterior. A publicação automática reconhece `dev8.mp4` e `dev8-<hash>.mp4`. Um vínculo com outro nome é preservado. A captura técnica usa CPU a 400% e 8 MB. Os 60 fps da legenda indicam a taxa do arquivo. Confira o desempenho do jogo nos dados do emulador e da harness.
 
 ## Quadros de revisão
 
@@ -48,7 +48,7 @@ No Linux, a partir da pasta do comparador, execute o comando após o término de
 python3 -B app/import_capture.py cover ../dev8/dev8.mp4
 ```
 
-O primeiro argumento é o identificador do alvo após #, sem o sufixo de quadro. O segundo aponta para o vídeo pronto. A ferramenta verifica o vídeo, copia para media e vincula pela API local. A página já aberta precisa ser recarregada. Repetir a mesma gravação preserva o ajuste. Para trocar um vínculo existente por outro arquivo, acrescente `--replace`. Essa troca zera o ajuste e preserva o vídeo anterior. O importador não inicia emuladores nem monitora outras pastas.
+O primeiro argumento é o identificador do alvo após #, sem o sufixo de quadro. O segundo aponta para o vídeo pronto. A ferramenta verifica o vídeo, copia para media e vincula pela API local. A página aberta detecta a troca automaticamente. Repetir a mesma gravação preserva o ajuste. Para trocar um vínculo existente por outro arquivo, acrescente `--replace`. Essa troca zera o ajuste e preserva o vídeo anterior. O importador não inicia emuladores nem monitora outras pastas. Para repetir a publicação automática da cena técnica após uma falha de rede, acrescente `--auto-cover` ao comando acima.
 
 ## Linux
 
