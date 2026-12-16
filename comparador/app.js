@@ -1,0 +1,436 @@
+'use strict'
+const $ = id => document.getElementById(id)
+const paths = {
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',
+  link:'M10 13a4 4 0 0 0 6 0l4-4a4.24 4.24 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4.24 4.24 0 1 0 6 6l2-2',
+  keyboard:'M2 5h20v14H2zM6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8',
+  prev:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7',
+  edit:'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+  pair:'M2 4h8v16H2zM14 4h8v16h-8z',layers:'M2 8 12 3l10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
+  film:'M2 4h20v16H2zM7 4v16M17 4v16M2 9h5m10 0h5M2 15h5m10 0h5M7 12h10',
+  play:'M6 4v16l14-8z',pause:'M6 5h4v14H6zM14 5h4v14h-4z',
+  back:'M5 5v14M19 5v14L9 12z',forward:'M19 5v14M5 5v14l10-7z',
+  repeat:'M17 2l4 4-4 4m4-4H7a4 4 0 0 0-4 4m4 12-4-4 4-4m-4 4h14a4 4 0 0 0 4-4',
+  reset:'M3 4v6h6M3 10a9 9 0 1 1 2 8',plus:'M12 4v16M4 12h16',minus:'M4 12h16',
+  muted:'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6',
+  audio:'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14',
+  folder:'M2 19V5h8l3 3h9v11zM2 11h20',
+  cut:'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 8l13 13M8 16l13-13',
+  note:'M5 3h14v13l-5 5H5zM14 21v-5h5M9 8h6m-6 4h6',
+  close:'M5 5l14 14M5 19 19 5'
+}
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  for (const [k,v] of Object.entries({width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',
+    'stroke-width':1.75,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) svg.setAttribute(k,v)
+  const path = document.createElementNS(svg.namespaceURI,'path')
+  path.setAttribute('d',paths[name])
+  svg.append(path)
+  return svg
+}
+document.querySelectorAll('[data-icon]').forEach(el=>{
+  if (!el.textContent && el.title) el.setAttribute('aria-label',el.title)
+  el.prepend(icon(el.dataset.icon))
+})
+function symbol(id,name,label) {
+  $(id).title = label
+  $(id).setAttribute('aria-label',label)
+  $(id).replaceChildren(icon(name))
+}
+const ref=$('ref'), ps=$('ps1'), bar=$('timeline'), dialog=$('dialog')
+const frame=1001/30000
+// Absolute zero-based frames of the reference. Edits and splits only change
+// which target contains a given frame. Seek slightly inside its display time.
+const checkpoints=[
+  [945,'Título'],[1012,'Entrada do menu'],[1014,'Caveira'],[1031,'Menu estável'],[1055,'Clarão'],
+  [1093,'Faísca'],[1100,'Rastro'],[1130,'Campanha'],
+  [1151,'Faísca'],[1157,'Rastro'],[1170,'Novo jogo'],
+  [1201,'Clarão'],[1207,'Entrada do painel'],[1230,'Casual'],[1260,'Hardcore'],
+  [1276,'Insane'],[1282,'Volta a Casual'],[1294,'Começo da carga'],[1300,'Engrenagem'],
+  [1570,'Tela preta'],[1647,'Plano inicial'],[1724,'Título do ato'],
+  [1955,'Grades'],[2203,'Clarão'],[2340,'Porta'],[2559,'Chão'],
+  [2623,'Entrada'],[2827,'Giro de câmera'],[3090,'Diálogo'],
+  [3217,'Escurecimento'],[3284,'Retorno ao jogo']
+]
+const frameTime=n=>n*frame+.001
+let visibleMarks=[]
+function showMarks() {
+  const marks=$('marks')
+  visibleMarks=checkpoints.filter(([n])=>frameTime(n)>=row.start && frameTime(n)<end)
+  marks.hidden=!visibleMarks.length
+  marks.replaceChildren()
+  for(const [n,label] of visibleMarks) {
+    const button=document.createElement('button')
+    const time=document.createElement('time')
+    time.textContent=stamp(n*frame)
+    button.title='Quadro '+n+' · '+label
+    button.dataset.frame=n
+    button.append(time,label)
+    button.onclick=()=>goToFrame(n)
+    marks.append(button)
+  }
+}
+function goToFrame(n) {
+  pause()
+  seek(frameTime(n))
+  history.replaceState(null,'','#'+row.id+'@'+n)
+}
+function jump(direction) {
+  const list=direction>0?visibleMarks:visibleMarks.slice().reverse()
+  const next=list.find(([n])=>(frameTime(n)-ref.currentTime)*direction>.002)
+  if(next) goToFrame(next[0])
+}
+function openLink() {
+  const [id,num]=location.hash.slice(1).split('@')
+  const n=Number(num)
+  // Frame links stay valid even if another reviewer has divided the target.
+  if(Number.isSafeInteger(n) && frameTime(n)>=doc.rows[0].start && frameTime(n)<doc.duration) {
+    const target=doc.rows.findLast(r=>r.start<=frameTime(n))
+    if(row?.id!==target.id) select(target.id,frameTime(n))
+    goToFrame(n)
+  } else select(id||doc.rows[0].id)
+}
+let doc, row, end, running=false, buffering=false, loop=true, linked=false
+let localURL='', onlyLinked=false, timer, anim, busy=false
+const clamp=(n,a,b)=>Math.min(b,Math.max(a,n))
+const pressed=(id,value)=>$(id).setAttribute('aria-pressed',String(value))
+const stamp=(t,ms=true)=>{
+  const n=Math.round(t*1000)
+  const part=v=>String(Math.floor(v)).padStart(2,'0')
+  return (n>=3600000?part(n/3600000)+':':'')+part(n/60000%60)+':'+part(n/1000%60)+(ms?'.'+String(n%1000).padStart(3,'0'):'')
+}
+function notice(s) {
+  $('notice').textContent=s
+  $('notice').hidden=false
+  clearTimeout(timer)
+  timer=setTimeout(()=>$('notice').hidden=true,4500)
+}
+function connection(s,ok=true) {
+  $('connection').textContent=s
+  $('connection').classList.toggle('ok',ok)
+}
+function renderList(scroll=false) {
+  const nav=$('list'), fragment=document.createDocumentFragment()
+  const norm=s=>s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'')
+  const search=norm($('search').value.trim())
+  let group='',count=0,selected
+  for (const r of doc.rows) {
+    if (onlyLinked && !r.clip || !norm(r.title+' '+r.group+' '+stamp(r.start)).includes(search)) continue
+    if (group!==r.group) {
+      const h=document.createElement('h3')
+      h.textContent=group=r.group
+      fragment.append(h)
+    }
+    const btn=document.createElement('button'), img=new Image(), title=document.createElement('span')
+    img.alt=''
+    img.loading='lazy'
+    img.src='/thumbs/'+r.thumb+'.jpg'
+    title.textContent=r.title
+    const time=document.createElement('time')
+    time.textContent=stamp(r.start)
+    title.append(time)
+    btn.append(img,title)
+    btn.title=r.title+(r.clip?' · '+r.clip:'')
+    btn.dataset.id=r.id
+    if (r.clip) btn.append(icon('link'))
+    if (r.id===row.id) {
+      btn.setAttribute('aria-current','true')
+      selected=btn
+    }
+    btn.onclick=()=>select(r.id)
+    fragment.append(btn)
+    count++
+  }
+  if (!count) {
+    const msg=document.createElement('p')
+    msg.textContent='Nenhum alvo encontrado.'
+    fragment.append(msg)
+  }
+  $('count').textContent=count
+  nav.replaceChildren(fragment)
+  if (selected && scroll) {
+    const box=selected.getBoundingClientRect(), pane=nav.getBoundingClientRect()
+    if (box.top<pane.top || box.bottom>pane.bottom) nav.scrollTop+=box.top-pane.top-40
+  }
+}
+function select(id,at) {
+  pause()
+  const i=Math.max(0,doc.rows.findIndex(r=>r.id===id))
+  row=doc.rows[i]
+  end=doc.rows[i+1]?.start??doc.duration
+  history.replaceState(null,'','#'+row.id)
+  document.title=row.title+' · Engrenagens'
+  $('title').textContent=row.title
+  $('note').textContent=row.note
+  $('prev').disabled=i===0
+  $('next').disabled=i===doc.rows.length-1
+  bar.min=row.start
+  bar.max=end
+  $('start').textContent=stamp(row.start)
+  $('end').textContent=stamp(end)
+  renderList(true)
+  showMarks()
+  capture(row.clip?'/media/'+encodeURIComponent(row.clip):'',row.clip)
+  // Park after the transition. Reset still replays it from the original cut.
+  const stable={menu:1031,campaign:1130,newgame:1170,difficulty:1230,loading:1300}
+  const parked=frameTime(stable[row.id])
+  const initial=at??(parked>=row.start && parked<end ? parked : row.start)
+  // Load at the requested frame, including on a cold start before metadata.
+  if(!ref.src) ref.src='/media/reference.mp4#t='+initial
+  seek(initial)
+  if (innerWidth<=860) window.scrollTo(0,0)
+}
+function move(delta) {
+  const next=doc.rows[doc.rows.indexOf(row)+delta]
+  if (next) select(next.id)
+}
+function mode(over) {
+  $('stage').classList.toggle('over',over)
+  pressed('pair',!over)
+  pressed('overlay',over)
+  $('blend').hidden=!over
+  ps.style.opacity=over?$('mix').value/100:1
+}
+function capture(src,name) {
+  if (localURL && localURL!==src) URL.revokeObjectURL(localURL)
+  localURL=src.startsWith('blob:')?src:''
+  linked=!!src
+  ps.pause()
+  if (linked) ps.src=src
+  else ps.removeAttribute('src')
+  ps.load()
+  ps.playbackRate=ref.playbackRate
+  ps.hidden=!linked
+  $('empty').hidden=linked
+  $('outside').hidden=true
+  $('details').textContent=localURL?'Prévia local':name==='dev8.mp4'?'Teste técnico · 400% · 8 MB · 60 fps':linked?'Captura':'Pendente'
+  $('clipname').textContent=name==='dev8.mp4'?'dev8.mp4 · Teste técnico':name
+  $('overlay').disabled=!linked
+  $('overlay').title=linked?'Sobrepor os vídeos':'Vincule uma captura para sobrepor'
+  if (!linked) mode(false)
+  for (const id of ['offset','plus','minus']) $(id).disabled=!linked
+  $('offset').value=row.offset.toFixed(3)
+}
+function sync(force=false) {
+  if (!linked || !ps.readyState) return
+  const t=ref.currentTime-row.start+(localURL?+$('offset').value:row.offset)
+  const outside=t<0 || t>=ps.duration
+  $('outside').hidden=!outside
+  const play=running && !buffering && !outside && !ref.seeking && !ref.paused
+  if (!play) ps.pause()
+  const target=clamp(t,0,Math.max(0,ps.duration-.001))
+  if (force || (!ps.seeking && Math.abs(ps.currentTime-target)>.075)) ps.currentTime=target
+  if (play && ps.paused) ps.play().catch(e=>{if(e.name!=='AbortError') pause()})
+}
+function display(t) {
+  const current=Math.floor(t/frame)
+  // Show the frame timestamp while parked at a checkpoint.
+  const shown=Math.abs(t-frameTime(current))<.00001 ? current*frame : t
+  for (const button of $('marks').children) {
+    const active=Number(button.dataset.frame)===current
+    if (active!==button.hasAttribute('aria-current')) {
+      if (active) button.setAttribute('aria-current','true')
+      else button.removeAttribute('aria-current')
+    }
+  }
+  bar.value=t
+  bar.style.setProperty('--fill',100*(t-row.start)/(end-row.start)+'%')
+  $('now').textContent=stamp(shown)
+  bar.setAttribute('aria-valuetext',stamp(shown))
+  $('split').disabled=t<row.start+.1 || t>end-.1
+}
+function seek(t) {
+  if(location.hash.includes('@')) history.replaceState(null,'','#'+row.id)
+  t=clamp(t,row.start,end)
+  ref.currentTime=t
+  display(t)
+  sync(true)
+}
+function pause() {
+  running=false
+  buffering=false
+  cancelAnimationFrame(anim)
+  ref.pause()
+  ps.pause()
+  symbol('play','play','Reproduzir')
+}
+function tick() {
+  if (!running) return
+  if (ref.currentTime>=end || ref.ended) {
+    if (!loop) {
+      pause()
+      seek(end)
+      return
+    }
+    seek(row.start)
+    if (ref.paused) playReference()
+  }
+  display(clamp(ref.currentTime,row.start,end))
+  sync()
+  anim=requestAnimationFrame(tick)
+}
+function playReference() {
+  ref.play().catch(e=>{
+    if (e.name!=='AbortError') {
+      pause()
+      notice('Não foi possível reproduzir o longplay.')
+    }
+  })
+}
+function toggle() {
+  if (running) { pause(); sync(true); return }
+  if(location.hash.includes('@')) history.replaceState(null,'','#'+row.id)
+  if (ref.currentTime>=end-.001) seek(row.start)
+  running=true
+  symbol('play','pause','Pausar')
+  playReference()
+  tick()
+}
+function step(n) { pause(); seek(ref.currentTime+n*frame) }
+ref.onwaiting=()=>{buffering=true;ps.pause()}
+ref.onplaying=()=>{buffering=false;sync(true)}
+ref.onseeked=()=>{if(row) sync(true)}
+ref.onerror=()=>notice('Falha ao abrir o longplay. Confira a conexão com o Linux.')
+ps.onloadedmetadata=()=>sync(true)
+ps.onerror=()=>{if(linked){pause();notice('Captura indisponível. Escolha um MP4 compatível.');capture('','')}}
+$('pair').onclick=()=>mode(false)
+$('overlay').onclick=()=>mode(true)
+$('mix').oninput=()=>{
+  const val=$('mix').value+'%'
+  $('mix').style.setProperty('--fill',val)
+  document.querySelector('output').textContent=val
+  mode(true)
+}
+$('mix').style.setProperty('--fill','50%')
+bar.oninput=()=>{pause();seek(+bar.value)}
+$('play').onclick=toggle
+$('back').onclick=()=>step(-1)
+$('forward').onclick=()=>step(1)
+$('reset').onclick=()=>{pause();seek(row.start)}
+$('prev').onclick=()=>move(-1)
+$('next').onclick=()=>move(1)
+$('audio').onclick=()=>{
+  ref.muted=!ref.muted
+  symbol('audio',ref.muted?'muted':'audio',(ref.muted?'Ativar':'Silenciar')+' áudio da referência')
+}
+$('speed').onchange=()=>ref.playbackRate=ps.playbackRate=+$('speed').value
+$('loop').onclick=()=>pressed('loop',loop=!loop)
+$('search').oninput=()=>renderList()
+$('filter').onclick=()=>{pressed('filter',onlyLinked=!onlyLinked);renderList(true)}
+
+async function save(action,data) {
+  if (busy) return
+  busy=true
+  const id=row.id, at=ref.currentTime
+  $('save').disabled=true
+  connection('Salvando…',false)
+  try {
+    const res=await fetch('/api/targets',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({revision:doc.revision,id,action,...data})})
+    if (!res.ok) throw Error(res.status===409?'Outro dispositivo alterou os alvos. Recarregue a página.':
+      'Confira os limites e os campos do alvo.')
+    doc=await res.json()
+    if (dialog.open && !$('save').hidden) dialog.close()
+    if (id!==row.id) select(row.id,ref.currentTime)
+    else if (action==='offset' || action==='note') {
+      row=doc.rows.find(r=>r.id===id)
+      $('note').textContent=row.note
+      $('offset').value=row.offset.toFixed(3)
+      sync(true)
+    } else select(doc.selected,action==='split'?undefined:at)
+    connection('Salvo no Linux')
+  } catch(e) {
+    connection('Não salvo',false)
+    const msg=e instanceof TypeError?'Sem conexão com o Linux. Tente de novo.':e.message
+    if (dialog.open) $('problem').textContent=msg
+    else notice(msg)
+    $('offset').value=row.offset.toFixed(3)
+  } finally {
+    busy=false
+    $('save').disabled=false
+  }
+}
+function offset(n) {
+  if (!linked || !Number.isFinite(n)) return
+  n=+clamp(n,-86400,86400).toFixed(3)
+  if (localURL) {
+    $('offset').value=n.toFixed(3)
+    sync(true)
+  } else save('offset',{offset:n})
+}
+$('minus').onclick=()=>offset(+$('offset').value-frame)
+$('plus').onclick=()=>offset(+$('offset').value+frame)
+$('offset').onchange=()=>offset(+$('offset').value)
+function modal(title,html,submit,label='Salvar') {
+  pause()
+  sync(true)
+  $('dialogtitle').textContent=title
+  $('fields').innerHTML=html
+  $('problem').textContent=''
+  $('save').hidden=!submit
+  $('save').textContent=label
+  $('form').onsubmit=e=>{e.preventDefault();submit?.()}
+  dialog.showModal()
+}
+$('close').onclick=()=>dialog.close()
+$('notes').onclick=()=>{
+  modal('Notas do alvo','<label>Observações<textarea id="memo" rows="6" maxlength="3000"></textarea></label>',
+    ()=>save('note',{note:$('memo').value.trim()}))
+  $('memo').value=row.note
+  $('memo').focus()
+}
+$('edit').onclick=()=>{
+  modal('Editar alvo','<label>Nome<input id="name" required maxlength="100"></label>'+
+    '<label>Início em segundos<input type="number" id="from" required step=".001"></label>'+
+    '<label>Fim em segundos<input type="number" id="to" required step=".001"></label>'+
+    '<p>Os limites também ajustam os alvos vizinhos para manter a sequência contínua.</p>',
+    ()=>save('edit',{title:$('name').value,start:+$('from').value,end:+$('to').value}))
+  $('name').value=row.title
+  $('from').value=row.start
+  $('to').value=end
+  $('from').disabled=row===doc.rows[0]
+  $('to').disabled=end===doc.duration
+}
+$('split').onclick=()=>{
+  const start=+ref.currentTime.toFixed(3)
+  modal('Dividir alvo','<p>O novo trecho começa em '+stamp(start)+' e termina em '+stamp(end)+'. A captura atual fica no primeiro trecho.</p>'+
+    '<label>Nome do novo alvo<input required maxlength="100" id="name"></label>',
+    ()=>save('split',{title:$('name').value,start}),'Dividir')
+  $('name').focus()
+}
+$('change').onclick=$('link').onclick=()=>{
+  modal('Vincular captura','<label>Arquivo no Linux<select id="clips"></select></label>'+
+    '<p>O vínculo fica disponível na rede. Para incluir outra captura, coloque o MP4 na pasta media do comparador e recarregue.</p>'+
+    '<label>Ou testar um MP4 deste dispositivo<input type="file" accept="video/mp4" id="file"></label>'+
+    '<p>A prévia local e seu ajuste valem até trocar de alvo ou recarregar.</p>',()=>{
+      const file=$('file').files[0]
+      if (!file) return save('clip',{clip:$('clips').value})
+      dialog.close()
+      capture(URL.createObjectURL(file),file.name)
+      $('offset').value='0.000'
+    },'Aplicar')
+  $('clips').add(new Option('Sem captura',''))
+  for(const name of doc.clips) $('clips').add(new Option(name==='dev8.mp4'?'dev8.mp4 · Teste técnico · 400% · 8 MB':name,name))
+  $('clips').value=row.clip
+}
+$('help').onclick=()=>modal('Atalhos de teclado',
+  '<p>Espaço · Reproduzir ou pausar</p><p>← / → · Voltar ou avançar 1 segundo</p>'+
+  '<p>Vírgula / ponto · Quadro anterior ou próximo</p><p>↑ / ↓ · Alvo anterior ou próximo</p>'+
+  '<p>[ / ] · Ponto anterior ou próximo</p>'+
+  '<p>L · Repetir alvo</p><p>O · Alternar sobreposição</p><p>Esc · Fechar janela</p>')
+document.addEventListener('keydown',e=>{
+  if (!row || dialog.open || e.ctrlKey || e.altKey || e.metaKey ||
+      e.target.matches('input:not(#timeline),select,textarea')) return
+  const actions={' ':toggle,',':()=>step(-1),'.':()=>step(1),ArrowLeft:()=>{pause();seek(ref.currentTime-1)},
+    ArrowRight:()=>{pause();seek(ref.currentTime+1)},ArrowUp:()=>move(-1),ArrowDown:()=>move(1),
+    '[':()=>jump(-1),']':()=>jump(1),
+    l:()=>$('loop').click(),o:()=>{if(linked)mode($('blend').hidden)}}
+  const action=actions[e.key]
+  if(action){e.preventDefault(); action()}
+})
+window.addEventListener('hashchange',()=>{if(doc)openLink()})
+fetch('/api/targets').then(r=>r.json()).then(data=>{
+  doc=data
+  openLink()
+  connection('Linux conectado')
+}).catch(()=>{connection('Sem conexão',false);notice('Não foi possível carregar os alvos. Recarregue a página.')})

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<title>Engrenagens · Comparador</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="31" height="26" viewBox="0 0 32 26" aria-hidden="true"><path fill="currentColor" d="M0 0h15v5H5v16h10v5H0zM18 0h14v26H18v-5h9V5h-9zM9 9h14v8H9z"/></svg>Engrenagens</div>
+  <span class="project">Gears of War <span>2006</span></span>
+  <span id="connection" role="status">Conectando…</span>
+  <button type="button" data-icon="keyboard" id="help" title="Atalhos de teclado">Atalhos</button>
+</header>
+<div class="layout">
+<aside>
+  <div class="sidehead">
+    <div class="row"><h2>Alvos <span id="count"></span></h2><button id="filter" title="Só alvos com captura vinculada" data-icon="link" aria-pressed="false"></button></div>
+    <label class="search"><span data-icon="search"></span><input id="search" placeholder="Buscar alvo" type="search" aria-label="Buscar alvo"></label>
+  </div>
+  <nav aria-label="Alvos do longplay" id="list"></nav>
+</aside>
+<main>
+  <div class="row heading">
+    <div class="cluster"><button id="prev" data-icon="prev" title="Alvo anterior"></button><button id="next" data-icon="next" title="Próximo alvo"></button><h1 id="title">Carregando…</h1><button id="edit" data-icon="edit" title="Editar título e limites"></button></div>
+    <div class="switch"><button id="pair" data-icon="pair" aria-pressed="true">Lado a lado</button><button id="overlay" data-icon="layers" aria-pressed="false">Sobrepor</button></div>
+  </div>
+  <section id="stage" aria-label="Comparador">
+    <div class="caption original"><b>A</b> Referência <span>Xbox 360 · 29,97 fps</span></div>
+    <div class="screen a"><video id="ref" playsinline muted preload="metadata"></video></div>
+    <div class="caption ps"><b>B</b> PS1 <span id="details"></span><button id="change" title="Escolher captura" data-icon="folder"></button></div>
+    <div class="screen b">
+      <video id="ps1" playsinline muted preload="metadata" hidden></video>
+      <div id="empty"><span data-icon="film"></span><strong>Sem captura de PS1</strong><button id="link" data-icon="plus">Vincular captura</button></div>
+      <span id="outside" hidden>Fora da captura</span>
+    </div>
+  </section>
+  <div id="blend" hidden><label for="mix">Opacidade do PS1</label><input aria-label="Opacidade do PS1" id="mix" type="range" value="50" max="100"><output for="mix">50%</output></div>
+  <section class="transport" aria-label="Reprodução">
+    <div class="row times"><time id="start"></time><time id="now"></time><time id="end"></time></div>
+    <input id="timeline" type="range" aria-label="Posição no longplay" step="0.001" min="0" value="0">
+    <div class="row tools">
+      <div class="cluster"><button id="audio" data-icon="muted" title="Ativar áudio da referência"></button>
+        <select id="speed" aria-label="Velocidade"><option value=".25">0,25×</option><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></div>
+      <div class="cluster playback">
+        <button id="loop" data-icon="repeat" aria-pressed="true" title="Repetir alvo"></button>
+        <button id="back" data-icon="back" title="Quadro anterior"></button>
+        <button id="play" class="primary" data-icon="play" title="Reproduzir"></button>
+        <button id="forward" data-icon="forward" title="Próximo quadro"></button>
+        <button id="reset" data-icon="reset" title="Voltar ao início"></button>
+      </div>
+      <button id="split" data-icon="cut" title="Dividir no quadro atual">Dividir alvo</button>
+    </div>
+  </section>
+  <section id="marks" aria-label="Pontos de revisão" hidden></section>
+  <div class="row adjust">
+    <label for="offset" data-icon="link">Ajuste do PS1</label>
+    <div class="cluster"><button id="minus" title="Recuar captura em um quadro da referência" data-icon="minus"></button>
+    <input id="offset" type="number" step=".001" value="0" min="-86400" max="86400" title="Tempo da captura em segundos no início do alvo"><span>s</span>
+    <button id="plus" title="Avançar captura em um quadro da referência" data-icon="plus"></button></div>
+    <small id="clipname"></small>
+    <button id="notes" data-icon="note">Notas</button>
+  </div>
+  <p id="note"></p>
+</main>
+</div>
+<dialog id="dialog">
+  <form id="form">
+    <div class="row"><h2 id="dialogtitle"></h2><button type="button" id="close" title="Fechar" data-icon="close"></button></div>
+    <div id="fields"></div>
+    <p id="problem" role="alert"></p>
+    <button id="save" class="primary">Salvar</button>
+  </form>
+</dialog>
+<div id="notice" role="alert" hidden></div>
+</body>
+</html>

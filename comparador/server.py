@@ -1,0 +1,182 @@
+"""Trusted LAN review server. No arbitrary file serving, uploads or command execution."""
+import argparse
+import json
+import math
+import re
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+APP = Path(__file__).resolve().parent
+ROOT = APP.parent
+STATE = ROOT / 'data/targets.json'
+LOCK = threading.Lock()
+
+
+def clips():
+    return sorted(p.name for p in (ROOT/'media').glob('*.mp4')
+                  if p.name != 'reference.mp4' and p.is_file() and not p.is_symlink())
+
+
+def update(doc, change):
+    rows = doc['rows']
+    i = next(n for n, row in enumerate(rows) if row['id'] == change['id'])
+    row = rows[i]
+    end = rows[i+1]['start'] if i+1 < len(rows) else doc['duration']
+    action = change['action']
+    if action in ('split', 'edit'):
+        title = change['title'].strip()
+        if not 0 < len(title) <= 100:
+            raise ValueError
+        at = round(float(change['start']), 3)
+        if action == 'split':
+            if not row['start']+.1 <= at <= end-.1 or len(rows) >= 5000:
+                raise ValueError
+            child = dict(row, id=uuid.uuid4().hex, title=title, start=at,
+                         note='', offset=0, clip='', poster=at)
+            rows.insert(i+1, child)
+            row = child
+        else:
+            until = round(float(change['end']), 3)
+            if (not at+.1 <= until or not math.isfinite(at+until)
+                    or (at != row['start'] if i == 0 else at < rows[i-1]['start']+.1)
+                    or (until != end if i+1 == len(rows) else
+                        until > (rows[i+2]['start'] if i+2<len(rows) else doc['duration'])-.1)):
+                raise ValueError
+            row.update(title=title, start=at)
+            if i+1 < len(rows):
+                rows[i+1]['start'] = until
+    elif action == 'clip':
+        if change['clip'] not in ['', *clips()]:
+            raise ValueError
+        row.update(clip=change['clip'], offset=0)
+    elif action == 'offset':
+        n = round(float(change['offset']), 3)
+        if not -86400 <= n <= 86400:
+            raise ValueError
+        row['offset'] = n
+    elif action == 'note':
+        if not isinstance(change['note'], str) or len(change['note']) > 3000:
+            raise ValueError
+        row['note'] = change['note']
+    else:
+        raise ValueError
+    doc['revision'] += 1
+    return row['id']
+
+
+class Review(BaseHTTPRequestHandler):
+    timeout = 30
+
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; "
+                         "object-src 'none'; base-uri 'none'; media-src 'self' blob:")
+        self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+
+    def reply(self, doc):
+        data = json.dumps(doc).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(data)
+
+    def do_POST(self):
+        origin = 'http://%s:%s' % self.server.server_address
+        if (self.path != '/api/targets' or self.headers.get('Origin') != origin
+                or self.headers.get('Host') != origin[7:]
+                or self.headers.get_content_type() != 'application/json'):
+            return self.send_error(403)
+        try:
+            size = int(self.headers['Content-Length'])
+            if not 0 < size <= 32768:
+                return self.send_error(413)
+            change = json.loads(self.rfile.read(size))
+            with LOCK:
+                doc = json.loads(STATE.read_text())
+                if change['revision'] != doc['revision']:
+                    return self.send_error(409)
+                key = update(doc, change)
+                tmp = STATE.with_suffix('.tmp')
+                tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False))
+                tmp.replace(STATE)
+            self.reply(dict(doc, selected=key, clips=clips()))
+        except (ValueError, TypeError, KeyError, AttributeError, StopIteration, OverflowError):
+            self.send_error(400)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        url = unquote(urlsplit(self.path).path)
+        if url == '/api/targets':
+            return self.reply(dict(json.loads(STATE.read_text()), clips=clips()))
+        if url in ('/favicon.ico', '/icon.svg'):
+            path, mime = APP/'icon.svg', 'image/svg+xml'
+        elif url in ('/', '/app.js', '/style.css'):
+            path = APP / (url[1:] or 'index.html')
+            mime = {'/':'text/html','/app.js':'text/javascript','/style.css':'text/css'}[url]
+            mime += '; charset=utf-8'
+        elif re.fullmatch(r'/thumbs/[a-z0-9]+\.jpg', url):
+            path, mime = ROOT/'data'/url[1:], 'image/jpeg'
+        elif url == '/media/reference.mp4' or (url.startswith('/media/') and url[7:] in clips()):
+            path, mime = ROOT/url[1:], 'video/mp4'
+        else:
+            return self.send_error(404)
+        if not path.is_file() or path.is_symlink():
+            return self.send_error(404)
+        size = path.stat().st_size
+        start, last = 0, size-1
+        partial = self.headers.get('Range')
+        if partial:
+            match = re.fullmatch(r'bytes=(\d{0,18})-(\d{0,18})', partial)
+            if match and any(match.groups()):
+                left, right = match.groups()
+                if left:
+                    start = int(left)
+                    if right:
+                        last = min(last, int(right))
+                else:
+                    start = max(0, size-int(right))
+            else:
+                start = size
+            if start > last:
+                self.send_response(416)
+                self.send_header('Content-Range', f'bytes */{size}')
+                self.end_headers()
+                return
+        self.send_response(206 if partial else 200)
+        self.send_header('Content-Type', mime)
+        self.send_header('Accept-Ranges', 'bytes')
+        if partial:
+            self.send_header('Content-Range', f'bytes {start}-{last}/{size}')
+        remaining = last-start+1
+        self.send_header('Content-Length', str(remaining))
+        self.end_headers()
+        if self.command == 'HEAD':
+            return
+        try:
+            with path.open('rb') as src:
+                src.seek(start)
+                while remaining:
+                    block = src.read(min(256*1024, remaining))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    remaining -= len(block)
+        except (ConnectionError, TimeoutError):
+            pass
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', type=int, default=8794)
+    args = parser.parse_args()
+    ThreadingHTTPServer((args.host, args.port), Review).serve_forever()

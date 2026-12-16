@@ -1,0 +1,29 @@
+{
+  "platforms": [
+    {
+      "platformId": "ps1",
+      "render2DTextCommandReuseMemoryBudgetBytes": 0,
+      "selectedSceneReferences": [
+        {
+          "sourceKind": 1,
+          "relativePath": "scenes/Bastiao.helen",
+          "providerId": "",
+          "assetId": "b157a000000000000000000000000001",
+          "contentHash": "sha256:7124b93ae430ed0eaa86fe8d161fc03ab532b532f615a0fb0bee47620f90c31c"
+        }
+      ],
+      "sceneOrders": [
+        {
+          "sceneReference": {
+            "sourceKind": 1,
+            "relativePath": "scenes/Bastiao.helen",
+            "providerId": "",
+            "assetId": "b157a000000000000000000000000001",
+            "contentHash": "sha256:7124b93ae430ed0eaa86fe8d161fc03ab532b532f615a0fb0bee47620f90c31c"
+          },
+          "orderNumber": 1
+        }
+      ]
+    }
+  ]
+}

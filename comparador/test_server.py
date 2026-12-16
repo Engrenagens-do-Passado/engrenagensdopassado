@@ -1,0 +1,89 @@
+"""Run with python3 -B test_server.py. All requests use a temporary loopback instance."""
+from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from unittest import TestCase, main
+import json
+import server
+
+
+class ReviewTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        server.ROOT = root = Path(tmp.name)
+        server.STATE = root/'targets.json'
+        (root/'media').mkdir()
+        (root/'media/reference.mp4').write_bytes(b'abcdefgh')
+        (root/'media/test.mp4').write_bytes(b'12345678')
+        cls.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Review)
+        cls.addClassCleanup(cls.http.server_close)
+        cls.addClassCleanup(cls.http.shutdown)
+        Thread(target=cls.http.serve_forever, daemon=True).start()
+
+    def setUp(self):
+        rows = [dict(id=str(i), start=i*10, title=str(i), clip='', offset=0, note='', thumb='a')
+                for i in range(3)]
+        server.STATE.write_text(json.dumps(dict(revision=0, rows=rows, duration=30)))
+
+    def request(self, path='/api/targets', data=None, status=200, method='GET', **headers):
+        host, port = self.http.server_address
+        client = HTTPConnection(host, port, timeout=5)
+        if data is not None:
+            method = 'POST'
+            headers.setdefault('Origin', f'http://{host}:{port}')
+            headers['Content-Type'] = 'application/json'
+            data = json.dumps(data)
+        client.request(method, path, data, headers)
+        response = client.getresponse()
+        self.assertEqual(status, response.status)
+        body = response.read()
+        client.close()
+        return json.loads(body) if path == '/api/targets' and status == 200 else body
+
+    def test_ranges_and_paths(self):
+        path = '/media/reference.mp4'
+        self.assertEqual(self.request(path, method='HEAD'), b'')
+        self.assertEqual(self.request(path, Range='bytes=1-3', status=206), b'bcd')
+        self.assertEqual(self.request(path, Range='bytes=-3', status=206), b'fgh')
+        self.assertEqual(self.request(path, Range='bytes=6-', status=206), b'gh')
+        for header in ('bytes=8-', 'bytes=-', 'bytes=7-3'):
+            self.request(path, Range=header, status=416)
+        self.request('/media/%2e%2e/targets.json',status=404)
+        self.request('/server.py',status=404)
+
+    def test_trimmed_start(self):
+        doc = self.request()
+        doc['rows'][0]['start'] = 3.125
+        server.STATE.write_text(json.dumps(doc))
+        edit = dict(id='0', action='edit', start=3.125, end=9, title='Title', revision=0)
+        self.request(data=dict(edit, start=0), status=400)
+        self.request(data=dict(edit, start=4), status=400)
+        result = self.request(data=edit)
+        self.assertEqual([r['start'] for r in result['rows']], [3.125,9,20])
+
+    def test_edits(self):
+        self.assertEqual(self.request()['clips'], ['test.mp4'])
+        edit = dict(id='1', action='edit', start=8, end=21, title='Teste', revision=0)
+        self.request(data=edit, Origin='http://elsewhere', status=403)
+        self.request(data=dict(edit, end=31), status=400)
+        self.request(data=dict(edit, start=22), status=400)
+        self.request(data=edit)
+        self.request(data=edit, status=409)
+        self.request(data=dict(id='1', action='clip', clip='../test.mp4', revision=1),status=400)
+        self.request(data=dict(id='1', action='clip', clip='test.mp4', revision=1))
+        self.request(data=dict(id='1', action='offset', offset=-1.2, revision=2))
+        self.request(data=dict(id='1', action='note', note='Anotação', revision=3))
+        self.request(data=dict(id='1', action='split', title='Parte 2', start=15, revision=4))
+        doc = self.request()
+        self.assertEqual([r['start'] for r in doc['rows']], [0,8,15,21])
+        self.assertEqual(doc['rows'][1]['offset'], -1.2)
+        self.assertEqual(doc['rows'][1]['note'], 'Anotação')
+        self.assertEqual(doc['rows'][2]['clip'], '')
+        self.assertEqual(doc['revision'], 5)
+
+
+if __name__ == '__main__':
+    main()

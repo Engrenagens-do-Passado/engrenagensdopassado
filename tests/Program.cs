@@ -1,0 +1,137 @@
+using Engrenagens;
+using static Engrenagens.Siege;
+void Check(bool pass,string name){if(!pass) throw new Exception(name);}
+Siege s=new();
+s.Tick(Start);
+s.Tick(0);
+for(int i=0;i<19;i++)s.Tick(0,0,127);
+s.Tick(X);
+Check(s.Cover==8,"barricada");
+s.Tick(L2|R2,-127,0,127,0);
+Check(s.Cover==8 && s.Peek && s.Flash>0 && s.Yaw==2 && s.Vx<0,"pad");
+s.Tick(Circle);
+Check(s.Cover<0,"soltar");
+s.Time=96;s.Tick(Start);int t=s.Time;
+for(int i=0;i<120;i++)s.Tick(X,0,127,127,127);
+Check(s.Time==t && s.Mode==Pause,"pausa");
+s.Tick(Start);s.Tick(0);
+Check(s.Time==t+1,"retomar");
+for(int i=0;i<3;i++){
+    s.Time=Limit-1;s.Tick(0);Check(s.Mode==Lost,"perder");
+    s.Tick(X);Check(s.Time==0 && s.Health==100 && s.Heat==0 && s.Flags==0 && s.Cover<0 && s.Attempts==i+2 && s.Flight[0]==0 && s.Wave==0,"reinicio");
+}
+Console.WriteLine("OK pad, pausa no aviso, derrota e 3 reinicios");
+for(int i=0;i<8;i++)for(int dir=0;dir<4;dir++)for(int release=0;release<=32;release++){
+    s.Begin();s.Life[0]=s.Life[1]=0;s.Time=118;s.Wheel();
+    s.Px=s.Bx[i]+Sin(dir*64)*143/1024;s.Pz=s.Bz[i]+Sin(dir*64+64)*143/1024;
+    s.Stick(i);
+    for(int k=0;k<39;k++){
+        s.Tick(k==release?Circle:0);
+        Check(s.Near(s.Px,s.Pz,37)<0,"prensado");
+        Check(k>=release?s.Cover==-1:s.Cover==i,$"carona {i} {dir} {release} {k}");
+        if(k<release)Check(Abs(s.Px-s.Bx[i])+Abs(s.Pz-s.Bz[i])==143,"desvio");
+    }
+}
+Console.WriteLine("OK 1056 saidas dos dentes");
+s.Begin();s.Px=-1500;s.Pz=-1430;
+for(int j=0;j<300;j++){
+    s.Tick(j%17==0?R3:0,0,0,127,j%2==0?45:-45);
+    Check(Abs(s.CamX)<=1570 && Abs(s.CamZ)<=1570 && s.Near(s.CamX,s.CamZ,16)<0,"camera");
+}
+Console.WriteLine("OK camera e troca de ombro");
+foreach(int side in new[]{-1,1}){
+    s.Begin();s.Tick(0);
+    s.Px=side*1310;s.Pz=0;s.Tick(Triangle);
+    Check(s.Flags==(side<0?1:2),"flanco");
+    s.Tick(0);s.Px=-s.Px;s.Tick(Triangle);Check(s.Flags!=3,"bloqueio de fase");
+    while(s.Lock>0){s.Life[0]=s.Life[1]=s.Life[2]=s.Life[3]=0;s.Tick(0);}
+    s.Tick(Triangle);
+    Check(s.Flags==3,"duas chaves");
+    while(s.Lock>0){s.Life[0]=s.Life[1]=s.Life[2]=s.Life[3]=0;s.Tick(0);}
+    s.Px=0;s.Pz=1390;s.Tick(0);s.Tick(Triangle);
+    Check(s.Mode==Battle,"portao em movimento");
+    for(int j=0;j<90;j++)s.Tick(0);
+    s.Tick(Triangle);Check(s.Mode==Won,"extracao");
+}
+Console.WriteLine("OK objetivos em ambas as ordens (posicionamento direto)");
+var r=new Random(786);
+for(int j=0;j<50000;j++){
+    if(s.Mode!=Battle)s.Begin();
+    s.Tick(r.Next(1024),r.Next(-128,128),r.Next(-127,129),r.Next(-128,128),r.Next(-127,129));
+    Check(s.Near(s.Px,s.Pz,37)<0,"colisao "+j);
+}
+Console.WriteLine("OK 50000 entradas aleatorias");
+foreach(int side in new[]{-1,1}){
+    s=new Siege();s.Tick(Start);
+    void Go(int x,int z){
+        for(int i=0;i<400;i++){
+            int dx=x-s.Px,dz=z-s.Pz;
+            if(Abs(dx)<21 && Abs(dz)<21){ for(int k=0;k<4;k++)s.Tick(0);return;}
+            int hx=Abs(dx)>=21?(dx<0?-127:127):0;
+            int hy=Abs(dz)>=21?(dz<0?-127:127):0;
+            s.Tick(0,hx,hy);
+            Check(s.Mode==Battle,$"perdeu em {s.Px} {s.Pz}");
+        }
+        throw new Exception($"preso em {s.Px} {s.Pz} ate {x} {z}");
+    }
+    void Defend(){
+        Check(s.Lock>0,"ativar lacre");
+        while(s.Lock>0){
+            int a=-1,near=5000;
+            for(int i=0;i<4;i++){
+                int range=Length(s.Ex[i]-s.Px,s.Ez[i]-s.Pz);
+                if(s.Life[i]>0 && range<near && s.Clear(s.Px,s.Pz,s.Ex[i],s.Ez[i],-1)){a=i;near=range;}
+            }
+            int turn=0;
+            if(a>=0){
+                int x=s.Ex[a]-s.Px,z=s.Ez[a]-s.Pz;
+                int error=(x*Sin(s.Yaw+64)-z*Sin(s.Yaw))/1024-s.Shoulder;
+                int dot=x*Sin(s.Yaw)+z*Sin(s.Yaw+64);
+                turn=error>0?127:-127;
+                if(dot>0 && Abs(error)<66+near/4)turn=256;
+            }
+            if(turn==256)s.Tick(L2|R2);else s.Tick(0,0,0,turn);
+            Check(s.Mode==Battle,$"derrota no lacre {s.Sector} {s.Lock} {s.Px} {s.Pz} frags={s.Frags}");
+        }
+        Check(s.Downs>=4,"ondas");
+        for(int j=0;j<90 && Abs((s.Yaw+128)%256-128)>1;j++)s.Tick(0,0,0,s.Yaw<128?-85:85);
+        s.Tick(0);
+    }
+    Go(side*1340,-1350);Go(side*1340,0);s.Tick(Triangle);Defend();
+    Go(side*1340,-865);Go(-side*1340,-865);Go(-side*1340,0);s.Tick(Triangle);Defend();
+    Go(-side*1340,1340);Go(0,1340);s.Tick(Triangle);
+    Check(s.Mode==Won,"vitoria so com controle");
+    Console.WriteLine($"OK rota analogica {side} / {s.Time} ticks / HP {s.Health}");
+}
+s=new Siege(); s.Tick(Start);
+s.Life[1]=0;s.Spawn(0,76,-1100);
+for(int i=0;i<55;i++)s.Tick(R2|L2);
+Check(s.Hot && s.Life[0]==0,"calor e alvo");
+for(int i=0;i<24;i++)s.Tick(0,0,127);
+s.Tick(X);Check(s.Cover==8,"abrigo apos fogo");
+for(int i=0;i<20;i++)s.Tick(0);
+Check(s.Heat==0 && !s.Hot,"resfriamento");
+Console.WriteLine("OK mira assistida, sobrecarga e resfriamento");
+s=new Siege();s.Tick(Start);
+for(int i=0;i<90;i++)s.Tick(0,10,-11,-9,9);
+Check(s.Px==0 && s.Pz==-1350 && s.Turn==0 && s.Pitch==0,"zona morta");
+s.Tick(0,0,0,35,38);
+Check(s.Turn>0 && s.Turn<256 && s.Pitch>0 && s.Px==0 && s.Pz==-1350,"ajuste fino");
+s.Begin();
+for(int j=0;j<9;j++)s.Tick(0,64,0);
+int slow=s.Px;
+s.Begin();for(int j=0;j<9;j++)s.Tick(0,127,0);
+Check(slow>10 && slow<s.Px && s.Yaw==0,"passos graduais");
+s.Begin();for(int j=0;j<9;j++)s.Tick(0,127,127);
+Check(s.Pz>-1350 && s.Px>0 && Radius(s.Vx,s.Vz)<=13,"diagonal");
+s.Begin();s.Tick(L3,0,127);Check(s.Sprint>0,"corrida L3");
+s.Tick(L2|R2|R3,62,92,60,-70);
+Check(s.Sprint==0 && s.Peek && s.Flash==3 && s.Side<0 && s.Turn>0 && s.Pitch<0,"quatro eixos e gatilhos");
+s.Tick(L1);Check(s.Pitch==0,"nivelar");
+s.Begin();s.Life[1]=0;s.Spawn(0,84,-1100);
+for(int j=0;j<24;j++)s.Tick(L2,0,0,0,127);
+Check(s.Pitch==1240 && s.Target<0,"mira acima");
+s.Tick(L1|L2);Check(s.Target==0,"mira no alvo");
+for(int j=0;j<60;j++)s.Tick(0,0,0,0,-127);
+Check(s.Pitch==-1610,"limite inferior");
+Console.WriteLine("OK zona morta, velocidade, diagonal, quatro eixos, ajuste fino, L3, R3 e mira vertical");

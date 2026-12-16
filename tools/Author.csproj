@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net9.0</TargetFramework>
+  <OutputType>Exe</OutputType>
+  <AssemblyName>Engrenagens</AssemblyName>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <Engine>C:\dev\helworks\helengine\engine</Engine>
+ </PropertyGroup>
+ <ItemGroup>
+  <Using Include="helengine" />
+  <Compile Include="../codebase/*.cs" />
+  <ProjectReference Include="$(Engine)\helengine.editor\helengine.editor.csproj" />
+  <ProjectReference Include="$(Engine)/helengine.editor.portableimporter/helengine.editor.portableimporter.csproj" />
+ </ItemGroup>
+</Project>

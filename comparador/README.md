@@ -1,0 +1,65 @@
+# Comparador de Engrenagens
+
+O [comparador](http://192.168.15.12:8794/) abre direto na tela de título de Gears of War, no quadro 931 (00:31,065). O corte pula o boot e as vinhetas e mantém o longplay completo no disco. Os tempos e números de quadro continuam relativos ao arquivo original.
+
+Abra [Menu principal](http://192.168.15.12:8794/#menu), [Campanha](http://192.168.15.12:8794/#campaign), [Primeira cutscene](http://192.168.15.12:8794/#intro) ou [Movimento e cobertura](http://192.168.15.12:8794/#cover) na rede local. Os links usam o identificador do alvo. O ícone de corrente ao lado da contagem filtra os alvos com captura vinculada.
+
+## Revisão
+
+A referência é o longplay de 2006 do LongplayArchive, ID bdvhRpvruEI. São 4 h 36 min 27 s a 30000/1001 fps. Os 41 alvos iniciais combinam cortes manuais da abertura e do início do Ato 1 com os demais capítulos embutidos. O menu abre pausado após o clarão. O botão de reinício volta ao começo exato do alvo. A primeira cutscene inclui a transição do carregamento para a imagem escura.
+
+1. Selecione o alvo. Use espaço para reproduzir e pausar, vírgula e ponto para percorrer quadros da referência e as setas horizontais para saltar um segundo.
+2. Use o lápis para ajustar limites em segundos. Os vizinhos compartilham o mesmo ponto de corte. Para criar um novo alvo, pause no quadro desejado e escolha **Dividir alvo**. A nova parte herda a miniatura da anterior e começa sem captura. O trecho mínimo é 0,1 s.
+3. Escolha a captura pela pasta no cabeçalho do PS1. Um MP4 do dispositivo fica em prévia temporária. Para compartilhar, copie o MP4 H.264 com nome exclusivo para a pasta media no Linux, recarregue e vincule pelo seletor do servidor.
+4. O instante do PS1 é o tempo decorrido no alvo mais o ajuste em segundos. Um ajuste positivo adianta o vídeo B. Antes e depois da duração dele, o quadro fica parado e aparece um aviso. O áudio é da referência. Em **Sobrepor**, controle a opacidade do PS1. O player preserva as proporções dos vídeos.
+5. Os limites, notas, vínculos e ajustes dos arquivos no Linux são gravados em data/targets.json. Recarregue para ver edições de outra pessoa. O servidor recusa gravações com uma revisão antiga.
+
+A captura dev8.mp4 é um ensaio técnico emulado com CPU a 400% e 8 MB. A taxa de 60 fps na legenda é a do arquivo. Para medir o desempenho do jogo, confira os dados do emulador e da harness.
+
+## Quadros de revisão
+
+Use os botões abaixo do player ou as teclas `[` e `]` para pular entre pontos do alvo. Copie o endereço com o vídeo pausado para compartilhar aquele quadro. O número depois de @ conta os quadros da referência a partir de zero. Se alguém dividir o alvo, o link continua buscando o quadro no trecho que o contém.
+
+- [Menu estável](http://192.168.15.12:8794/#menu@1031)
+- [Plano inicial](http://192.168.15.12:8794/#intro@1647)
+- [Diálogo](http://192.168.15.12:8794/#intro@3090)
+- [Retorno ao jogo](http://192.168.15.12:8794/#control@3284)
+
+## Animações entre o título e o carregamento
+
+Os números abaixo são quadros do longplay a 30000/1001 fps. As durações são estimativas visuais. O PS1 usa o relógio de 30 Hz do menu para animar as texturas dos pacotes de PC. A imagem do longplay serve para comparar os movimentos. O executável desenha a interface e responde ao controle.
+
+| Trecho | Movimento observado | Adaptação do PS1 |
+|---|---|---|
+| [Título → menu](http://192.168.15.12:8794/#menu@1014) | A lista entra no quadro 1011. A caveira muda de escala e o fundo alterna entre claro, preto e vermelho até cerca de 1029. | Recorte animado de `T_UI_GameOver_Omen` por 18 passos. A composição de cores é aproximada. |
+| [Menu → campanha](http://192.168.15.12:8794/#campaign@1093) | O brilho horizontal surge em 1093. Um feixe diagonal alcança o cabeçalho no alto à esquerda e o título muda em 1099. | `UI_Transition_Glow01` e oito texturas de risco, com troca de tela no sexto passo. |
+| [Campanha → novo jogo](http://192.168.15.12:8794/#newgame@1157) | Repete o brilho em 1151 e troca o cabeçalho em 1157. | Mesma sequência de 14 passos. |
+| [Novo jogo → dificuldade](http://192.168.15.12:8794/#difficulty@1207) | O clarão começa em 1201 e o painel aparece em 1207. | A caveira começa na tela anterior. O painel aparece após 0,2 s. |
+| [Casual](http://192.168.15.12:8794/#difficulty@1230), [Hardcore](http://192.168.15.12:8794/#difficulty@1260) e [Insane](http://192.168.15.12:8794/#difficulty@1276) | O realce muda de linha e a imagem anterior se mistura à seguinte. | Mistura aditiva das imagens `UI_Difficulty_Normal`, `Hard` e `Insane` durante 0,2 s. |
+| [Carregamento](http://192.168.15.12:8794/#loading@1300) | Do quadro 1294 ao 1569, o logo fica parado e a engrenagem gira no sentido horário. | Anel desenhado para o PS1 sobre o fundo animado, com uma espera de 276 passos. Start ou X pula a espera. |
+
+O fundo original tem fumaça, pontos luminosos e clarões independentes da navegação. No PS1 o fundo usa luzes em movimento e partículas. A captura não mostra a navegação em Opções, e as curvas originais de animação não foram recuperadas.
+
+## Entrada de capturas da harness
+
+No Linux, a partir da pasta do comparador, execute o comando após o término de uma gravação de jogo em MP4 H.264. Exemplo para o teste técnico existente
+
+```sh
+python3 -B app/import_capture.py cover ../dev8/dev8.mp4
+```
+
+O primeiro argumento é o identificador do alvo após #, sem o sufixo de quadro. O segundo aponta para o vídeo pronto. A ferramenta verifica o vídeo, copia para media e vincula pela API local. A página já aberta precisa ser recarregada. Repetir a mesma gravação preserva o ajuste. Para trocar um vínculo existente por outro arquivo, acrescente `--replace`. Essa troca zera o ajuste e preserva o vídeo anterior. O importador não inicia emuladores nem monitora outras pastas.
+
+## Linux
+
+Diretório no host 192.168.15.12 para o usuário helena
+
+```sh
+cd ~/dev/helworks/builds/helengine-ps1/engrenagens/comparador
+sh app/start.sh
+systemctl --user status engrenagens-review.service
+```
+
+O script inicia ou reinicia apenas o comparador. O serviço é transitório e precisa ser iniciado novamente depois de reiniciar a máquina ou encerrar o gerenciador de serviços do usuário. Para parar, use `systemctl --user stop engrenagens-review.service`. O acesso HTTP usa o IP da LAN, sem autenticação. Qualquer dispositivo com acesso à porta pode ler os vídeos e editar alvos. Use somente em rede confiável.
+
+Para instalar do zero, use Python 3, FFmpeg, ffprobe e systemd de usuário. Dentro do diretório acima, copie os arquivos desta pasta para app/, o longplay para media/reference.mp4 e a captura técnica para media/dev8.mp4. Execute `python3 -B app/prepare.py` e depois `sh app/start.sh`. A preparação preserva um índice existente. Faça backup de data/targets.json antes de substituir o índice. Execute `python3 -B app/test_server.py` para validar a API em um diretório temporário.
