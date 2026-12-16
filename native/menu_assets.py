@@ -7,6 +7,22 @@ from gears import art
 FILTER = Image.Resampling.LANCZOS
 
 
+def cover_tile():
+    # The shared atlas leaves tile 2 blank in every on-disk build.
+    grain = art('Menu/T_UI_Menu_Textural').getchannel('A').resize((32,32),FILTER)
+    values = []
+    for y in range(32):
+        for x in range(32):
+            v = 13 + grain.getpixel((x,y))//43
+            if y<4: v=21
+            if 21<y<28: v=6 if (x+y)%12<6 else 19
+            if x in (4,27): v-=5
+            if min(x,y,31-x,31-y)<2: v=8
+            if x in (3,28) and y in (3,28): v=29
+            values.append(v*1057)
+    return struct.pack('<1024H', *values)
+
+
 def mask(name, size, color=(255, 255, 255), crop=False):
     alpha = art(name).getchannel('A')
     if crop:

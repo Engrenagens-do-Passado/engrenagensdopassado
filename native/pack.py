@@ -1,6 +1,6 @@
 from pathlib import Path
 import sys, json, subprocess
-from gears import require_game
+from gears import blank_slot, require_game
 require_game()
 root,platform=map(Path,sys.argv[1:3])
 # 16-bit 128x128 atlas. Top half contains 8 industrial tiles, lower half a 5x7 stencil.
@@ -20,11 +20,10 @@ for tile in range(8):
                 if y%8==0:v=8
                 if y%8==1:v=22
                 if 6<x<26 and 10<y<22:v=6 if y%3 else 12
-            if tile==2: # concrete revetment
-                v+=rng.randrange(-3,3)
-                if y<4:v=21
-                if 21<y<28:v=6 if (x+y)%12<6 else 19
-                if x in (4,27):v-=5
+            if tile==2:
+                # Runtime texture. Preserve the RNG sequence for other tiles and audio.
+                rng.randrange(-3,3)
+                continue
             if tile==3: # paving
                 if x%16==0 or y%16==0:v=10
                 if x in (3,28) and 4<y<28:v=8 if y%3 else 18
@@ -87,14 +86,11 @@ for cue in range(1,11):
         q=[max(-8,min(7,round(v/(1<<(12-shift)))))&15 for v in samples]
         bank.extend(q[i]|q[i+1]<<4 for i in range(0,28,2))
 (root/'audio.bin').write_bytes(bank)
-files=['atlas.bin','audio.bin']
-if '--menu' in sys.argv:
-    if '--dev8' not in sys.argv or '--preview' in sys.argv:
-        raise SystemExit('Use --menu with --dev8 only')
-    # Reserve space but never link the user's menu art into the on-disk binary.
-    from gears import MENU_BYTES, SLOT
-    (root/'menu.bin').write_bytes(SLOT + bytes(MENU_BYTES))
-    files.append('menu.bin')
+menu='--menu' in sys.argv
+if menu and ('--dev8' not in sys.argv or '--preview' in sys.argv):
+    raise SystemExit('Use --menu with --dev8 only')
+(root/'gears.bin').write_bytes(blank_slot(menu))
+files=['atlas.bin','audio.bin','gears.bin']
 if '--preview' in sys.argv:
     if '--dev8' not in sys.argv:
         raise SystemExit('Preview requires --dev8')

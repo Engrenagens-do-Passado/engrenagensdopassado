@@ -20,8 +20,8 @@ ssh -o BatchMode=yes $server "mkdir -p $remote"
 if($LASTEXITCODE){throw 'SSH'}
 scp -q "$native\out\helengine_ps1.ps-exe" "${server}:$remote/$game.exe"
 if($LASTEXITCODE){throw 'PS-X EXE'}
-scp -q "$PSScriptRoot\tools\capture.py" "${server}:$remote/capture.py"
-if($LASTEXITCODE){throw 'capture.py'}
+scp -q "$PSScriptRoot\tools\capture.py" "$PSScriptRoot\native\gears.py" "${server}:$remote/"
+if($LASTEXITCODE){throw 'capture scripts'}
 $flag=''
 $files='titulo.png','jogo.png','abrigo.png','mira.png','flanco.png','metricas.png','eixos.png','digital.png','reconexao.png'
 if($Video){$flag='--video'; $files='bastiao.mp4','dente.png','giro.png','pausa.png'}
@@ -35,17 +35,15 @@ if(!$Retail){
     }
 }
 $run="cd $remote && xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' python3 capture.py $flag"
-if($Menu){
-    $previousPyPath=$env:PYTHONPATH
-    try {
-        $deps='C:\dev\helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps'
-        if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previousPyPath"}
-        python -B "$PSScriptRoot/native/launch.py" $server $run
-    } finally {
-        $env:PYTHONPATH=$previousPyPath
-    }
-}else{
-    ssh -o BatchMode=yes $server $run
+$previousPyPath=$env:PYTHONPATH
+try {
+    $deps='C:\dev\helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps'
+    if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previousPyPath"}
+    $launchArgs=@($server,$run)
+    if($Menu){$launchArgs+='--menu'}
+    python -B "$PSScriptRoot/native/launch.py" @launchArgs
+} finally {
+    $env:PYTHONPATH=$previousPyPath
 }
 $runCode=$LASTEXITCODE
 scp -q "${server}:$remote/emulator.log" "$b\emulator.log"

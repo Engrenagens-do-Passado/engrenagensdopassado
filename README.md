@@ -2,7 +2,7 @@
 
 ## Instalação local obrigatória
 
-É preciso ter **Gears of War para PC** instalado para compilar e usar o lançador do projeto. O código foi testado com a edição de PC 1.0.3340.131. A leitura usa quatro pacotes de interface com hashes conhecidos. Uma versão diferente falha antes de ler os offsets das texturas. O Git contém os fontes. Mantenha os dados locais, os vídeos e os executáveis gerados fora do repositório.
+O build e cada nova execução exigem **Gears of War para PC 1.0.3340.131**. O lançador confere o SHA-256 de `Binaries/WarGame-G4WLive.exe` e de quatro pacotes de interface. Uma pasta `CookedPC` avulsa, um executável substituído ou um pacote alterado interrompem a inicialização. Mantenha os dados locais, os vídeos e os executáveis gerados fora do Git.
 
 Instale as dependências com `python -m pip install -r requirements.txt`. O local padrão é `C:\Program Files (x86)\Microsoft Games\Gears of War`. Para outra instalação, defina `$env:GEARS_HOME` com a pasta que contém `Binaries` e `Wargame`.
 
@@ -12,13 +12,15 @@ Instale as dependências com `python -m pip install -r requirements.txt`. O loca
 
 Os arquivos C# usados pelo build e pelos testes ficam em `codebase/`. O autor de cenas recria a cópia do editor em `assets/codebase/`. Faça as edições nos fontes.
 
-O PS-X EXE do menu em disco tem uma área vazia reservada para os dados do jogo. Se aberto sozinho, ele para na mensagem `GEARS PC REQUIRED`. A cada execução, `capture.ps1 -Menu` valida a instalação, prepara as texturas em memória e as envia pelo SSH ao processo de teste. O Linux monta o executável da sessão em uma pasta temporária de `/dev/shm` e a remove ao sair. As capturas e os logs ficam na pasta do build.
+Os quatro perfis (`-Menu`, desenvolvimento, `-Preview` e `-Retail`) geram um PS-X EXE com espaço vazio para os recursos do Gears. Abrir o arquivo diretamente exibe `GEARS PC REQUIRED` e bloqueia o controle. A cada execução, `capture.ps1` valida a instalação e envia por SSH uma textura de cobertura de 32 × 32 derivada de `WarfareUISkin` e, no perfil `-Menu`, as páginas de interface. O Linux monta o executável da sessão em memória em `/dev/shm` e remove a cópia ao sair. As capturas e os logs ficam na pasta do build.
+
+Novos perfis devem passar pela mesma validação e pelo mesmo carregamento em memória. `.\verify.ps1` testa a recusa de instalações incompletas, dados de sessão inválidos e reutilização de uma imagem já preenchida.
 
 O perfil padrão roda no DuckStation com CPU em **400% (135,48 MHz)** e **8 MiB de RAM**. Esta cena técnica usa um manequim e obstáculos estáticos para avaliar movimento, câmera e cobertura com dois analógicos. A simulação avança a 30 Hz e o jogo desenha a 320 × 240. A versão de 2 MiB continua disponível separadamente.
 
 ## Menu de PS1
 
-Execute `.\ps1.ps1 -Menu` para gerar o executável em `C:\dev\helworks\builds\helengine-ps1\engrenagens\menu\out\helengine_ps1.ps-exe`. O perfil usa 8 MiB e lê as texturas da instalação do Gears em memória. O empacotador prepara dois fundos de 320 × 240, duas páginas de 256 × 256 para a interface e os efeitos, e três imagens de 128 × 80 para a dificuldade. A interface é desenhada a cada quadro. A lógica de entrada roda a 30 Hz.
+Execute `.\ps1.ps1 -Menu` para gerar o executável em `C:\dev\helworks\builds\helengine-ps1\engrenagens\menu\out\helengine_ps1.ps-exe`. O perfil usa 8 MiB e lê as texturas da instalação do Gears em memória. O lançador prepara dois fundos de 320 × 240, duas páginas de 256 × 256 para a interface e os efeitos, e três imagens de 128 × 80 para a dificuldade. A interface é desenhada a cada quadro. A lógica de entrada roda a 30 Hz.
 
 | Controle | Ação |
 |---|---|
@@ -37,7 +39,7 @@ Para gravar e testar, execute `.\capture.ps1 -Menu`. A captura roda apenas na ja
 ## Executar e medir
 
 1. No PowerShell na pasta do projeto, execute `.\verify.ps1` e `.\ps1.ps1`. O build usa o SDK PSYQo fixado pela plataforma, o host C++ do projeto e a simulação compartilhada em `codebase/Siege.cs`.
-2. O executável fica em `C:\dev\helworks\builds\helengine-ps1\engrenagens\dev8\out\helengine_ps1.ps-exe`. Para abrir manualmente no DuckStation, selecione o controle analógico, ative o modo ANALOG, habilite 8 MB de RAM e ajuste o clock da CPU para 400%. Mantenha a velocidade de emulação em 100%.
+2. O arquivo em `C:\dev\helworks\builds\helengine-ps1\engrenagens\dev8\out\helengine_ps1.ps-exe` é a base vazia para o lançador. Execute `.\capture.ps1` com o Gears instalado. O DuckStation recebe a configuração de controle analógico, 8 MiB de RAM e CPU a 400%.
 3. No ambiente de captura do projeto, `.\capture.ps1 -Video` roda o teste pelo SSH no Linux, em Xvfb isolado. O arquivo `dev8.mp4` e o log `emulator.log` ficam em `dev8`. A imagem exibe a taxa calculada pelo jogo a cada 90 quadros. A captura acrescenta o clock depois de verificar o log. `.\capture.ps1` salva duas imagens.
 4. Para reproduzir a versão anterior, use `.\ps1.ps1 -Retail` e `.\capture.ps1 -Retail -Video`. Esse caminho usa Bastião, o linker de 2 MiB e o clock de fábrica.
 
@@ -49,13 +51,13 @@ Use o analógico esquerdo para andar e o direito para girar e inclinar a câmera
 
 DuckStation no Linux com OpenBIOS e entradas de teclado mapeadas para DualShock. O log confirmou o clock, os 8 MB e a independência dos quatro bancos de 2 MiB. Foram 720 quadros em 720 VBlanks, cerca de 60 FPS. A telemetria registrou cobertura, espiada, troca de ombro e corrida. O teste de lógica passou com 50 mil entradas aleatórias. Não houve teste em hardware físico.
 
-O EXE tem 139.264 bytes. A pilha começa em `0x807FFF00`, com reserva de 64 KiB. A capacidade calculada para o heap é de 7.999.416 bytes. O pico de uso permanece sem medição. O binário requer memória expandida. Helengine `aab847c909a642846a3fb4fad79e6a90cd824276` e helengine-ps1 `7b475ff032e673caef6f09031ff37c85a6f9f234`, com alterações locais.
+O EXE tem 143.360 bytes. A pilha começa em `0x807FFF00`, com reserva de 64 KiB. A capacidade calculada para o heap é de 7.995.320 bytes. O pico de uso permanece sem medição. O binário requer memória expandida. Helengine `aab847c909a642846a3fb4fad79e6a90cd824276` e helengine-ps1 `7b475ff032e673caef6f09031ff37c85a6f9f234`, com alterações locais.
 
 ---
 
 # Bastião • Engrenagens
 
-Ação de ombro para PlayStation, com arte e áudio originais. Ative A e B em qualquer ordem. Cada lacre leva 66 s e traz três ondas. Sobreviva, atravesse os flancos e use o portão norte antes de 05:00. O estalo anuncia o sino. Cada dente leva quem está em cobertura por um oitavo de volta.
+Ação de ombro para PlayStation, com a textura das coberturas carregada do Gears. Ative A e B em qualquer ordem. Cada lacre leva 66 s e traz três ondas. Sobreviva, atravesse os flancos e use o portão norte antes de 05:00. O estalo anuncia o sino. Cada dente leva quem está em cobertura por um oitavo de volta.
 
 **Requer dois analógicos.** No DuckStation, selecione Analog Controller (DualShock) na porta 1. Mapeie ambos os sticks e o botão Analog. Se o jogo pedir, ative o modo ANALOG. Ao perder o controle ou mudar para digital, a partida pausa. Volte ao modo analógico e aperte Start.
 
@@ -72,16 +74,16 @@ Ação de ombro para PlayStation, com arte e áudio originais. Ative A e B em qu
 
 ## Reproduzir no workspace
 
-Em PowerShell na pasta do projeto, com .NET, Python 3 e Docker Linux ativos, execute `.\verify.ps1` e `.\ps1.ps1 -Retail`. O projeto usa o SDK Nugget já preparado pela plataforma e a imagem fixada em `toolchain.lock.json`. Saída em `C:\dev\helworks\builds\helengine-ps1\engrenagens\native\out\helengine_ps1.ps-exe`. Carregue como PS-X EXE. O formato é NTSC 320 × 240.
+Em PowerShell na pasta do projeto, com .NET, Python 3 e Docker Linux ativos, execute `.\verify.ps1` e `.\ps1.ps1 -Retail`. O projeto usa o SDK Nugget já preparado pela plataforma e a imagem fixada em `toolchain.lock.json`. Saída em `C:\dev\helworks\builds\helengine-ps1\engrenagens\native\out\helengine_ps1.ps-exe`. Execute `.\capture.ps1 -Retail` para iniciar com a instalação local. O formato é NTSC 320 × 240.
 
-A ferramenta em `tools` grava `project.heproj`, materiais e `assets/scenes/Bastiao.helen` com as APIs de autoria. O adaptador exporta os volumes da mesma cena para `stage.bin`. O empacotador oficial `embed-authored-assets.py` reúne volumes, atlas e ADPCM em HEP1. O executável usa o Makefile da plataforma, Ps1Video, Ps1FrameContext, Ps1EmbeddedArchive e Ps1GamepadButtonMapping. O AdvancedPad do PSYQo lê os quatro eixos a cada quadro. A simulação aplica zonas mortas radiais e uma curva progressiva à câmera. A simulação em `assets/codebase/Siege.cs` compila em C# e C++ com armazenamento de arrays específico para cada destino.
+A ferramenta em `tools` grava `project.heproj`, materiais e `assets/scenes/Bastiao.helen` com as APIs de autoria. O adaptador exporta os volumes da mesma cena para `stage.bin`. O empacotador oficial `embed-authored-assets.py` reúne volumes, atlas e ADPCM em HEP1. O executável usa o Makefile da plataforma, Ps1Video, Ps1FrameContext, Ps1EmbeddedArchive e Ps1GamepadButtonMapping. O AdvancedPad do PSYQo lê os quatro eixos a cada quadro. A simulação aplica zonas mortas radiais e uma curva progressiva à câmera. A simulação em `codebase/Siege.cs` compila em C# e C++ com armazenamento de arrays específico para cada destino.
 
 **Limitação** — O fluxo completo da CLI (`.\build.ps1 -Prepare`) para em CPP1001 em `helengine.core/painting/PaintCheckpointOperation.cs`, que requer recuperação de exceções incompatível com o perfil PS1. O EXE entregue usa um host nativo do projeto e projeção própria, sem o Core transpilado. O checkout compartilhado foi preservado.
 
 ## Evidências
 
 - Helengine `aab847c909a642846a3fb4fad79e6a90cd824276`, helengine-ps1 `7b475ff032e673caef6f09031ff37c85a6f9f234`. Checkout com alterações locais de cache e SDK. Build Release no Windows, toolchain MIPS em Docker.
-- `check-retail-memory.py` passou. EXE de 184.320 B, área estática de 303.141 B, capacidade de heap de 1.662.936 B. VRAM calculada de 339.968 B para dois buffers de 16 bits e atlas 128 × 128. Não medi o pico de heap físico.
+- `check-retail-memory.py` passou. EXE de 188.416 B, área estática de 307.245 B, capacidade de heap de 1.658.832 B. VRAM calculada de 339.968 B para dois buffers de 16 bits e atlas 128 × 128. Não medi o pico de heap físico.
 - Lógica sem janela com 50 mil entradas aleatórias, 1.056 saídas do dente, câmera junto à parede, pausa no aviso, três reinícios, calor, mira vertical, ajustes finos, zona morta, velocidade, quatro eixos simultâneos e vitórias com comandos analógicos nas duas ordens (4.812 e 4.810 ticks a 30 Hz).
 - DuckStation 0.1-12083, OpenBIOS, Linux x64, Xvfb. Teclado mapeado ao DualShock emulado. Início, movimento, câmera, cobertura, disparos, giro e pausa. `eixos.png` mostra os dois sticks inclinados simultaneamente. `digital.png` e `reconexao.png` mostram a suspensão e o retorno ao menu de pausa. Amostra em combate de 30 fps, 33,3 ms por quadro, intervalo máximo de 2 VBlanks nessa janela, pico de 460/512 quads texturizados até a leitura em `metricas.png`.
 - Com permissão para captura no Linux, `.\capture.ps1 -Retail` gera PNGs e `.\capture.ps1 -Retail -Video` grava o MP4 na raiz de builds do jogo. Só a janela do jogo é gravada. A vitória completa foi testada na simulação. Faltam testes em console, controle físico e TV CRT.

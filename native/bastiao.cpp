@@ -524,14 +524,24 @@ void draw(){
     }
 }
 class Level final: public psyqo::Scene {
+    bool ready=false;
     void start(StartReason) override {
         check(archive.Open(he_ps1_authored_archive,he_ps1_authored_archive_end-he_ps1_authored_archive));
+        init(gpu());
+        Ps1EmbeddedAsset block{};
+        constexpr unsigned tileBytes=32*32*2;
+        ready=archive.TryFind("gears.bin",block) && block.Length>=16+tileBytes
+            && block.Data[0]=='G' && block.Data[1]=='O' && block.Data[2]=='W' && block.Data[3]=='2'
+            && *reinterpret_cast<const uint32_t*>(block.Data+4)==block.Length-16
+            && *reinterpret_cast<const uint16_t*>(block.Data+16)!=0;
+        ramsyscall_printf("ENG_GEARS ready=%u\n",ready ? 1u : 0u);
+        if(!ready)return;
+        gpu().uploadToVRAM(reinterpret_cast<const uint16_t*>(block.Data+16),psyqo::Rect{704,0,32,32});
 #if !defined(ENG_DEV8)
         const auto* data=asset("stage.bin");
         count=*reinterpret_cast<const int*>(data);
         parts=reinterpret_cast<const Part*>(data+4);
 #endif
-        init(gpu());
 #if defined(ENG_DEV8)
         development::ramReady = development::independentBanks();
         ramsyscall_printf("ENG_DEV8 ram_banks=%u bank_mib=2\n",development::ramReady ? 4u : 0u);
@@ -539,7 +549,7 @@ class Level final: public psyqo::Scene {
         development::reset();
         development::loadPreview(gpu());
 #if defined(ENG_MENU)
-        development::menu::load(gpu());
+        development::menu::load(gpu(),block,16+tileBytes);
 #endif
 #else
         sim.Begin(); sim.Mode=Siege::Title; sim.Attempts=0;
@@ -547,6 +557,15 @@ class Level final: public psyqo::Scene {
         windowStart=previous=gpu().getFrameCount();
     }
     void frame() override {
+        if(!ready){
+            ctx=&buffers[gpu().getParity()&1];
+            check(ctx->Begin(++seq));
+            used=0;
+            center(108,"GEARS PC REQUIRED",ivory);
+            center(124,"USE PROJECT LAUNCHER",ivory);
+            check(ctx->Submit(gpu(),{{.r=18,.g=9,.b=9}}));
+            return;
+        }
         unsigned now=gpu().getFrameCount();
         unsigned elapsed=now-previous; previous=now;
         if(elapsed>slow)slow=elapsed;

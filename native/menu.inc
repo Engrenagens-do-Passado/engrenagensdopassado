@@ -89,18 +89,10 @@ Page destination=Title;
 int phase=0;
 constexpr unsigned loadTicks=276; // 9.2 s at 30 Hz, skippable development placeholder.
 bool active(){return page!=Playing;}
-bool ready=false;
 bool disabled(int i){
     return (page==Main && i==1) || ((page==Campaign || page==Single) && i!=0) || (page==Options && i==3);
 }
-void load(psyqo::GPU& gpu){
-    Ps1EmbeddedAsset block{};
-    check(archive.TryFind("menu.bin",block) && block.Length>16);
-    if(block.Data[0]!='G' || block.Data[1]!='O' || block.Data[2]!='W' || block.Data[3]!='1'){
-        ramsyscall_printf("ENG_MENU ready=0 missing=GearsPC\n");
-        return;
-    }
-    unsigned cursor=16;
+void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned cursor){
     // Both framebuffers end at x=319. The gameplay atlas starts at x=640.
     auto upload=[&](int16_t x,int16_t y,int16_t w,int16_t h){
         check(cursor+unsigned(w*h*2)<=block.Length);
@@ -113,7 +105,6 @@ void load(psyqo::GPU& gpu){
     upload(640,256,128,240);
     upload(768,256,256,256);
     check(cursor==block.Length);
-    ready=true;
     ramsyscall_printf("ENG_MENU ready=1 page=0\n");
 }
 void open(Page next,int row=0){
@@ -210,7 +201,6 @@ void enter(){
     }
 }
 void tick(int buttons,int press,const Sample& s){
-    if(!ready)return;
     ++clockTicks; ++age;
     if(sweep>0)--sweep;
     if(press&Siege::Circle){
@@ -403,12 +393,6 @@ void loading(){
     middle(186,analog?"TIP  USE BOTH ANALOG STICKS":"ENABLE ANALOG TO PLAY",0x655f59,6,true);
 }
 void render(){
-    if(!ready){
-        rect(0,0,320,240,0x120909,65);
-        label(78,108,"GEARS PC REQUIRED",ivory);
-        label(62,124,"USE PROJECT LAUNCHER",ivory);
-        return;
-    }
     background();
     if(page==Loading)loading();
     else if(page==Title){

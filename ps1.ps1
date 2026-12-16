@@ -40,4 +40,9 @@ if($Retail){
     if($LASTEXITCODE){throw 'dev8'}
     Get-Content "$n\layout.log" -Tail 1
 }
-Get-Item "$n\out\helengine_ps1.ps-exe" | Select-Object FullName,Length
+$exe="$n\out\helengine_ps1.ps-exe"
+$checkArgs=@('--check-template',$exe)
+if($Menu){$checkArgs+='--menu'}
+python -B "$g\native\gears.py" @checkArgs
+if($LASTEXITCODE){throw 'Gears PC template'}
+Get-Item -LiteralPath $exe | Select-Object FullName,Length

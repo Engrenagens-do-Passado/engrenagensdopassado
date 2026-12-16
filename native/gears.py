@@ -1,11 +1,13 @@
-"""Read the supported local PC menu resources in memory. No texture cache."""
+"""Validate the installed PC game and assemble a single PS1 session in memory."""
 from functools import lru_cache
 from hashlib import sha256
 import os
 from pathlib import Path
 import struct
 
-SLOT = b'ENG:GEARS:EMPTY!'
+GAME_EXE = '968b7fa90f8579fed97d81d9dac7073fbe1cfabe519fb2af1f77fc499c01279e'
+SLOT = b'ENG:GEARS:V2'
+TILE_BYTES = 32*32*2
 MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
 
 
@@ -68,12 +70,42 @@ def package(root, name):
 
 
 def require_game():
+    # Never reuse a successful check from an earlier session in this process.
+    package.cache_clear()
     root = install()
     exe = root / 'Binaries/WarGame-G4WLive.exe'
-    if not exe.is_file() or exe.stat().st_size == 0:
+    if not exe.is_file():
         raise SystemExit('Gears of War PC required. Set GEARS_HOME to the installation folder.')
+    if sha256(exe.read_bytes()).hexdigest() != GAME_EXE:
+        raise SystemExit('Unsupported Gears of War PC executable. Expected version 1.0.3340.131.')
     for name in PACKAGES:
         package(root, name)
+
+
+def payload_size(menu):
+    return TILE_BYTES + (MENU_BYTES if menu else 0)
+
+
+def blank_slot(menu):
+    size = payload_size(menu)
+    return struct.pack('<12sI', SLOT, size) + bytes(size)
+
+
+def check_template(template, menu):
+    blank = blank_slot(menu)
+    if template.count(SLOT) != 1 or blank not in template:
+        raise ValueError('Expected one empty Gears of War slot. Rebuild this profile.')
+    return blank
+
+
+def session_image(template, layers, menu):
+    blank = check_template(template, menu)
+    if len(layers) != payload_size(menu) or layers[:2] == b'\0\0':
+        raise ValueError('Missing or incomplete Gears of War PC data')
+    if menu and not any(layers[TILE_BYTES:]):
+        raise ValueError('Missing menu layers')
+    header = struct.pack('<4sI8x', b'GOW2', len(layers))
+    return template.replace(blank, header + layers, 1)
 
 
 def art(path):
@@ -108,4 +140,11 @@ def art(path):
 
 
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check-template', type=Path)
+    parser.add_argument('--menu', action='store_true')
+    args = parser.parse_args()
     require_game()
+    if args.check_template:
+        check_template(args.check_template.read_bytes(), args.menu)

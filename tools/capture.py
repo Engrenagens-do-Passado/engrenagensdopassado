@@ -1,5 +1,6 @@
 """Run only inside our private xvfb-run display."""
 import ctypes as ct, time, os, subprocess as sp, sys, re
+from gears import payload_size, session_image
 if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
     raise RuntimeError("Use a private xvfb-run display for game capture")
 dev8="--dev8" in sys.argv
@@ -109,18 +110,10 @@ def key(name,state):
 def snap(name):
     sp.run(['ffmpeg','-loglevel','error','-y','-f','x11grab','-draw_mouse','0','-window_id',str(window),'-video_size','640x480','-i',os.environ['DISPLAY'],'-frames:v','1',name+'.png'],check=True)
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
-    exe=base/(game+'.exe')
-    if menu:
-        # The persistent PS-X EXE carries only a zeroed slot. The host sends
-        # local art on stdin, and the assembled image lives only in tmpfs.
-        size=2*(2*320*240 + 2*256*256 + 128*240)
-        layers=sys.stdin.buffer.read(size+1)
-        blank=b'ENG:GEARS:EMPTY!'+bytes(size)
-        code=exe.read_bytes()
-        if len(layers)!=size or code.count(blank)!=1:
-            raise RuntimeError('Missing local game layers or outdated menu template')
-        exe=Path(session)/(game+'.exe')
-        exe.write_bytes(code.replace(blank,b'GOW1'+bytes(12)+layers,1))
+    # Assemble only in tmpfs. Never launch the template or reuse a previous session.
+    exe=Path(session)/(game+'.exe')
+    layers=sys.stdin.buffer.read(payload_size(menu)+1)
+    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu))
     proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
@@ -129,6 +122,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 if proc.poll() is not None or 'ENG_DEV8 ram_banks=0' in runtime:
                     raise RuntimeError('PS1 exited or expanded memory is mirrored')
                 if ('ENG_DEV8 ram_banks=4 bank_mib=2' in runtime and '8MB RAM is enabled' in runtime
+                        and 'ENG_GEARS ready=1' in runtime
                         and (not menu or 'ENG_MENU ready=1' in runtime)
                         and 'CPU clock speed is set to 400% (4 / 1)' in runtime):
                     break
@@ -137,6 +131,8 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 raise RuntimeError('Missing CPU or RAM confirmation from DuckStation')
         else:
             time.sleep(4)
+            if 'ENG_GEARS ready=1' not in Path('emulator.log').read_text(errors='replace'):
+                raise RuntimeError('Gears of War PC data not loaded')
         sp.run(['xwininfo','-root','-tree'],stdout=open('windows.txt','w'))
         import re
         match=re.search(r'(0x[0-9a-f]+) "'+game+r'"',Path('windows.txt').read_text())
