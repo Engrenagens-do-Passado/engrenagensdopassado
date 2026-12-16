@@ -135,6 +135,8 @@ def main():
     parser.add_argument('command', choices=('pack', 'check', 'test'))
     parser.add_argument('path', type=Path)
     parser.add_argument('--host')
+    parser.add_argument('--helworks', type=Path)
+    parser.add_argument('--hvid-root', type=Path)
     parser.add_argument('--opening', action='store_true')
     parser.add_argument('--studios', action='store_true')
     parser.add_argument('--video', action='store_true')
@@ -151,7 +153,8 @@ def main():
                 from menu_assets import cover_tile
                 from n64_opening import session
                 import json
-                image, report = session(gears.session_image(rom, cover_tile(), False))
+                image, report = session(gears.session_image(rom, cover_tile(), False),
+                                        args.hvid_root, args.helworks, studios_only=args.studios)
                 if 'ENG_N64 blocked' not in run_remote(args.host, rom, 'locked'):
                     raise ValueError('Unlocked template')
                 mode = ('studios-video' if args.video else 'studios') if args.studios else ('video' if args.video else 'opening')

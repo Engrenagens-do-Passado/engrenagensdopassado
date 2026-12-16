@@ -12,8 +12,8 @@ GAME := /game/native/n64_opening.cpp
 $(HOST): CXXFLAGS += -I/out/generated -std=gnu++20
 $(HOST): generated/CampaignOpening.cpp generated/CampaignPanel.cpp
 $(BUILD_DIR)/engrenagens.dfs: filesystem/stage.bin filesystem/poses.bin filesystem/opening.wav64
-$(BUILD_DIR)/engrenagens.dfs: filesystem/epic.m1v filesystem/epic.wav64 filesystem/mgs.m1v filesystem/mgs.wav64
-$(HOST): /engine/src/platform/n64/Nintendo64Movie.hpp
+$(BUILD_DIR)/engrenagens.dfs: filesystem/EPIC.HVD filesystem/MGS.HVD
+$(HOST): /engine/src/platform/n64/Nintendo64Movie.hpp /engine/src/platform/n64/Nintendo64Hvid.hpp
 $(BUILD_DIR)/engrenagens.elf: $(PLATFORM)/Nintendo64Renderer.o
 else
 $(BUILD_DIR)/engrenagens.dfs: filesystem/steps.bin

@@ -3,7 +3,9 @@ param(
     [switch]$N64,
     [int]$Frame=4728,
     [string]$Helworks='C:\dev\helworks',
-    [string]$BuildRoot="$PSScriptRoot\builds\harness",
+    [Alias('WorkRoot')][string]$BuildRoot="$PSScriptRoot\builds\harness",
+    [switch]$Hvid,
+    [ValidateSet('PS1','N64','Both')][string]$Platform='Both',
     [string]$Ps1Log="$PSScriptRoot\tests\steps_duckstation.txt",
     [string[]]$Lod=@(),
     [switch]$Interest,
@@ -12,6 +14,14 @@ param(
     [switch]$Video
 )
 $ErrorActionPreference='Stop'
+if($Hvid){
+    if($Opening -or $Studios -or $Video -or $Interest -or $Lod.Count){throw 'Use -Hvid como etapa separada.'}
+    if(!$PSBoundParameters.ContainsKey('BuildRoot')){throw 'Use -Hvid -WorkRoot com a pasta reservada para a sessão.'}
+    if($N64){$Platform='N64'}
+    python -B "$PSScriptRoot\native\campaign_video.py" --platform $Platform.ToLowerInvariant() --work $BuildRoot --helworks $Helworks
+    if($LASTEXITCODE){throw 'Falha ao preparar os vídeos HVID da campanha.'}
+    return
+}
 if($Studios){$Opening=$true;$N64=$true}
 $previous=$env:PYTHONPATH
 try {
@@ -23,7 +33,9 @@ try {
         if($Interest -or $Lod.Count){throw 'Escolha um trecho da campanha por execução.'}
         if($N64){
             & "$PSScriptRoot\n64.ps1" -Opening -Helworks $Helworks -BuildRoot "$BuildRoot\n64"
-            & "$PSScriptRoot\n64.ps1" -Opening -Helworks $Helworks -Test -Video:$Video -Studios:$Studios
+            $hvidRoot=Join-Path $BuildRoot 'hvid\n64'
+            if(!(Test-Path -LiteralPath $hvidRoot -PathType Container)){$hvidRoot=$null}
+            & "$PSScriptRoot\n64.ps1" -Opening -Helworks $Helworks -Test -Video:$Video -Studios:$Studios -HvidRoot $hvidRoot
         } else {
             python -B "$PSScriptRoot\native\campaign_harness.py"
             if($LASTEXITCODE){throw 'Dados da abertura da campanha'}

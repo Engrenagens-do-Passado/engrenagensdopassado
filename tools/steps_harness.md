@@ -1,14 +1,16 @@
 # Harness de campanha
 
-## Vinhetas no Nintendo 64
+## Vinhetas da campanha em HVID
 
 Execute `.\harness.ps1 -Studios` para compilar e verificar a Epic e a Microsoft no Gopher64 com 4 MiB. Acrescente `-Video` para gravar o trecho e publicar as duas vinhetas na primeira faixa da Campanha. A opção `-Opening -N64` verifica a mesma sequência e continua até a entrega do controle na prisão. Use `.\n64.ps1 -Opening -Test` para testar o cartucho já compilado.
 
-O lançador usa os filmes e a mistura de seis canais de `native/campaign.py`. Na Helengine N64, `tools/harness/n64_movie.py` prepara MPEG-1 de 256 × 144 a 24 fps e áudio WAV64 mono de 22.050 Hz. Os dados dos filmes entram no cartucho apenas na memória do lançador. `Nintendo64Movie` usa o decodificador do libdragon com aceleração do RSP, a tela de 320 × 240 e o canal do mixer reservado para a abertura. A cena 3D reutiliza o canal depois do segundo filme.
+Os lançadores usam o catálogo, os hashes e a mistura de seis canais de `native/campaign_video.py`. A conversão acontece no lançamento. Para antecipá-la, use `.\harness.ps1 -Hvid -WorkRoot $work` na pasta da sessão, com `-Platform PS1` ou `-Platform N64` para escolher um único console. Cada pasta `hvid\ps1` e `hvid\n64` recebe `EPIC.HVD` e `MGS.HVD`. A harness verifica o perfil, os pacotes, o índice e a duração a partir do relógio dos arquivos Bink originais. Use a mesma pasta em `.\campanha.ps1 -WorkRoot $work` e `.\harness.ps1 -Studios -WorkRoot $work` para reaproveitar o material.
+
+HVID é o contêiner. O PS1 recebe BS v2 a 320 × 240 e 15 fps com ADPCM da SPU. O perfil da Helengine N64 em `tools/harness/n64_movie.py` gera MPEG-1 a 256 × 144 e 24 fps com PCM16 big-endian. Ambos usam áudio mono a 22.050 Hz. No N64, `Nintendo64Hvid` valida cada pacote antes de iniciar o relógio de áudio. Duas janelas de 16 KiB alimentam o decodificador e o mixer do libdragon pelo `Nintendo64Movie`. O lançador preenche os dois espaços no cartucho em memória. `-Studios` deixa os espaços da cena e trilha da prisão sem conteúdo do jogo.
 
 O registro `output/n64/Engrenagens-Studios.json` informa duração, quadros apresentados, descartes e ocupação dos arquivos. A conversão preserva 143 quadros da Epic e 212 da Microsoft. O campo DRAW fica em traços durante os vídeos porque a apresentação ocorre dentro do player. A primeira referência é o OBS `fd6bc7fb1dd6`. O índice desconta o tempo em que o emulador prepara a tela antes de aparecer a identificação de hardware. O bruto permanece completo.
 
-O [artigo de Todd Meynink sobre o port de Resident Evil 2](https://ultra64.ca/files/other/Game-Developer-Magazine/GDM_September_2000_Achieving_Full-Motion_Video_on_the_Nintnedo_64.pdf) descreve o orçamento de cartucho e a divisão de trabalho entre CPU e RSP. Para medir o custo no Engrenagens, some os tamanhos dos dois arquivos `.m1v` e dos dois `.wav64` do registro. O espaço reservado na ROM fica em `native/n64_opening.py`.
+O [artigo de Todd Meynink sobre o port de Resident Evil 2](https://ultra64.ca/files/other/Game-Developer-Magazine/GDM_September_2000_Achieving_Full-Motion_Video_on_the_Nintnedo_64.pdf) descreve o orçamento de cartucho e a divisão de trabalho entre CPU e RSP. Para medir o custo no Engrenagens, some os tamanhos de `EPIC.HVD` e `MGS.HVD` no registro. O espaço reservado na ROM fica em `native/n64_opening.py`.
 
 ## Abertura da campanha
 

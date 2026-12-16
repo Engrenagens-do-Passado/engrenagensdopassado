@@ -2,6 +2,8 @@ param([switch]$Room)
 $ErrorActionPreference='Stop'
 python -B "$PSScriptRoot/tests/test_gears.py"
 if($LASTEXITCODE){throw 'Gears PC runtime checks'}
+python -B "$PSScriptRoot/tests/test_campaign_video.py"
+if($LASTEXITCODE){throw 'Vídeos HVID da campanha'}
 python -B "$PSScriptRoot/tests/test_menu.py"
 if($LASTEXITCODE){throw 'Menu PS1 fora do renderizador da Helengine'}
 $build='C:\dev\helworks\builds\helengine-ps1\engrenagens\tests'

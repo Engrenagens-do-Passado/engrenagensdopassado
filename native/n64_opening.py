@@ -10,8 +10,7 @@ from campaign_harness import OPENING, CAPTIONS, opening, soundtrack
 sys.path.append(str(Path(__file__).resolve().parents[3]/'helworks/helengine-n64/tools/harness'))
 
 SIZES = {'stage.bin': 1280*1024, 'poses.bin': 2560*1024, 'opening.wav64': 2432*1024}
-SIZES.update({'epic.m1v': 384*1024, 'epic.wav64': 272*1024,
-              'mgs.m1v': 320*1024, 'mgs.wav64': 400*1024})
+SIZES.update({'EPIC.HVD': 896*1024, 'MGS.HVD': 896*1024})
 
 
 def blank(name):
@@ -88,23 +87,22 @@ def wave64(rate, samples):
     return pcm16(rate, (np.clip(samples, -1, 1)*32767).astype('>i2').tobytes())
 
 
-def session(rom):
-    from campaign import sources, LOGO_MIX
-    from n64_movie import encode
-    scene = opening()
-    stage, motion = convert(scene)
-    audio = wave64(*soundtrack())
-    report = scene.manifest()
+def session(rom, movie_folder=None, helworks=None, *, studios_only=False):
+    from campaign_video import prepare
+    movies = prepare('n64', movie_folder, helworks)
+    if studios_only:
+        report = {}
+        payload = {'stage.bin': b'HVID'}
+    else:
+        scene = opening()
+        stage, motion = convert(scene)
+        report = scene.manifest()
+        payload = {'stage.bin': stage, 'poses.bin': motion, 'opening.wav64': wave64(*soundtrack())}
     report['bytes'] = {}
-    payload = {'stage.bin':stage, 'poses.bin':motion, 'opening.wav64':audio}
-    report['movies'] = []
-    for source, dest in sources():
-        stem = dest.split('.')[0].lower()
-        video, track, frames = encode(source, LOGO_MIX)
-        payload[stem+'.m1v'] = video
-        payload[stem+'.wav64'] = track
-        report['movies'].append(dict(name=stem,frames=frames))
-    if payload.keys()!=SIZES.keys():
+    report['movies'] = [movie.receipt() for movie in movies]
+    payload.update((movie.name, movie.data) for movie in movies)
+    unused = {'poses.bin', 'opening.wav64'} if studios_only else set()
+    if payload.keys() != SIZES.keys()-unused:
         raise ValueError('Incomplete cartridge payload')
     for name, data in payload.items():
         slot = blank(name)

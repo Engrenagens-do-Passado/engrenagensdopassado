@@ -75,6 +75,26 @@ $env:GEARS_HOME = $game
 - **PlayStation** uses DuckStation. Follow the [campaign launch guide](CAMPANHA.md) to prepare the session directory and run `.\campanha.ps1 -WorkRoot $work -Play`.
 - **Nintendo 64** uses Gopher64. Run `.\n64.ps1 -Opening -Test` to verify the cartridge you built. The launch sequence plays Epic Games and Microsoft Game Studios in order, then loads the prison.
 
+### Campaign video conversion
+
+Both launchers automatically convert `EpicLogo.bik` and `MGSLogo.bik` from the verified PC installation. The shared [movie catalogue](native/campaign_video.py) selects the sources and mixes their six audio tracks. Helvideo writes one HVID v1 container per movie, including audio, timestamps, packet checksums and a seek index. Each backend selects its codecs.
+
+| Target | Video | Audio | Epic / Microsoft frames |
+| --- | --- | --- | --- |
+| PlayStation | MDEC BS v2, 320 × 240 at 15 fps | SPU ADPCM, 22050 Hz mono | 90 / 132 |
+| Nintendo 64 | MPEG-1 I pictures, 256 × 144 at 24 fps | Signed PCM16 big-endian, 22050 Hz mono | 143 / 212 |
+
+To prepare the clips once for repeated tests, set `$work` to the session directory. Install FFmpeg and FFprobe on PATH. PlayStation encoding also uses psxavenc from the Helengine PS1 toolchain.
+
+```powershell
+.\harness.ps1 -Hvid -WorkRoot $work
+.\harness.ps1 -Studios -WorkRoot $work
+```
+
+The first command works offline. It writes `EPIC.HVD` and `MGS.HVD` under `hvid\ps1` and `hvid\n64` and reports each source and output hash. Add `-Platform PS1` or `-Platform N64` to prepare one target. The second command builds the N64 cartridge and tests the two movies on the configured Gopher64 host without preparing the prison scene.
+
+`campanha.ps1 -WorkRoot $work` also reads this cache. For a prebuilt cartridge use `n64.ps1 -Opening -Test -HvidRoot "$work\hvid\n64"`. Without a cache the N64 launcher converts in memory. The launchers check the originals, profile, duration and HVID integrity even on cache hits. The generated disc and cartridge stay locked and contain no converted movies.
+
 ### Configure the review host
 
 Set `ENGRENAGENS_SSH` to your SSH alias or `user@host`. The browser test also accepts `ENGRENAGENS_REVIEW_URL`. For example, if your SSH config defines an alias named `review-box` and your viewer runs locally, use the following settings.

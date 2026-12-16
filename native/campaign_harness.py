@@ -44,6 +44,12 @@ def check_studios(log, movies, memory):
             or [m['name'] for m in movies] != ['epic','mgs']):
         raise ValueError('Incomplete studio playback')
     shown = missed = 0
+    if any('file' in movie for movie in movies):
+        opened = [s for s in log.splitlines() if s.startswith('ENG_HVID ')]
+        expected = [f"ENG_HVID file={m['name'].upper()}.HVD frames={m['frames']}" for m in movies]
+        if opened != expected or any((m.get('file'), m.get('video'), m.get('audio'), m.get('fps')) !=
+                                     (m['name'].upper()+'.HVD', 'MPG1', 'S16B', STUDIOS.rate) for m in movies):
+            raise ValueError('Incorrect HVID files or N64 codecs')
     for i, movie in enumerate(movies):
         frames = movie['frames']
         result = re.fullmatch(rf'ENG_MOVIE end={i} presented=(\d+) dropped=(\d+) us=(\d+)', labels[2+2*i])

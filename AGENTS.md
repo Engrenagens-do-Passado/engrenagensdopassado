@@ -14,13 +14,15 @@ Mantenha este registro no Git. Ao aceitar ou substituir uma decisão, atualize a
 
 ### Registro
 
+- **2026-12-16 · Contêiner HVID compartilhado.** Para converter cada filme da instalação original no lançamento ou antecipar a conversão, use o catálogo e a mistura de áudio em `native/campaign_video.py`. Mantenha cabeçalho, pacotes, CRC e índice no Helvideo. Cada plataforma define os codecs aceitos. O PS1 usa BS v2 e ADPCM da SPU. O N64 usa MPEG-1 e PCM16 big-endian no mesmo contêiner e lê os arquivos com `Nintendo64Hvid` da Helengine. Evite duplicar os filmes como faixas soltas na ROM. Confira com `.\harness.ps1 -Hvid -WorkRoot $work`, `python -B tests/test_campaign_video.py` e `.\harness.ps1 -Studios -WorkRoot $work`.
+
 - **2026-12-16 · Referência de PC.** Para comparar cada port com o jogo original, use a instalação de PC validada e os comandos gravados nela. Confira a versão indicada no README com `gerar-rom.ps1 -Verificar` e a reprodução com `harness.ps1`.
 
 - **2026-12-16 · Escopo do demake.** O jogo inteiro orienta a harness compartilhada e os ports. A abertura é o primeiro trecho implementado. Ao atualizar o README em inglês, mantenha a ordem das plataformas e confira os alvos disponíveis em `gerar-rom.ps1` antes de descrever as builds atuais.
 
 - **2026-12-16 · Configuração privada do comparador.** Mantenha endereços da rede de testes fora do Git. Os lançadores usam `ENGRENAGENS_SSH` ou o arquivo local descrito no README. Os links de revisão usam localhost. Confira com `python -B tests/test_review_host.py` e verifique o índice antes de publicar.
 
-- **2026-12-16 · Entrada da campanha e vídeo no N64.** Por decisão do usuário, o link simples `#features/steps` e o reinício começam nas vinhetas da Epic e da Microsoft. O quadro 1571 fica disponível por link direto. Para preservar a procedência de cada captura, o comparador usa o vídeo gravado no console selecionado e deixa visíveis os intervalos sem gravação. O N64 usa `Nintendo64Movie` da Helengine com as mesmas fontes validadas por `native/campaign.py`. Confira com `.\harness.ps1 -Studios`, `python -B tests/test_campaign_harness.py` e `node comparador/test_steps.js`.
+- **2026-12-16 · Entrada da campanha e vídeo no N64.** Por decisão do usuário, o link simples `#features/steps` e o reinício começam nas vinhetas da Epic e da Microsoft. O quadro 1571 fica disponível por link direto. Para preservar a procedência de cada captura, o comparador usa o vídeo gravado no console selecionado e deixa visíveis os intervalos sem gravação. O N64 usa `Nintendo64Hvid` e `Nintendo64Movie` da Helengine com as mesmas fontes validadas por `native/campaign_video.py`. Confira com `.\harness.ps1 -Studios`, `python -B tests/test_campaign_harness.py` e `node comparador/test_steps.js`.
 
 - **2026-12-16 · Geração da campanha.** O ponto de entrada `gerar-rom.ps1` seleciona a instalação de PC e delega a cada backend a construção da imagem bloqueada. Mantenha o executável, os pacotes e os filmes sob a mesma validação utilizada no lançamento. Confira o README, `-Verificar` e as duas opções de `-Plataforma` antes de ampliar o suporte.
 

@@ -5,6 +5,7 @@ param(
     [switch]$Studios,
     [switch]$Video,
     [string]$Server,
+    [string]$HvidRoot,
     [string]$Helworks='C:\dev\helworks',
     [string]$BuildRoot="$PSScriptRoot\builds\n64\steps-harness"
 )
@@ -19,6 +20,7 @@ $makeProfile='CAMPAIGN=0'
 if($Opening){
     $rom="$g\output\n64\Engrenagens-Campanha.z64"
     $profile=@('--opening')
+    if($HvidRoot){$profile+=@('--hvid-root',$HvidRoot)}
     if($Studios){$profile+='--studios'}
     if($Video){$profile+='--video'}
     $makeProfile='CAMPAIGN=1'
@@ -34,7 +36,7 @@ if($Test){
         $deps="$Helworks\builds\helengine-ps1\engrenagens\ue3-audit\deps"
         if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previous"}
         $env:PYTHONPATH="$platform\tools\harness;$env:PYTHONPATH"
-        python -B "$g\native\n64.py" test $rom --host $Server @profile
+        python -B "$g\native\n64.py" test $rom --host $Server --helworks $Helworks @profile
         if($LASTEXITCODE){throw 'Falha na harness do Nintendo 64.'}
     } finally {
         $env:PYTHONPATH=$previous
@@ -52,7 +54,7 @@ if($Test){
 }
 $work="$BuildRoot\probe"
 if($Opening){
-    $work="$BuildRoot\opening"
+    $work="$BuildRoot\opening-hvid"
     & "$g\campaign-codegen.ps1" -BuildRoot $work -Platform n64 -Endian big -Provider 'platform/n64/Nintendo64RuntimeProvider.hpp' -Helworks $Helworks
 }
 python -B "$g\native\n64.py" pack $work @profile

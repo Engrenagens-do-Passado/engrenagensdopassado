@@ -2,13 +2,6 @@ namespace Engrenagens {
     /// <summary>Timeline of the prison sequence up to the first movement input.</summary>
     public sealed class CampaignOpening {
         public const int StudioCount = 2;
-        public const int MovieRate = 24;
-        // Epic Games, then Microsoft Game Studios. Use whole frames at the movie rate.
-        public static int StudioFrames(int index) {
-            if (index == 0) return 143;
-            if (index == 1) return 212;
-            return 0;
-        }
 
         public const int Ticks = 1643;
         public const int Rate = 30;

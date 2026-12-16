@@ -1,45 +1,17 @@
 """Build the campaign session only from the local PC installation."""
 import argparse
-from hashlib import sha256
 from pathlib import Path
 import struct
 import subprocess as sp
-import sys
 
 import gears
 
-LOGOS = (
-    ('EpicLogo', 'EPIC.HVD', 'fe9589139999949d1a2b1f8ce4fdd1c33c6652400d711ff2f5211406074e691b'),
-    ('MGSLogo', 'MGS.HVD', '839fa0d985317f766554f282610ff77807ef2b52e3dd42a8d2fb1bcb6f2f6b53'),
-)
-LOGO_MIX = (''.join(f'[0:a:{i}]' for i in range(6)) +
-            'amix=inputs=6:duration=longest:weights=1 1 0.7 0.3 0.5 0.5,volume=1.5,alimiter=limit=0.96[m]')
-ROOT = Path('C:/dev/helworks')
-ENCODER = ROOT/'helengine/tools/helvideo/helvideo.py'
-PSXAV = ROOT/'builds/helengine-ps1/windows/psxavenc/bin/psxavenc.exe'
-
-
-def sources():
-    gears.require_game()
-    movies = gears.install()/'Wargame/Movies'
-    for name, dest, expected in LOGOS:
-        source = movies/(name+'.bik')
-        if sha256(source.read_bytes()).hexdigest() != expected:
-            raise ValueError('Unsupported PC movie: '+source.name)
-        yield source, dest
+from campaign_video import prepare, sources
 
 
 def encode(work):
-    # All six Bink tracks are mono. Mix them before Helvideo selects a:0.
-    # The source aspect is preserved inside the 320x240 MDEC canvas.
-    for source, name in sources():
-        video = work/(source.stem+'.mkv')
-        sp.run(['ffmpeg','-nostdin','-loglevel','error','-n','-i',source,
-                '-filter_complex',LOGO_MIX,
-                '-map','0:v:0','-map','[m]','-c:v','ffv1','-c:a','pcm_s16le',video],check=True)
-        sp.run([sys.executable,'-B',ENCODER,'encode',video,work/name,'--size','320x240',
-                '--fps','15','--quality','90','--max-sectors','7','--psxavenc',PSXAV],check=True)
-        sp.run([sys.executable,'-B',ENCODER,'verify',work/name],check=True)
+    folder = Path(work)/'hvid/ps1'
+    return prepare('ps1', folder if folder.is_dir() else work)
 
 
 def campaign_parts():
@@ -62,10 +34,7 @@ def campaign_parts():
 
 
 def launch(work,server,command):
-    movies = []
-    for _, name in sources():
-        sp.run([sys.executable,'-B',ENCODER,'verify',work/name],check=True)
-        movies.append((work/name).read_bytes())
+    movies = [movie.data for movie in encode(work)]
     tile, data = campaign_parts()
     parts = [tile,data,*movies]
     packet = struct.pack('<4I',*map(len,parts))+b''.join(parts)

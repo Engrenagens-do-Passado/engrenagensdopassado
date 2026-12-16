@@ -18,7 +18,8 @@ if(!$SkipBuild){
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$g\ps1.ps1" -Campaign
     if($LASTEXITCODE){throw 'build'}
 }
-if(!(Test-Path "$work\EPIC.HVD") -or !(Test-Path "$work\MGS.HVD")){
+$movies=if(Test-Path "$work\hvid\ps1" -PathType Container){"$work\hvid\ps1"}else{$work}
+if(!(Test-Path "$movies\EPIC.HVD") -or !(Test-Path "$movies\MGS.HVD")){
     python -B "$g\native\campaign.py" encode --work "$work"
     if($LASTEXITCODE){throw 'Helvideo'}
 }

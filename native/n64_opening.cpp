@@ -5,7 +5,7 @@
 #include "platform/n64/Nintendo64Ui.hpp"
 #include "platform/n64/Nintendo64SoundBank.hpp"
 #include "platform/n64/Nintendo64FrameStats.hpp"
-#include "platform/n64/Nintendo64Movie.hpp"
+#include "platform/n64/Nintendo64Hvid.hpp"
 #include <cmath>
 #include <cstring>
 #include "CampaignOpening.cpp"
@@ -16,6 +16,7 @@ namespace {
 Nintendo64Video video;
 Nintendo64Renderer renderer;
 Nintendo64FrameStats stats;
+Nintendo64Hvid hvid;
 alignas(16) uint8_t numbers[48*48];
 Nintendo64FrameLights lights{};
 T3DMat4 identity;
@@ -50,7 +51,6 @@ int poses;
 alignas(16) Pose samples[256];
 
 bool load(){
-    if(!Nintendo64RomData::Load("stage.bin",stage))return false;
     const auto* h=reinterpret_cast<const uint32_t*>(stage);
     if(h[0]!=0x454e4731 || h[1]!=unsigned(playbackTicks()) || h[2]!=11 || h[3]!=captionCount)return false;
     cameras=reinterpret_cast<const Pose*>(stage+16);
@@ -114,18 +114,24 @@ void movieOverlay(int frame,int missed){
 }
 
 bool playStudios(){
-    constexpr const char* films[][2]={{"rom:/epic.m1v","rom:/epic.wav64"},
-                                      {"rom:/mgs.m1v","rom:/mgs.wav64"}};
+    constexpr const char* films[]={"EPIC.HVD","MGS.HVD"};
     static_assert(sizeof(films)/sizeof(films[0])==CampaignOpening::StudioCount);
-    debugf("ENG_STUDIOS start ram=%u hz=%d\n",get_memory_size(),int(CampaignOpening::MovieRate));
+    debugf("ENG_STUDIOS start ram=%u hz=%d\n",get_memory_size(),Nintendo64Hvid::FrameRate);
     Nintendo64Movie movie;
     for(int i=0;i<CampaignOpening::StudioCount;i++){
+        if(!hvid.Open(films[i])){
+            debugf("ENG_FAIL HVID open=%s\n",films[i]);
+            return false;
+        }
         stats.Begin();
         panelValues(0,true);
-        const int frames=CampaignOpening::StudioFrames(i);
+        const int frames=hvid.FrameCount();
+        debugf("ENG_HVID file=%s frames=%d\n",films[i],frames);
         debugf("ENG_MOVIE start=%d frames=%d\n",i,frames);
         const auto start=get_ticks_us();
-        if(!movie.Play(films[i][0],films[i][1],frames,movieOverlay)){
+        const bool played=hvid.Play(movie,movieOverlay);
+        hvid.Close();
+        if(!played){
             debugf("ENG_FAIL movie=%d last=%d\n",i,movie.LastFrame);
             return false;
         }
@@ -267,10 +273,14 @@ int main(){
         }
         return 2;
     }
-    const char* clips[]={"rom:/opening.wav64"};
-    Nintendo64SoundBank<1> sound(clips);
+    Nintendo64SoundBank<1> sound;
     if(!playStudios())return 5;
-    if(!load() || !renderer.InitializeAuthored()){debugf("ENG_FAIL load\n");return 3;}
+    if(!Nintendo64RomData::Load("stage.bin",stage)){debugf("ENG_FAIL stage\n");return 3;}
+    if(!std::memcmp(stage,"HVID",4))while(true)sound.Update();
+    if(!load() || !sound.Load(0,"rom:/opening.wav64") || !renderer.InitializeAuthored()){
+        debugf("ENG_FAIL load\n");
+        return 3;
+    }
     t3d_mat4_identity(&identity);
     for(int i=0;i<3072;i++)indices[i]=i+i/63;
     int shown=0,next=0;
