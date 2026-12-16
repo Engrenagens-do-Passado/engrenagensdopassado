@@ -42,6 +42,20 @@ class InstallTest(unittest.TestCase):
 
 
 class SessionTest(unittest.TestCase):
+    def test_character_profile_requires_the_mesh_at_launch(self):
+        blank = gears.blank_slot(False, True)
+        size = gears.payload_size(False, True)
+        payload = b'X'*gears.TILE_BYTES + b'MRC1' + bytes(gears.MARCUS_BYTES-4)
+        self.assertEqual(len(payload), size)
+        image = gears.session_image(blank, payload, False, True)
+        self.assertEqual(image[16:],payload)
+        with self.assertRaises(ValueError):
+            gears.session_image(blank, b'X'*size, False, True)
+        with self.assertRaises(ValueError):
+            gears.check_template(blank, False)
+        with self.assertRaises(ValueError):
+            gears.payload_size(True, True)
+
     def test_blank_template_and_single_session(self):
         for menu in (False, True):
             with self.subTest(menu=menu):

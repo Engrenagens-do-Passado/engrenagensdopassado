@@ -1,0 +1,109 @@
+"""Keep immutable game recordings on Linux, in the project and on the mounted Drive."""
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+HOST = 'helena@192.168.15.12'
+REMOTE = 'dev/helprojs/engrenagens/footage'
+DRIVE = Path('G:/My Drive/Engrenagens/footage')
+BUILD = 'dev/helworks/builds/helengine-ps1/engrenagens'
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for data in iter(lambda:f.read(1024*1024),b''):
+            h.update(data)
+    return h.hexdigest()
+
+
+def preserve(source, target, checksum):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        with source.open('rb') as src, target.open('xb') as dst:
+            shutil.copyfileobj(src,dst,1024*1024)
+    if target.is_symlink() or digest(target)!=checksum:
+        raise ValueError(f'Archive mismatch: {target}')
+
+
+def inventory():
+    root = Path.home()/REMOTE
+    build = Path.home()/BUILD
+    # Scan only the dedicated game outputs, never the longplay or unpacked resources.
+    sources = [('retail',build),('dev8',build/'dev8'),('menu',build/'menu'),
+               ('marcus',build/'marcus'),('lancer',build/'lancer'),('preview',build/'preview'),
+               ('cuts',build/'comparador/media')]
+    entries = {}
+    for path in sorted(root.glob('*/*')):
+        if path.is_file() and not path.is_symlink() and path.suffix in ('.mp4','.png'):
+            entries[digest(path)] = path.relative_to(root).as_posix()
+    for profile,folder in sources:
+        if not folder.is_dir():
+            continue
+        for p in sorted(folder.iterdir()):
+            if not p.is_file() or p.is_symlink() or p.suffix not in ('.mp4','.png'):
+                continue
+            if profile=='cuts' and not re.fullmatch(
+                    r'(?:dev8|(?:[a-z0-9]+|menu-ps1)-[0-9a-f]{12,16})\.mp4',p.name):
+                continue
+            if not re.fullmatch(r'[A-Za-z0-9_-]+',p.stem):
+                continue
+            sha = digest(p)
+            if sha in entries:
+                continue
+            when = datetime.fromtimestamp(p.stat().st_mtime,timezone.utc).strftime('%Y%m%d-%H%M%SZ')
+            group = 'stills' if p.suffix=='.png' else 'raw' if p.name=='test.mp4' else profile
+            desc = profile if p.stem==profile or (profile=='lancer' and p.stem=='marcus') else profile+'-'+p.stem
+            name = f'{group}/{when}-{desc}-{sha[:12]}{p.suffix}'
+            preserve(p,root/name,sha)
+            entries[sha] = name
+    # Durable, small poster frames for the LAN library. The three archives keep the originals.
+    posters = root/'thumbs'
+    posters.mkdir(parents=True,exist_ok=True)
+    for name in entries.values():
+        if name.endswith('.mp4'):
+            still = posters/(Path(name).stem+'.jpg')
+            if not still.exists():
+                subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-ss','0.3','-i',str(root/name),
+                                '-frames:v','1','-vf','scale=160:-2','-q:v','4',str(still)],check=True)
+    print(json.dumps(entries))
+
+
+def sync():
+    root = Path(__file__).resolve().parents[1]/'footage'
+    ssh = ['ssh','-T','-o','BatchMode=yes',HOST]
+    result = subprocess.run(ssh+['python3 -B - --inventory'],input=Path(__file__).read_bytes(),
+                            stdout=subprocess.PIPE,check=True)
+    entries = json.loads(result.stdout)
+    uploaded = 0
+    drive_ok = DRIVE.parent.parent.is_dir()
+    for sha,name in entries.items():
+        if not re.fullmatch(r'[a-z0-9]+/[A-Za-z0-9_-]+\.(mp4|png)',name) or not re.fullmatch(r'[0-9a-f]{64}',sha):
+            raise ValueError('Unexpected archive path or digest')
+        local = root/name
+        local.parent.mkdir(parents=True,exist_ok=True)
+        if not local.exists():
+            subprocess.run(['scp','-q','-o','BatchMode=yes',f'{HOST}:{REMOTE}/{name}',str(local)],check=True)
+        if local.is_symlink() or digest(local)!=sha:
+            raise ValueError(f'Local recording mismatch: {local}')
+        if drive_ok:
+            try:
+                preserve(local,DRIVE/name,sha)
+                uploaded += 1
+            except (OSError,ValueError) as exc:
+                print(exc,file=sys.stderr)
+                drive_ok = False
+    videos = sum(x.endswith('.mp4') for x in entries.values())
+    print(f'Footage: {videos} MP4, {len(entries)-videos} PNG. SHA-256 OK: '
+          f'Linux {len(entries)}, PC {len(entries)}, Drive {uploaded}.')
+    if not drive_ok:
+        raise SystemExit(f'Google Drive unavailable or incomplete. Retry tools/footage.py with {DRIVE} mounted.')
+
+
+if __name__=='__main__':
+    inventory() if '--inventory' in sys.argv else sync()

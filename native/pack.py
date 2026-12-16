@@ -56,7 +56,7 @@ glyphs={
 '6':'0F10101E11110E','7':'1F010204080808','8':'0E11110E11110E','9':'0E11110F01011E',
 '/':'01010204081010',':':'00040400040400','-':'0000001F000000','+':'0004041F040400',
 '>':'00100804081000','<':'00010204020100','.':'00000000000606','!':'04040404040004'}
-if '--menu' in sys.argv:
+if '--menu' in sys.argv or '--marcus' in sys.argv:
     glyphs['%']='19190204081313'
 for ch,rows in glyphs.items():
     i=ord(ch)-32
@@ -89,7 +89,15 @@ for cue in range(1,11):
 menu='--menu' in sys.argv
 if menu and ('--dev8' not in sys.argv or '--preview' in sys.argv):
     raise SystemExit('Use --menu with --dev8 only')
-(root/'gears.bin').write_bytes(blank_slot(menu))
+marcus='--marcus' in sys.argv
+if marcus:
+    if '--dev8' not in sys.argv or '--preview' in sys.argv:
+        raise SystemExit('Use --marcus with --dev8 only')
+    from marcus import package, PROP_PACKAGE, PROP_HASH
+    package()
+    if '--lancer' in sys.argv:
+        package(PROP_PACKAGE,PROP_HASH)
+(root/'gears.bin').write_bytes(blank_slot(menu,marcus))
 files=['atlas.bin','audio.bin','gears.bin']
 if '--preview' in sys.argv:
     if '--dev8' not in sys.argv:

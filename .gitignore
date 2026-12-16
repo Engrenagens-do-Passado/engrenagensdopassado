@@ -4,6 +4,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/AGENTS.md
 !/project.heproj
 !/*.ps1
 !/requirements.txt
@@ -36,6 +37,7 @@
 !/settings/build_config.json
 !/settings/project.json
 /assets/
+/footage/
 /references/
 /cache/
 /builds/

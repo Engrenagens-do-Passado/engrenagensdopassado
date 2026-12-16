@@ -12,11 +12,28 @@ Instale as dependências com `python -m pip install -r requirements.txt`. O loca
 
 Os arquivos C# usados pelo build e pelos testes ficam em `codebase/`. O autor de cenas recria a cópia do editor em `assets/codebase/`. Faça as edições nos fontes.
 
-Os quatro perfis (`-Menu`, desenvolvimento, `-Preview` e `-Retail`) geram um PS-X EXE com espaço vazio para os recursos do Gears. Abrir o arquivo diretamente exibe `GEARS PC REQUIRED` e bloqueia o controle. A cada execução, `capture.ps1` valida a instalação e envia por SSH uma textura de cobertura de 32 × 32 derivada de `WarfareUISkin` e, no perfil `-Menu`, as páginas de interface. O Linux monta o executável da sessão em memória em `/dev/shm` e remove a cópia ao sair. As capturas e os logs ficam na pasta do build.
+Todos os perfis de PS1 geram uma base vazia para os dados do Gears. Abrir o arquivo diretamente exibe `GEARS PC REQUIRED` e bloqueia o controle. A cada execução, `capture.ps1` valida a instalação e envia por SSH os recursos necessários em memória. As demos do Marcus também conferem o pacote do personagem e, em `-Lancer`, o pacote do acessório. O Linux monta a sessão em `/dev/shm` e remove a cópia ao sair.
 
 Novos perfis devem passar pela mesma validação e pelo mesmo carregamento em memória. `.\verify.ps1` testa a recusa de instalações incompletas, dados de sessão inválidos e reutilização de uma imagem já preenchida.
 
 O perfil padrão roda no DuckStation com CPU em **400% (135,48 MHz)** e **8 MiB de RAM**. Esta cena técnica usa um manequim e obstáculos estáticos para avaliar movimento, câmera e cobertura com dois analógicos. A simulação avança a 30 Hz e o jogo desenha a 320 × 240. A versão de 2 MiB continua disponível separadamente.
+
+## Visualizador de animações do Marcus
+
+Use Python 3.11 com as dependências de `requirements.txt`. Os dois modos usam o mesmo executável vazio de 8 MiB e recebem os dados da instalação verificada a cada sessão. Escolha o modo no lançamento.
+
+| Modo | Compilar | Gravar no Linux |
+|---|---|---|
+| Só Marcus | `.\ps1.ps1 -Marcus` | `.\capture.ps1 -Marcus` |
+| Marcus com Lancer | `.\ps1.ps1 -Lancer` | `.\capture.ps1 -Lancer` |
+
+A demo mostra repouso, caminhada, corrida, corrida baixa, chute, levantar e comunicador. São sete animações da instalação, com deslocamento global removido. A variante sem acessório conserva as poses originais das mãos. A Lancer é um acessório visual rígido. A demo é silenciosa.
+
+O conversor usa redução por erro quadrático e reprojeta a textura da superfície original em quatro páginas. O PS1 recebe a malha em repouso e as transformações dos ossos e calcula a deformação dos vértices com até duas influências por vértice a cada quadro. A animação avança a 30 Hz. A malha do corpo passou de 10.240 para 768 triângulos e 414 vértices. A segunda variante tem 624 triângulos no corpo e 143 no acessório. A redução e o limite de influências afetam principalmente as mãos e o rosto.
+
+X e círculo percorrem as animações. Start pausa e R3 avança um passo em pausa. O analógico direito gira e desloca o enquadramento verticalmente. L1 e R1 ajustam o zoom, L3 restaura a câmera, triângulo ativa a rotação e quadrado oculta as informações.
+
+Na [aba Footage](http://192.168.15.12:8794/#footage), escolha o filtro da demo para assistir ou baixar o take com contadores, a versão limpa e cada uma das sete animações. As cópias permanentes ficam nos três destinos definidos em `AGENTS.md`.
 
 ## Menu de PS1
 

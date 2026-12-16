@@ -12,8 +12,22 @@ from urllib.parse import unquote, urlsplit
 
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
+FOOTAGE = Path.home()/'dev/helprojs/engrenagens/footage'
+TAKE = re.compile(r'(?:dev8|retail|marcus|lancer|menu|raw|cuts|preview)/\d{8}-\d{6}Z-[A-Za-z0-9_-]+-[a-f0-9]{12}\.mp4')
 STATE = ROOT / 'data/targets.json'
 LOCK = threading.Lock()
+
+
+def library():
+    items = []
+    notes = FOOTAGE/'diagnostics.txt'
+    diagnostics = set(notes.read_text(encoding='utf-8').splitlines()) if notes.is_file() else set()
+    for path in FOOTAGE.glob('*/*.mp4'):
+        key = path.relative_to(FOOTAGE).as_posix()
+        if TAKE.fullmatch(key) and not path.parent.is_symlink() and path.is_file() and not path.is_symlink():
+            thumb = FOOTAGE/'thumbs'/(path.stem+'.jpg')
+            items.append(dict(key=key, size=path.stat().st_size, thumb=thumb.is_file(), diagnostic=key in diagnostics))
+    return sorted(items,key=lambda item:item['key'].split('/')[1],reverse=True)
 
 
 def clip_versions():
@@ -90,7 +104,10 @@ class Review(BaseHTTPRequestHandler):
 
     def reply(self, doc):
         versions = clip_versions()
-        data = json.dumps(dict(doc, clips=list(versions), clipVersions=versions)).encode()
+        self.json_response(dict(doc, clips=list(versions), clipVersions=versions))
+
+    def json_response(self, doc):
+        data = json.dumps(doc).encode()
         tag = '"' + hashlib.sha256(data).hexdigest() + '"'
         if self.command in ('GET', 'HEAD') and self.headers.get('If-None-Match') == tag:
             self.send_response(304)
@@ -135,7 +152,13 @@ class Review(BaseHTTPRequestHandler):
         url = unquote(urlsplit(self.path).path)
         if url == '/api/targets':
             return self.reply(json.loads(STATE.read_text(encoding='utf-8')))
-        if url in ('/favicon.ico', '/icon.svg'):
+        if url == '/api/footage':
+            return self.json_response(library())
+        if url.startswith('/footage/') and TAKE.fullmatch(url[9:]):
+            path, mime = FOOTAGE/url[9:], 'video/mp4'
+        elif url.startswith('/poster/') and TAKE.fullmatch(url[8:]):
+            path, mime = FOOTAGE/'thumbs'/(Path(url).stem+'.jpg'), 'image/jpeg'
+        elif url in ('/favicon.ico', '/icon.svg'):
             path, mime = APP/'icon.svg', 'image/svg+xml'
         elif url in ('/', '/app.js', '/style.css'):
             path = APP / (url[1:] or 'index.html')
@@ -147,7 +170,7 @@ class Review(BaseHTTPRequestHandler):
             path, mime = ROOT/url[1:], 'video/mp4'
         else:
             return self.send_error(404)
-        if not path.is_file() or path.is_symlink():
+        if not path.is_file() or path.is_symlink() or path.parent.is_symlink():
             return self.send_error(404)
         size = path.stat().st_size
         start, last = 0, size-1

@@ -11,6 +11,10 @@ ifeq ($(DEV8),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_DEV8=1
 $(call ps1_objects,game/native/bastiao.cpp): game/native/dev8.inc
 out/helengine_ps1.elf: game/native/dev8.ld
+ifeq ($(MARCUS),1)
+$(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_MARCUS=1
+$(call ps1_objects,game/native/bastiao.cpp): game/native/marcus.inc
+endif
 ifeq ($(MENU),1)
 $(call ps1_objects,game/native/bastiao.cpp): CPPFLAGS += -DENG_MENU=1
 $(call ps1_objects,game/native/bastiao.cpp): game/native/menu.inc

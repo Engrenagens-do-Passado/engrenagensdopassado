@@ -9,6 +9,7 @@ GAME_EXE = '968b7fa90f8579fed97d81d9dac7073fbe1cfabe519fb2af1f77fc499c01279e'
 SLOT = b'ENG:GEARS:V2'
 TILE_BYTES = 32*32*2
 MENU_BYTES = 2*(2*320*240 + 2*256*256 + 128*240)
+MARCUS_BYTES = 1024*1024
 
 
 PACKAGES = {
@@ -82,26 +83,30 @@ def require_game():
         package(root, name)
 
 
-def payload_size(menu):
-    return TILE_BYTES + (MENU_BYTES if menu else 0)
+def payload_size(menu, marcus=False):
+    if menu and marcus:
+        raise ValueError('Choose one PS1 profile')
+    return TILE_BYTES + (MENU_BYTES if menu else MARCUS_BYTES if marcus else 0)
 
 
-def blank_slot(menu):
-    size = payload_size(menu)
+def blank_slot(menu, marcus=False):
+    size = payload_size(menu, marcus)
     return struct.pack('<12sI', SLOT, size) + bytes(size)
 
 
-def check_template(template, menu):
-    blank = blank_slot(menu)
+def check_template(template, menu, marcus=False):
+    blank = blank_slot(menu, marcus)
     if template.count(SLOT) != 1 or blank not in template:
         raise ValueError('Expected one empty Gears of War slot. Rebuild this profile.')
     return blank
 
 
-def session_image(template, layers, menu):
-    blank = check_template(template, menu)
-    if len(layers) != payload_size(menu) or layers[:2] == b'\0\0':
+def session_image(template, layers, menu, marcus=False):
+    blank = check_template(template, menu, marcus)
+    if len(layers) != payload_size(menu,marcus) or layers[:2] == b'\0\0':
         raise ValueError('Missing or incomplete Gears of War PC data')
+    if marcus and layers[TILE_BYTES:TILE_BYTES+4] != b'MRC1':
+        raise ValueError('Missing Marcus viewer data')
     if menu and not any(layers[TILE_BYTES:]):
         raise ValueError('Missing menu layers')
     header = struct.pack('<4sI8x', b'GOW2', len(layers))
@@ -109,8 +114,6 @@ def session_image(template, layers, menu):
 
 
 def art(path):
-    from PIL import Image
-    import lzokay
     name = path.rsplit('/',1)[-1]
     offset,width,height = LAYERS[name]
     if name.startswith('UI_Transition_'):
@@ -123,6 +126,12 @@ def art(path):
         key = 'WarfareUISkin'
     data = package(install(),key)
     dxt1 = key=='WarfareUITransition' or name=='UI-menu-main-background'
+    return decode_texture(data,offset,width,height,dxt1,name)
+
+
+def decode_texture(data,offset,width,height,dxt1,name):
+    from PIL import Image
+    import lzokay
     magic,step,packed,size = struct.unpack_from('<4I',data,offset)
     if magic!=0x9e2a83c1 or step!=131072 or size!=width*height//(2 if dxt1 else 1):
         raise ValueError('Invalid texture header for '+name)
@@ -144,7 +153,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check-template', type=Path)
     parser.add_argument('--menu', action='store_true')
+    parser.add_argument('--marcus', action='store_true')
     args = parser.parse_args()
     require_game()
     if args.check_template:
-        check_template(args.check_template.read_bytes(), args.menu)
+        check_template(args.check_template.read_bytes(),args.menu,args.marcus)

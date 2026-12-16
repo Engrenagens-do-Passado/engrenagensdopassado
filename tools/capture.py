@@ -5,6 +5,7 @@ if "xvfb-run." not in os.environ.get("XAUTHORITY",""):
     raise RuntimeError("Use a private xvfb-run display for game capture")
 dev8="--dev8" in sys.argv
 menu="--menu" in sys.argv
+marcus="--marcus" in sys.argv
 game="dev8" if dev8 else "bastiao"
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -112,8 +113,8 @@ def snap(name):
 with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('emulator.log','w') as log:
     # Assemble only in tmpfs. Never launch the template or reuse a previous session.
     exe=Path(session)/(game+'.exe')
-    layers=sys.stdin.buffer.read(payload_size(menu)+1)
-    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu))
+    layers=sys.stdin.buffer.read(payload_size(menu,marcus)+1)
+    exe.write_bytes(session_image((base/exe.name).read_bytes(),layers,menu,marcus))
     proc=sp.Popen([str(base/'app/AppRun'),'-batch','-nogui','-fullscreen','-fastboot',str(exe)],env=env,stdout=log,stderr=log)
     try:
         if dev8:
@@ -123,6 +124,7 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                     raise RuntimeError('PS1 exited or expanded memory is mirrored')
                 if ('ENG_DEV8 ram_banks=4 bank_mib=2' in runtime and '8MB RAM is enabled' in runtime
                         and 'ENG_GEARS ready=1' in runtime
+                        and (not marcus or 'ENG_MARCUS ready=1' in runtime)
                         and (not menu or 'ENG_MENU ready=1' in runtime)
                         and 'CPU clock speed is set to 400% (4 / 1)' in runtime):
                     break
@@ -149,9 +151,11 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             for b in buttons:key(b,0)
         hold('g',.17)
         time.sleep(1.45 if dev8 else .35)
-        if menu:
+        if menu or marcus:
             # Let the overclock warning expire before starting the recording.
             time.sleep(11)
+        if marcus:
+            snap('model')
         if '--video' in sys.argv:
             offset=(base/'game.raw').stat().st_size/(44100*4)
             video=sp.Popen(['ffmpeg','-loglevel','error','-y','-f','x11grab','-framerate','60' if dev8 else '30',
@@ -159,7 +163,27 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
                 '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-preset','ultrafast','-crf','15',
                 '-movflags','+faststart','test.mp4'],stdin=sp.PIPE)
             try:
-                if menu:
+                if marcus:
+                    start=time.monotonic()
+                    def until(seconds):
+                        time.sleep(max(0,start+seconds-time.monotonic()))
+                    # First pass includes counters, second pass is clean for editing.
+                    until(.6)
+                    hold('t',.15)
+                    for k in range(1,7):
+                        until(k*3.2)
+                        hold('x',.15)
+                    until(22.4)
+                    hold('zv',.16)
+                    until(22.8)
+                    hold('x',.16)
+                    until(23.4)
+                    hold('t',.16)
+                    for k in range(1,7):
+                        until(22.8+k*4.0)
+                        hold('x',.16)
+                    until(51.1)
+                elif menu:
                     start=time.monotonic()
                     # Reference starts at frame 931. Time the confirmations to
                     # the first flare, not to the following change of heading.
@@ -276,7 +300,24 @@ with TemporaryDirectory(dir='/dev/shm',prefix='engrenagens-') as session, open('
             proc.kill()
             proc.wait()
 
-if '--video' in sys.argv:
+if marcus:
+    runtime=Path('emulator.log').read_text(errors='replace')
+    clips=[int(n) for n in re.findall(r'ENG_MARCUS clip=(\d+)',runtime)]
+    metrics=re.findall(r'ENG_MARCUS seq=(\d+) frame=(\d+) fps10=(\d+) drawn=(\d+) peak=(\d+) dropped=(\d+)',runtime)
+    print('Clips',clips,'metrics',metrics[-1:] or 'missing')
+    if clips!=list(range(1,7))+list(range(7)) or not metrics:
+        raise RuntimeError('Unexpected Marcus playback, inspect emulator.log')
+    def extract(name,start,duration):
+        sp.run(['ffmpeg','-loglevel','error','-y','-ss',str(start),'-i','test.mp4','-t',str(duration),
+                '-an','-vf','setsar=1','-c:v','libx264','-preset','veryfast','-crf','12','-threads','3',
+                '-pix_fmt','yuv420p','-movflags','+faststart',name+'.mp4'],check=True)
+    extract('marcus',0,22.2)
+    extract('clean',23.05,27.5)
+    for i,name in enumerate(('idle','walk','run','roadie','kick','rise','headset')):
+        extract(name,23.05+i*4,3.5)
+        sp.run(['ffmpeg','-v','error','-y','-ss',str(i*3.2+.75),'-i','test.mp4',
+                '-frames:v','1',name+'.png'],check=True)
+elif '--video' in sys.argv:
     codec=['-c:v','copy']
     if menu:
         runtime=Path('emulator.log').read_text(errors='replace')

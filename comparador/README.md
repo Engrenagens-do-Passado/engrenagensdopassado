@@ -1,5 +1,9 @@
 # Comparador de Engrenagens
 
+A aba [Footage](http://192.168.15.12:8794/#footage) abre o arquivo de gravações do servidor. Filtre por demo, escolha o take e use **Baixar MP4** para editar fora do comparador. O endereço de cada take pode ser compartilhado na rede local. A aba **Comparar** preserva a posição da referência ao voltar. A lista é atualizada a cada dois segundos enquanto estiver visível.
+
+O servidor lê os MP4 arquivados por `tools/footage.py` em `~/dev/helprojs/engrenagens/footage`. Os caminhos listados em `diagnostics.txt` ficam no filtro **Testes de diagnóstico**. As miniaturas em `thumbs/` são geradas a partir dos próprios vídeos. O servidor não expõe o conteúdo do Google Drive.
+
 O [comparador](http://192.168.15.12:8794/) abre direto na tela de título de Gears of War, no quadro 931 (00:31,065). O corte pula o boot e as vinhetas e mantém o longplay completo no disco. Os tempos e números de quadro continuam relativos ao arquivo original.
 
 Abra [Menu principal](http://192.168.15.12:8794/#menu), [Campanha](http://192.168.15.12:8794/#campaign), [Primeira cutscene](http://192.168.15.12:8794/#intro) ou [Movimento e cobertura](http://192.168.15.12:8794/#cover) na rede local. Os links usam o identificador do alvo. O ícone de corrente ao lado da contagem filtra os alvos com captura vinculada.

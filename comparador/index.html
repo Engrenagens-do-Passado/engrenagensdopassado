@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
-<title>Engrenagens · Comparador</title>
+<title>Engrenagens</title>
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
 </head>
@@ -12,10 +12,14 @@
 <header>
   <div class="brand"><svg width="31" height="26" viewBox="0 0 32 26" aria-hidden="true"><path fill="currentColor" d="M0 0h15v5H5v16h10v5H0zM18 0h14v26H18v-5h9V5h-9zM9 9h14v8H9z"/></svg>Engrenagens</div>
   <span class="project">Gears of War <span>2006</span></span>
+  <div class="tabs" role="navigation" aria-label="Seções">
+    <a href="#intro" id="compareTab" aria-current="page">Comparar</a>
+    <a href="#footage" id="footageTab">Footage</a>
+  </div>
   <span id="connection" role="status">Conectando…</span>
   <button type="button" data-icon="keyboard" id="help" title="Atalhos de teclado">Atalhos</button>
 </header>
-<div class="layout">
+<div class="layout" id="compareView">
 <aside>
   <div class="sidehead">
     <div class="row"><h2>Alvos <span id="count"></span></h2><button id="filter" title="Só alvos com captura vinculada" data-icon="link" aria-pressed="false"></button></div>
@@ -66,6 +70,29 @@
   </div>
   <p id="note"></p>
 </main>
+</div>
+<div class="layout" id="footageView" hidden>
+  <aside>
+    <div class="sidehead">
+      <h2>Gravações <span id="takeCount"></span></h2>
+      <select id="takeFilter" aria-label="Filtrar gravações">
+        <option value="">Todos os vídeos</option>
+        <option value="lancer">Marcus + Lancer</option><option value="marcus">Marcus</option><option value="menu">Menu</option>
+        <option value="dev8">Movimento e cobertura</option><option value="retail">Bastião</option>
+        <option value="cuts">Recortes</option><option value="raw">Brutos</option>
+        <option value="diagnostics">Testes de diagnóstico</option>
+      </select>
+    </div>
+    <nav id="takes" aria-label="Vídeos de jogo"></nav>
+  </aside>
+  <main>
+    <div class="row heading">
+      <h1 id="takeTitle">Gravações</h1>
+      <a id="download" hidden download>Baixar MP4</a>
+    </div>
+    <video id="player" controls preload="metadata" playsinline hidden></video>
+    <p id="takeInfo" role="status">Buscando gravações no Linux…</p>
+  </main>
 </div>
 <dialog id="dialog">
   <form id="form">

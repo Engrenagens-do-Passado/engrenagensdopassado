@@ -1,0 +1,161 @@
+// PS1 character viewer. The host supplies a bind mesh and bone transforms,
+// never posed vertices or rendered frames. All skinning runs on the R3000A.
+namespace marcus {
+struct Header {
+    uint32_t magic;
+    uint16_t vertices, faces, joints, clips, poses, lengths[7], lancer, pad;
+};
+struct Vec { int16_t x,y,z; };  // 1/64 of a mesh unit.
+struct Skin { Vec a,b; uint8_t first,second,mix; int8_t nx,ny,nz; uint8_t pad[2]; };
+struct Face { uint16_t a,b,c; uint8_t u0,v0,u1,v1,u2,v2,page,pad; };
+struct Pose { int16_t r[9]; Vec t; };
+static_assert(sizeof(Header)==32 && sizeof(Skin)==20 && sizeof(Face)==14 && sizeof(Pose)==24);
+const Header* header;
+const Skin* vertices;
+const Face* faces;
+const Pose* animation;
+struct Projected { int x,y,z; psyqo::Color color; };
+Projected viewPoints[600];
+const char* const names[]={"IDLE","WALK","RUN","ROADIE RUN","KICK","GET UP","HEADSET"};
+int clip=0, step=0, angle=36, zoom=0, elevation=0, previousButtons=0;
+bool spin=false, paused=false, info=true;
+unsigned drawn=0, maximum=0, dropped=0;
+void load(psyqo::GPU& gpu,const Ps1EmbeddedAsset& block,unsigned offset){
+    header=reinterpret_cast<const Header*>(block.Data+offset);
+    check(header->magic==0x3143524d && header->vertices<=600 && header->faces<=768 &&
+          header->clips==7 && header->joints>0 && header->joints<=108);
+    unsigned total=0;
+    for(auto n:header->lengths){check(n>0);total+=n;}
+    check(total==header->poses && offset+sizeof(Header)+4*256*256*2+header->vertices*sizeof(Skin)
+        +header->faces*sizeof(Face)+total*header->joints*sizeof(Pose)<=block.Length);
+    const auto* tex=reinterpret_cast<const uint16_t*>(header+1);
+    for(int j=0;j<4;++j){
+        gpu.uploadToVRAM(tex,psyqo::Rect{int16_t(j&1?768:320),int16_t((j>>1)*256),256,256});
+        tex+=256*256;
+    }
+    vertices=reinterpret_cast<const Skin*>(tex);
+    faces=reinterpret_cast<const Face*>(vertices+header->vertices);
+    animation=reinterpret_cast<const Pose*>(faces+header->faces);
+    if(header->lancer)angle=916;
+    for(int i=0;i<header->vertices;++i)
+        check(vertices[i].first<header->joints && vertices[i].second<header->joints);
+    for(int i=0;i<header->faces;++i){
+        const auto& f=faces[i];
+        check(f.a<header->vertices && f.b<header->vertices && f.c<header->vertices && f.page<4);
+    }
+    // One small radial studio backdrop, behind all polygon buckets.
+    static uint16_t shadeMap[64*64];
+    for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+        int a=x-32,b=y-32;
+        int v=clamp(6-(a*a+b*b)/180,1,6);
+        if(y>51)v+=clamp((64-y)/5,0,2);
+        if(a*a+22*(y-57)*(y-57)<112)v=1;
+        shadeMap[y*64+x]=v+((v+1)<<5)+((v+2)<<10);
+    }
+    gpu.uploadToVRAM(shadeMap,psyqo::Rect{576,0,64,64});
+    ramsyscall_printf("ENG_MARCUS ready=1 verts=%u triangles=%u joints=%u poses=%u\n",
+        header->vertices,header->faces,header->joints,header->poses);
+}
+void tick(int buttons,const Sample& s){
+    const int edge=buttons&~previousButtons;
+    previousButtons=buttons;
+    if(edge&(Siege::X|Siege::Circle)){
+        clip=(clip+((edge&Siege::X)?1:6))%7;
+        step=0;
+        ramsyscall_printf("ENG_MARCUS clip=%u\n",clip);
+    }else if(!paused || (edge&Siege::R3))step=(step+1)%header->lengths[clip];
+    if(edge&Siege::Start)paused=!paused;
+    if(edge&Siege::Triangle)spin=!spin;
+    if(edge&Siege::Square)info=!info;
+    if(ab(s.rx)>20){angle+=s.rx/8;spin=false;}
+    if(ab(s.ry)>20)elevation=clamp(elevation+s.ry/42,-28,84);
+    if(spin)angle+=2;
+    angle&=1023;
+    zoom=clamp(zoom+((buttons&Siege::R1)?9:0)-((buttons&Siege::L1)?9:0),-110,440);
+    if(edge&Siege::L3){zoom=elevation=0;angle=header->lancer?916:36;spin=false;}
+}
+int component(const int16_t* axis,Vec v,int base){
+    return base+((axis[0]*v.x+axis[1]*v.y+axis[2]*v.z)>>12);
+}
+Vec pose(const Pose& m,Vec v){
+    return {int16_t(component(m.r,v,m.t.x)),int16_t(component(m.r+3,v,m.t.y)),
+            int16_t(component(m.r+6,v,m.t.z))};
+}
+int blend(int a,int b,int w){return a+(((b-a)*w+128)>>8);}
+int sine(int n){return blend(sn(n>>2),sn((n>>2)+1),(n&3)*64);}
+void render(){
+    int frame=step;
+    for(int n=0;n<clip;++n)frame+=header->lengths[n];
+    const Pose* joints=animation+frame*header->joints;
+    const int c=sine(angle+256), s=sine(angle);
+    // Bound the complete silhouette across the turntable, including raised poses.
+    constexpr int lens[]={410,410,410,410,355,370,382};
+    const int focal=lens[clip]+zoom;
+    const int height=(clip==6?80:78)+elevation;
+    for(int i=0;i<header->vertices;++i){
+        const Skin& v=vertices[i];
+        const Pose& m=joints[v.first];
+        Vec p=pose(m,v.a);
+        if(v.mix){
+            Vec q=pose(joints[v.second],v.b);
+            p={int16_t(blend(p.x,q.x,v.mix)),int16_t(blend(p.y,q.y,v.mix)),int16_t(blend(p.z,q.z,v.mix))};
+        }
+        const int side=(p.x*c-p.y*s)>>10, forward=(p.x*s+p.y*c)>>10;
+        int depth=365*64-forward;
+        const Vec dir{v.nx,v.ny,v.nz};
+        const Vec n{int16_t(component(m.r,dir,0)),int16_t(component(m.r+3,dir,0)),
+                    int16_t(component(m.r+6,dir,0))};
+        int right=(n.x*c-n.y*s)>>10, front=(n.x*s+n.y*c)>>10;
+        int key=clamp(114+((n.z*5+right*4+front*3)>>4),64,193);
+        int rim=clamp(88-front,0,90);
+        auto& dst=viewPoints[i];
+        dst.x=160-side*focal/depth;dst.y=120-(p.z-height*64)*focal/depth;dst.z=forward;
+        dst.color=psyqo::Color{{.r=uint8_t(key+5),.g=uint8_t(key+rim/6),.b=uint8_t(key+rim/2)}};
+    }
+    drawn=0;
+    for(int i=0;i<header->faces;++i){
+        const auto& f=faces[i];
+        const auto& a=viewPoints[f.a];const auto& b=viewPoints[f.b];const auto& d=viewPoints[f.c];
+        if((b.x-a.x)*(d.y-a.y)>=(b.y-a.y)*(d.x-a.x))continue;
+        if((a.x<0&&b.x<0&&d.x<0)||(a.x>320&&b.x>320&&d.x>320)||
+           (a.y<0&&b.y<0&&d.y<0)||(a.y>240&&b.y>240&&d.y>240))continue;
+        auto* frag=ctx->TryReserveTexturedTriangle();
+        if(!frag){++dropped;continue;}
+        auto& prim=frag->primitive;
+        prim=psyqo::Prim::GouraudTexturedTriangle(a.color);
+        prim.setColorB(b.color).setColorC(d.color).setOpaque();
+        prim.pointA=vertex({a.x,a.y});prim.pointB=vertex({b.x,b.y});prim.pointC=vertex({d.x,d.y});
+        prim.uvA={f.u0,f.v0};prim.uvB={f.u1,f.v1};prim.uvC={f.u2,f.v2,0};
+        prim.tpage.setPageX(f.page&1?12:5);prim.tpage.setPageY(f.page>>1);
+        prim.tpage.set(psyqo::Prim::TPageAttr::Tex16Bits);
+        check(ctx->Insert(*frag,clamp(126-(a.z+b.z+d.z)/151,8,246)));
+        ++drawn;
+    }
+    if(drawn>maximum)maximum=drawn;
+    // Quads belong to the UI pass. Keep this backdrop in the 3D ordering table.
+    for(int i=0;i<2;++i){
+        auto* frag=ctx->TryReserveTexturedTriangle();
+        check(frag!=nullptr);
+        auto& prim=frag->primitive;
+        psyqo::Color color{{.r=128,.g=128,.b=128}};
+        prim=psyqo::Prim::GouraudTexturedTriangle(color);
+        prim.setColorB(color).setColorC(color).setOpaque();
+        prim.pointA=vertex({i*320,i*240});prim.pointB=vertex({320,0});prim.pointC=vertex({0,240});
+        prim.uvA={uint8_t(i*63),uint8_t(i*63)};prim.uvB={63,0};prim.uvC={0,63,0};
+        prim.tpage.setPageX(9);prim.tpage.setPageY(0);prim.tpage.set(psyqo::Prim::TPageAttr::Tex16Bits);
+        check(ctx->Insert(*frag,255));
+    }
+    used=drawn+2;
+    if(info){
+        label(14,14,header->lancer?"MARCUS + LANCER":"MARCUS",0xf2eee7);
+        label(14,25,names[clip],0x9fc3d1);
+        number(260,14,(rate10+5)/10,ivory);
+        label(276,14,"FPS",ivory);
+        number(14,218,header->faces,0xb5c2cb,3);label(38,218,"TRI",0xb5c2cb);
+        label(228,218,paused?"PAUSED":"400% / 8 MB",0xb5c2cb);
+    }
+    if(seq%90==0)
+        ramsyscall_printf("ENG_MARCUS seq=%u frame=%u fps10=%u drawn=%u peak=%u dropped=%u\n",
+            seq,frame,rate10,drawn,maximum,dropped);
+}
+}

@@ -1,6 +1,8 @@
-param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu)
+param([switch]$Prepare,[switch]$Fast,[switch]$Retail,[string]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer)
 $ErrorActionPreference='Stop'
 $g=$PSScriptRoot
+if($Lancer){$Marcus=$true}
+if($Marcus -and ($Menu -or $Retail -or $Preview)){throw 'Use -Marcus sozinho.'}
 if($Menu -and ($Retail -or $Preview)){throw 'Use -Menu sem -Preview ou -Retail.'}
 if($Preview){
     if($Retail){throw 'Preview requer o perfil de desenvolvimento.'}
@@ -8,7 +10,7 @@ if($Preview){
 }
 $p='C:\dev\helworks\helengine-ps1'
 $b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
-$n=if($Retail){"$b\native"}elseif($Menu){"$b\menu"}elseif($Preview){"$b\preview"}else{"$b\dev8"}
+$n=if($Retail){"$b\native"}elseif($Menu){"$b\menu"}elseif($Marcus){"$b\marcus"}elseif($Preview){"$b\preview"}else{"$b\dev8"}
 Set-Location -LiteralPath $p
 New-Item -ItemType Directory -Force -Path $n,"$n\out" | Out-Null
 if($Retail -and !$Fast) {
@@ -20,6 +22,8 @@ if((git -C third_party/nugget rev-parse HEAD) -ne $lock.sdk.commit -or (git -C t
 $packArgs = @($n,$p)
 if(!$Retail){$packArgs += '--dev8'}
 if($Menu){$packArgs += '--menu'}
+if($Marcus){$packArgs += '--marcus'}
+if($Lancer){$packArgs += '--lancer'}
 if($Preview){$packArgs += @('--preview',$Preview)}
 python -B "$g\native\pack.py" @packArgs
 if($LASTEXITCODE){throw 'assets'}
@@ -29,7 +33,7 @@ foreach($part in 'Makefile','src','scripts','linker','third_party'){
 }
 $opts+=$lock.image.reference
 $ErrorActionPreference='Continue'
-docker @opts make -j4 -f game/native/game.mk BUILD=Release "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
+docker @opts make -j4 -f game/native/game.mk BUILD=Release "DEV8=$([int](!$Retail))" "MENU=$([int]$Menu.IsPresent)" "MARCUS=$([int]$Marcus.IsPresent)" all > "$n\make.log" 2> "$n\make.err"
 if($LASTEXITCODE){Get-Content "$n\make.err" -First 22;throw 'make'}
 if($Retail){
     docker @opts python3 -B scripts/check-retail-memory.py --elf out/helengine_ps1.elf --exe out/helengine_ps1.ps-exe > "$b\retail.log"
@@ -43,6 +47,7 @@ if($Retail){
 $exe="$n\out\helengine_ps1.ps-exe"
 $checkArgs=@('--check-template',$exe)
 if($Menu){$checkArgs+='--menu'}
+if($Marcus){$checkArgs+='--marcus'}
 python -B "$g\native\gears.py" @checkArgs
 if($LASTEXITCODE){throw 'Gears PC template'}
 Get-Item -LiteralPath $exe | Select-Object FullName,Length

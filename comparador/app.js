@@ -156,7 +156,6 @@ function renderList(scroll=false) {
 function renderTarget(i,scroll) {
   row=doc.rows[i]
   end=doc.rows[i+1]?.start??doc.duration
-  document.title=row.title+' · Engrenagens'
   $('title').textContent=row.title
   $('note').textContent=row.note
   $('prev').disabled=i===0
@@ -434,7 +433,7 @@ $('help').onclick=()=>modal('Atalhos de teclado',
   '<p>[ / ] · Ponto anterior ou próximo</p>'+
   '<p>L · Repetir alvo</p><p>O · Alternar sobreposição</p><p>Esc · Fechar janela</p>')
 document.addEventListener('keydown',e=>{
-  if (!row || dialog.open || e.ctrlKey || e.altKey || e.metaKey ||
+  if (showingTakes() || !row || dialog.open || e.ctrlKey || e.altKey || e.metaKey ||
       e.target.matches('input:not(#timeline),select,textarea')) return
   const actions={' ':toggle,',':()=>step(-1),'.':()=>step(1),ArrowLeft:()=>{pause();seek(ref.currentTime-1)},
     ArrowRight:()=>{pause();seek(ref.currentTime+1)},ArrowUp:()=>move(-1),ArrowDown:()=>move(1),
@@ -443,7 +442,136 @@ document.addEventListener('keydown',e=>{
   const action=actions[e.key]
   if(action){e.preventDefault(); action()}
 })
-window.addEventListener('hashchange',()=>{if(doc)openLink()})
+const player=$('player')
+let takes=[], take, takeTag='', fetchingTakes=false, lastCompare='#intro'
+const showingTakes=()=>location.hash==='#footage' || location.hash.startsWith('#footage/')
+const groups={lancer:'Marcus + Lancer',marcus:'Marcus',menu:'Menu',dev8:'Movimento e cobertura',retail:'Bastião',raw:'Brutos',cuts:'Recortes',preview:'Prévia'}
+const namesOfTakes={marcus:'Marcus · 7 animações',clean:'Marcus · Sem HUD',idle:'Em repouso',walk:'Caminhada',
+  run:'Corrida',roadie:'Corrida baixa',kick:'Chute',rise:'Levantar',headset:'Comunicador',
+  title:'Título',campaign:'Campanha',newgame:'Novo jogo',difficulty:'Dificuldade',loading:'Carregamento',menu:'Menu',dev8:'Movimento e cobertura'}
+function takeName(item) {
+  const [group,file]=item.key.split('/')
+  const name=file.slice(17,-17)
+  if(group==='raw') return (groups[name.split('-')[0]]||name)+' · Bruto'
+  if(group==='lancer'){
+    if(name==='lancer')return 'Marcus + Lancer · 7 animações'
+    const move=name.slice(7)
+    return 'Lancer · '+(move==='clean'?'Sem HUD':namesOfTakes[move]||move)
+  }
+  if(group==='cuts') return namesOfTakes[name.split('-')[1]]||'Recorte'
+  return namesOfTakes[name.replace(/^marcus-/,'')]||groups[group]||name
+}
+function takeDate(item) {
+  const s=item.key.split('/')[1]
+  const utc=s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)+'T'+s.slice(9,11)+':'+s.slice(11,13)+':'+s.slice(13,15)+'Z'
+  return new Date(utc).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})
+}
+function showInfo() {
+  if(!take) return
+  const duration=Number.isFinite(player.duration)?' · '+stamp(player.duration,false):''
+  $('takeInfo').textContent=takeDate(take)+duration+' · '+(take.size/1048576).toFixed(1)+' MB · '+take.key.split('/')[1]
+}
+function chooseTake(item) {
+  if (!item) return
+  if(take?.key!==item.key){
+    player.pause()
+    take=item
+    player.src='/footage/'+take.key
+    player.hidden=false
+    $('takeTitle').textContent=takeName(take)
+    $('download').href=player.src
+    $('download').download=take.key.split('/')[1]
+    $('download').hidden=false
+    showInfo()
+  }
+  const link='#footage/'+item.key
+  history.replaceState(null,'',link)
+  $('footageTab').href=link
+  for (const button of $('takes').children) {
+    if (button.dataset.key===item.key) button.setAttribute('aria-current','true')
+    else button.removeAttribute('aria-current')
+  }
+}
+function showTakes(selectFirst=false) {
+  const list=$('takes'), filter=$('takeFilter').value
+  const shown=takes.filter(t=>filter==='diagnostics'?t.diagnostic:!t.diagnostic && (!filter||t.key.startsWith(filter+'/')))
+  $('takeCount').textContent=shown.length
+  const fragment=document.createDocumentFragment()
+  for(const item of shown) {
+    const button=document.createElement('button'), img=new Image(), label=document.createElement('span')
+    button.dataset.key=item.key
+    img.alt=''
+    img.loading='lazy'
+    if (item.thumb) img.src='/poster/'+item.key
+    label.textContent=takeName(item)
+    const date=document.createElement('time')
+    date.textContent=takeDate(item)
+    label.append(date)
+    button.append(img,label)
+    button.title=takeName(item)+' · '+item.key.split('/')[1]
+    button.onclick=()=>{chooseTake(item);if(innerWidth<=860)window.scrollTo(0,0)}
+    fragment.append(button)
+  }
+  list.replaceChildren(fragment)
+  if (!shown.length) {
+    const msg=document.createElement('p')
+    msg.textContent='Nenhuma gravação encontrada.'
+    list.append(msg)
+    if(!take)$('takeInfo').textContent='As gravações vão aparecer aqui quando estiverem disponíveis.'
+    return
+  }
+  const key=location.hash.slice('#footage/'.length)
+  const latest=shown.find(t=>/Z-(marcus|lancer)-[a-f0-9]{12}\.mp4$/.test(t.key))
+  const choice=(!selectFirst && shown.find(t=>t.key===key))||latest||shown[0]
+  if (choice===latest && !selectFirst && !key) list.prepend(Array.from(list.children).find(b=>b.dataset.key===choice.key))
+  chooseTake(choice)
+}
+async function loadTakes() {
+  if(fetchingTakes || document.hidden) return
+  fetchingTakes=true
+  try{
+    const res=await fetch('/api/footage',{cache:'no-store',signal:AbortSignal.timeout(8000),
+      headers:takeTag?{'If-None-Match':takeTag}:{}})
+    if(!showingTakes())return
+    if(!res.ok && res.status!==304)throw Error()
+    connection('Linux conectado')
+    if(res.status===304) return
+    const videos=await res.json()
+    if(!showingTakes())return
+    takes=videos
+    takeTag=res.headers.get('ETag')||''
+    showTakes()
+  }catch{
+    if(showingTakes())connection('Reconectando…',false)
+  }finally{fetchingTakes=false}
+}
+player.onloadedmetadata=showInfo
+player.onerror=()=>{$('takeInfo').textContent='Não foi possível abrir este vídeo.'}
+$('takeFilter').onchange=()=>showTakes(true)
+function workspace(){
+  const browse=showingTakes()
+  const returning=!$('footageView').hidden
+  $('compareView').hidden=browse
+  $('footageView').hidden=!browse
+  $('help').hidden=browse
+  $(browse?'footageTab':'compareTab').setAttribute('aria-current','page')
+  $(browse?'compareTab':'footageTab').removeAttribute('aria-current')
+  if(browse){
+    pause()
+    $('compareTab').href=lastCompare
+    if(takes.length)showTakes()
+    loadTakes()
+  }else{
+    player.pause()
+    if(doc && (!returning || lastCompare!==location.hash))openLink()
+    refresh()
+  }
+}
+window.addEventListener('hashchange',e=>{
+  const old=new URL(e.oldURL).hash
+  if(!old.startsWith('#footage'))lastCompare=old||'#title'
+  workspace()
+})
 // Keep the reference clock and all playback controls intact during live updates.
 function refreshTargets(data) {
   const previous=row, oldSrc=ps.getAttribute('src')||''
@@ -481,6 +609,7 @@ function refreshTargets(data) {
 
 let etag='', polling=false, retrying=false
 async function refresh() {
+  if (showingTakes()) return loadTakes()
   if (polling || busy || document.hidden) return
   const before=doc
   polling=true
@@ -489,7 +618,7 @@ async function refresh() {
       headers:etag?{'If-None-Match':etag}:{}})
     if (res.status!==304 && !res.ok) throw Error('HTTP '+res.status)
     const data=res.status===304?null:await res.json()
-    if (busy || doc!==before) return
+    if (busy || doc!==before || showingTakes()) return
     if (retrying || !doc) connection('Linux conectado')
     retrying=false
     if (!data) return
@@ -516,4 +645,4 @@ dialog.addEventListener('close',refresh)
 document.addEventListener('visibilitychange',refresh)
 window.addEventListener('online',refresh)
 setInterval(refresh,2000)
-refresh()
+workspace()

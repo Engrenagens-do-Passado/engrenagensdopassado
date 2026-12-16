@@ -1,7 +1,9 @@
-param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu)
+param([switch]$Video,[switch]$Retail,[switch]$Preview,[switch]$Menu,[switch]$Marcus,[switch]$Lancer)
 $ErrorActionPreference='Stop'
+if($Lancer){$Marcus=$true}
 python -B "$PSScriptRoot/native/gears.py"
 if($LASTEXITCODE){throw 'Gears of War PC required'}
+if($Marcus -and ($Menu -or $Retail -or $Preview)){throw 'Use -Marcus sozinho.'}
 if($Menu -and ($Retail -or $Preview)){throw 'Use -Menu sem -Preview ou -Retail.'}
 $b='C:\dev\helworks\builds\helengine-ps1\engrenagens'
 $server='helena@192.168.15.12'
@@ -9,13 +11,19 @@ $remote='dev/helworks/builds/helengine-ps1/engrenagens'
 $game='bastiao'
 $native="$b\native"
 if(!$Retail){
-    $profileName=if($Menu){'menu'}elseif($Preview){'preview'}else{'dev8'}
+    $profileName=if($Menu){'menu'}elseif($Lancer){'lancer'}elseif($Marcus){'marcus'}elseif($Preview){'preview'}else{'dev8'}
     $remote+="/$profileName"
     $b+="\$profileName"
     $native=$b
+    if($Lancer){
+        $native=Join-Path (Split-Path -Parent $b) 'marcus'
+        New-Item -ItemType Directory -Force -Path $b | Out-Null
+    }
     $game='dev8'
 }
 if($Preview -and ($Video -or $Retail)){throw 'Use -Preview sozinho para conferir a imagem e a entrada no jogo.'}
+python -B "$PSScriptRoot/tools/footage.py"
+if($LASTEXITCODE){Write-Warning 'Arquivo anterior incompleto. Verifique o Drive e o servidor.'}
 ssh -o BatchMode=yes $server "mkdir -p $remote"
 if($LASTEXITCODE){throw 'SSH'}
 scp -q "$native\out\helengine_ps1.ps-exe" "${server}:$remote/$game.exe"
@@ -29,6 +37,10 @@ if(!$Retail){
     $flag+=" --dev8"
     $files=if($Video){'dev8.mp4'}else{'cobertura.png','movimento.png'}
     if($Preview){$flag+=' --preview'; $files='preview.png','entrada.png'}
+    if($Marcus){
+        $flag='--dev8 --marcus --video'
+        $files='marcus.mp4','idle.png','walk.png','run.png','roadie.png','kick.png','rise.png','headset.png'
+    }
     if($Menu){
         $flag='--dev8 --menu --video'
         $files='menu.mp4','title.png','main.png','campaign.png','newgame.png','casual.png','hardcore.png','insane.png','loading.png','options.png','controls.png','play.png','return.png'
@@ -41,6 +53,8 @@ try {
     if(Test-Path -LiteralPath "$deps\lzokay"){$env:PYTHONPATH="$deps;$previousPyPath"}
     $launchArgs=@($server,$run)
     if($Menu){$launchArgs+='--menu'}
+    if($Marcus){$launchArgs+='--marcus'}
+    if($Lancer){$launchArgs+='--lancer'}
     python -B "$PSScriptRoot/native/launch.py" @launchArgs
 } finally {
     $env:PYTHONPATH=$previousPyPath
@@ -48,7 +62,7 @@ try {
 $runCode=$LASTEXITCODE
 scp -q "${server}:$remote/emulator.log" "$b\emulator.log"
 if($LASTEXITCODE -or $runCode){throw 'DuckStation'}
-if($Video -and !$Retail -and !$Menu -and !$Preview){
+if($Video -and !$Retail -and !$Menu -and !$Preview -and !$Marcus){
     # Publish only a finished game capture that passed the controller checks.
     ssh -o BatchMode=yes $server "cd $remote && python3 -B ../comparador/app/import_capture.py cover dev8.mp4 --auto-cover"
     if($LASTEXITCODE){Write-Warning 'Gravacao pronta. Falha ao atualizar o comparador em #cover.'}
@@ -60,3 +74,5 @@ foreach($file in $files){
     scp -q "${server}:$remote/$file" "$b\$file"
     if($LASTEXITCODE){throw $file}
 }
+python -B "$PSScriptRoot/tools/footage.py"
+if($LASTEXITCODE){throw 'Sincronizacao incompleta. Confira os destinos e repita tools/footage.py.'}

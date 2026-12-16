@@ -9,8 +9,12 @@ def main():
     from menu_assets import cover_tile, runtime_layers
     server, command, *flags = sys.argv[1:]
     menu = '--menu' in flags
+    marcus = '--marcus' in flags
     layers = cover_tile() + (runtime_layers() if menu else b'')
-    if len(layers) != payload_size(menu):
+    if marcus:
+        from marcus import viewer_data
+        layers += viewer_data('--lancer' in flags)
+    if len(layers) != payload_size(menu,marcus):
         raise SystemExit('Unexpected size for PS1 runtime data.')
     return subprocess.run(['ssh','-T','-o','BatchMode=yes',server,command],input=layers).returncode
 

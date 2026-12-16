@@ -16,6 +16,7 @@ class ReviewTest(TestCase):
         tmp = TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         server.ROOT = root = Path(tmp.name)
+        server.FOOTAGE = root/'footage'
         server.STATE = root/'targets.json'
         (root/'media').mkdir()
         (root/'media/reference.mp4').write_bytes(b'abcdefgh')
@@ -101,6 +102,25 @@ class ReviewTest(TestCase):
             self.request(path, Range=header, status=416)
         self.request('/media/%2e%2e/targets.json',status=404)
         self.request('/server.py',status=404)
+
+    def test_footage(self):
+        root = server.FOOTAGE
+        (root/'marcus').mkdir(parents=True)
+        (root/'thumbs').mkdir()
+        key = 'marcus/20261216-011650Z-marcus-123456789abc.mp4'
+        (root/key).write_bytes(b'abcdefgh')
+        (root/'marcus/private.mp4').write_bytes(b'ignored')
+        (root/'thumbs'/(Path(key).stem+'.jpg')).write_bytes(b'image')
+        result = json.loads(self.request('/api/footage'))
+        self.assertEqual(result,[dict(key=key,size=8,thumb=True,diagnostic=False)])
+        self.request('/api/footage',status=304,**{'If-None-Match':self.tag})
+        (root/'diagnostics.txt').write_text(key+'\n')
+        self.assertTrue(json.loads(self.request('/api/footage'))[0]['diagnostic'])
+        self.assertEqual(self.request('/footage/'+key,Range='bytes=3-5',status=206),b'def')
+        self.assertEqual(self.request('/poster/'+key),b'image')
+        self.request('/footage/marcus/private.mp4',status=404)
+        self.request('/footage/%2e%2e/targets.json',status=404)
+        self.request('/footage/diagnostics.txt',status=404)
 
     def test_trimmed_start(self):
         doc = self.request()

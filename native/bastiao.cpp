@@ -477,8 +477,15 @@ void hud(){
 #if defined(ENG_DEV8)
 #include "dev8.inc"
 #endif
+#if defined(ENG_MARCUS)
+#include "marcus.inc"
+#endif
 void draw(){
     used=0;
+#if defined(ENG_MARCUS)
+    marcus::render();
+    return;
+#endif
 #if defined(ENG_DEV8)
 #if defined(ENG_MENU)
     if(development::menu::active()){
@@ -548,6 +555,9 @@ class Level final: public psyqo::Scene {
         check(development::ramReady);
         development::reset();
         development::loadPreview(gpu());
+#if defined(ENG_MARCUS)
+        marcus::load(gpu(),block,16+tileBytes);
+#endif
 #if defined(ENG_MENU)
         development::menu::load(gpu(),block,16+tileBytes);
 #endif
@@ -587,7 +597,9 @@ class Level final: public psyqo::Scene {
             pending|=stick.buttons;
             acc+=elapsed>6?6:elapsed;
             while(acc>=2){
-#if defined(ENG_DEV8)
+#if defined(ENG_MARCUS)
+                marcus::tick(pending|stick.buttons,stick);
+#elif defined(ENG_DEV8)
                 development::tick(pending|stick.buttons,stick);
 #else
                 sim.Tick(pending|stick.buttons,stick.lx,stick.ly,stick.rx,stick.ry);
