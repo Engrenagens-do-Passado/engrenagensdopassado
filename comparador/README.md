@@ -1,121 +1,133 @@
-# Comparador de Engrenagens
+<a id="comparador-de-engrenagens"></a>
 
-Os links usam o servidor local na porta 8794. Para servir em outro endereço, defina `ENGRENAGENS_BIND` no Linux para o servidor e o importador. Veja a [configuração privada](../README.md#configure-the-review-host) para os testes no PC.
+# Engrenagens comparator
 
-A aba [Footage](http://localhost:8794/#footage) abre o arquivo de gravações do servidor. Filtre por demo, escolha o take e use **Baixar MP4** para editar fora do comparador. O endereço de cada take pode ser compartilhado na rede local. A aba **Comparar** preserva a posição da referência ao voltar. A lista é atualizada a cada dois segundos enquanto estiver visível.
+Links use the local server on port 8794. To serve at another address, set `ENGRENAGENS_BIND` on Linux for the server and importer. See the [private configuration](../README.md#configure-the-review-host) for PC tests.
 
-O servidor lê os MP4 arquivados por `tools/footage.py` em `~/dev/helprojs/engrenagens/footage`. Os caminhos listados em `diagnostics.txt` ficam no filtro **Testes de diagnóstico**. As miniaturas em `thumbs/` são geradas a partir dos próprios vídeos. O servidor não expõe o conteúdo do Google Drive.
+The [Footage](http://localhost:8794/#footage) tab opens the server's recording archive. Filter by demo, choose a take and use **Baixar MP4** (download MP4) to edit outside the comparator. Each take's address can be shared on the local network. The **Comparar** (compare) tab preserves the reference position when you return. The list refreshes every two seconds while visible.
 
-O [comparador](http://localhost:8794/) abre direto na tela de título de Gears of War, no quadro 931 (00:31,065). O corte pula o boot e as vinhetas e mantém o longplay completo no disco. Os tempos e números de quadro continuam relativos ao arquivo original.
+The server reads MP4s archived by `tools/footage.py` in the Linux project's `footage` directory. Paths listed in `diagnostics.txt` appear under **Testes de diagnóstico** (diagnostic tests). Thumbnails in `thumbs/` are generated from the videos themselves. The server does not expose Google Drive contents.
 
-Abra [Menu principal](http://localhost:8794/#menu), [Campanha](http://localhost:8794/#campaign), [Primeira cutscene](http://localhost:8794/#intro) ou [Movimento e cobertura](http://localhost:8794/#cover) na rede local. Os links usam o identificador do alvo. O ícone de corrente ao lado da contagem filtra os alvos com captura vinculada.
+The [comparator](http://localhost:8794/) opens directly at the Gears of War title screen, at frame 931 (00:31.065). The cut skips boot and studio idents while keeping the complete longplay on disk. Times and frame numbers remain relative to the original file.
 
-## Revisão
+Open [Menu principal](http://localhost:8794/#menu) (main menu), [Campanha](http://localhost:8794/#campaign) (campaign), [Primeira cutscene](http://localhost:8794/#intro) (first cutscene) or [Movimento e cobertura](http://localhost:8794/#cover) (movement and cover) on the local network. Links use the target identifier. The chain icon beside the count filters targets with a linked capture.
 
-Em **Footage**, o filtro **Wretch** reúne a prévia das cinco animações da abertura da prisão [com painel](http://localhost:8794/#footage/wretch/20261216-140635Z-wretch-9f126b5fee30.mp4) e [sem painel](http://localhost:8794/#footage/wretch/20261216-140636Z-wretch-clean-a40f17f5359b.mp4). O vídeo mostra o modelo isolado. As animações da grade começam em 3,53 s para `Prison_A` e em 11,23 s para `Prison_B`.
+<a id="revisão"></a>
 
-Em **Campanha**, selecione [OBS · Segunda sala](http://localhost:8794/#features/passage) para comparar a travessia de 1:38 a 2:08 da [gravação completa do PC](http://localhost:8794/#footage/obs/20261216-132557Z-obs-pc-d9f4c21852ab.mp4) com os dois perfis do DuckStation. O trecho começa em zero na régua. Os links [aproximação](http://localhost:8794/#features/passage@6360) e [dentro da sala](http://localhost:8794/#features/passage@6660) usam o quadro da referência original a 60 fps. Durante a escolha da rota no PC, o PS1 mantém Marcus e Dom na sala. A sequência usa `data/passage.json`. O percurso [sem personagens nem painel](http://localhost:8794/#footage/walk/20261216-134438Z-walk-passage-clean-7c9095af0f98.mp4) fica em **Footage**.
+## Review
 
-A [sala inicial da prisão](http://localhost:8794/#footage/walk/20261216-125221Z-walk-prison-clean-15ee4365b674.mp4) tem um percurso de câmera sem personagem em **Footage → Locomoção**. [A versão com painel](http://localhost:8794/#footage/walk/20261216-125219Z-walk-prison-38935283f82c.mp4) mostra a mesma sala e a mesma rota. A espera do Dom na porta tem um take próprio [com painel](http://localhost:8794/#footage/walk/20261216-131724Z-walk-dom-46ab2ffc14bb.mp4) e [sem painel](http://localhost:8794/#footage/walk/20261216-131726Z-walk-dom-clean-281feef13d86.mp4). Em **Campanha**, os replays incluem o Marcus e o Dom. Para exibir a terceira coluna, o comparador confere o identificador da cena e a sequência de comandos.
+In **Footage**, the **Wretch** filter groups previews of the five prison-opening animations [with panel](http://localhost:8794/#footage/wretch/20261216-140635Z-wretch-9f126b5fee30.mp4) and [without panel](http://localhost:8794/#footage/wretch/20261216-140636Z-wretch-clean-a40f17f5359b.mp4). The video shows the isolated model. The grate animations begin at 3.53 s for `Prison_A` and at 11.23 s for `Prison_B`.
 
-[Campanha](http://localhost:8794/#features/steps) começa com a [Epic Games](http://localhost:8794/#features/steps@epic) e segue para a [Microsoft Game Studios](http://localhost:8794/#features/steps@microsoft). Os primeiros 20 segundos vêm do OBS `fd6bc7fb1dd6`, a partir do quadro 612. A segunda vinheta começa no quadro 965. Nesse intervalo o PS1 usa a última gravação de vinhetas do perfil selecionado com o painel de FPS validado desde o quadro zero. O campo `panelFrames` conta os quadros verificados em cada captura. No [menu](http://localhost:8794/#features/steps@463), a reprodução passa automaticamente ao OBS `f4b3c5228738` e ao take contínuo selecionado. A comparação cobre todos os comandos até o limite do quadro 9113. Os arquivos completos, incluindo a marca de sincronização posterior ao replay, continuam disponíveis em Footage. Os links por quadro mantêm a numeração da campanha, inclusive o [disparo da cena](http://localhost:8794/#features/steps@1567) e o [fade](http://localhost:8794/#features/steps@1571).
+In **Campanha** (campaign), select [OBS · Segunda sala](http://localhost:8794/#features/passage) (OBS · second room) to compare the traversal from 1:38 to 2:08 of the [complete PC recording](http://localhost:8794/#footage/obs/20261216-132557Z-obs-pc-d9f4c21852ab.mp4) with the two DuckStation profiles. The segment starts at zero on the timeline. The [approach](http://localhost:8794/#features/passage@6360) and [inside the room](http://localhost:8794/#features/passage@6660) links use the original reference's frame number at 60 fps. While the route is being chosen on PC, PS1 keeps Marcus and Dom in the room. The sequence uses `data/passage.json`. The route [without characters or panel](http://localhost:8794/#footage/walk/20261216-134438Z-walk-passage-clean-7c9095af0f98.mp4) is in **Footage**.
 
-No PS1, **Última · 100% · 8 MiB** acompanha apenas as capturas sincronizadas desse perfil. Uma nova gravação a 800% ou com **Diagnóstico de câmera** continua disponível no seletor e preserva a preferência pelo replay comum a 100%. Os outros consoles acompanham a última gravação sincronizada disponível. Escolha uma data para fixar uma versão no endereço. **Abrir em Footage** leva à gravação em uso naquele instante. A seção **Testes e brutos** permite assistir a tentativas sem sincronização com o PC. O teclado à esquerda mostra os eventos gravados a partir do menu. O DualShock acompanha a conversão da entrada em takes sincronizados.
+The [initial prison room](http://localhost:8794/#footage/walk/20261216-125221Z-walk-prison-clean-15ee4365b674.mp4) has a camera route without a character in **Footage → Locomoção** (locomotion). The [version with panel](http://localhost:8794/#footage/walk/20261216-125219Z-walk-prison-38935283f82c.mp4) shows the same room and route. Dom's wait at the door has its own take [with panel](http://localhost:8794/#footage/walk/20261216-131724Z-walk-dom-46ab2ffc14bb.mp4) and [without panel](http://localhost:8794/#footage/walk/20261216-131726Z-walk-dom-clean-281feef13d86.mp4). In **Campanha**, replays include Marcus and Dom. To display the third column, the comparator checks the scene identifier and command sequence.
 
-Na [Campanha do Nintendo 64](http://localhost:8794/?emulator=gopher64#features/steps), a primeira faixa mostra as vinhetas dos estúdios. A segunda acompanha título, menu, abertura e Combate até a volta da câmera. O [direcional para baixo](http://localhost:8794/?emulator=gopher64#features/steps@7177) equivale a Q no PC. Confira [o teto](http://localhost:8794/?emulator=gopher64#features/steps@7327) e [a volta ao controle](http://localhost:8794/?emulator=gopher64#features/steps@7423). Depois do último quadro disponível, **Prévia do PC** mostra os comandos convertidos da referência. As gravações antigas mantêm sua própria cobertura.
+[Campanha](http://localhost:8794/#features/steps) begins with [Epic Games](http://localhost:8794/#features/steps@epic) and continues to [Microsoft Game Studios](http://localhost:8794/#features/steps@microsoft). The first 20 seconds come from OBS `fd6bc7fb1dd6`, starting at frame 612. The second ident begins at frame 965. During this interval, PS1 uses the selected profile's latest studio-ident recording with the FPS panel validated from frame zero. The `panelFrames` field counts verified frames in each capture. At the [menu](http://localhost:8794/#features/steps@463), playback automatically switches to OBS `f4b3c5228738` and the selected continuous take. The comparison covers all commands up to the frame 9113 boundary. Complete files, including the synchronization marker after the replay, remain available in Footage. Frame links retain campaign numbering, including the [scene trigger](http://localhost:8794/#features/steps@1567) and [fade](http://localhost:8794/#features/steps@1571).
 
-No [quadro 5119](http://localhost:8794/?emulator=gopher64#features/steps@5119), o analógico indica frente e esquerda e o botão C direito indica a câmera. No [quadro 5217](http://localhost:8794/?emulator=gopher64#features/steps@5217) também acende Z. A prévia usa A para Espaço, B para interagir, L para caminhar, Z para mirar e R para disparar. Na escolha da rota, Z e R correspondem aos lados esquerdo e direito. O direcional indica objetivo (↑) e olhar (↓).
+On PS1, **Última · 100% · 8 MiB** (latest · 100% · 8 MiB) follows only synchronized captures from that profile. A new recording at 800% or with **Diagnóstico de câmera** (camera diagnostic) remains available in the selector while preserving the preference for the normal replay at 100%. Other consoles follow the latest available synchronized recording. Choose a date to pin a version in the address. **Abrir em Footage** (open in Footage) opens the recording in use at that instant. The **Testes e brutos** (tests and raw recordings) section lets you watch attempts without PC synchronization. The keyboard on the left shows events recorded from the menu onward. The DualShock follows input conversion in synchronized takes.
 
-O [evento do salão](http://localhost:8794/#features/steps@7177) usa a câmera dirigida por Q ou R3. O [recorte anterior de 840 ticks](http://localhost:8794/#features/steps-cut@4728) preserva os perfis de 800% e 100% do DuckStation, ambos com 8 MiB.
+In the [Nintendo 64 campaign](http://localhost:8794/?emulator=gopher64#features/steps), the first track shows the studio idents. The second follows the title, menu, opening and **Combate** (combat) until the camera returns. [D-pad down](http://localhost:8794/?emulator=gopher64#features/steps@7177) corresponds to Q on PC. Check [the ceiling](http://localhost:8794/?emulator=gopher64#features/steps@7327) and [the return of control](http://localhost:8794/?emulator=gopher64#features/steps@7423). After the last available frame, **Prévia do PC** (PC preview) shows commands converted from the reference. Older recordings retain their own coverage.
 
-As abas de PS1, Nintendo 64, Dreamcast e GameCube preservam o quadro de referência. As faixas amarelas mostram os trechos sincronizados disponíveis em cada console. As gravações avulsas de Bastião no Flycast e no Dolphin têm reprodução independente enquanto o OBS fica parado. Verifique cada gravação pela [harness](../tools/steps_harness.md).
+At [frame 5119](http://localhost:8794/?emulator=gopher64#features/steps@5119), the analog stick indicates forward and left, and the right C button indicates camera input. At [frame 5217](http://localhost:8794/?emulator=gopher64#features/steps@5217), Z also lights up. The preview uses A for Space, B to interact, L to walk, Z to aim and R to fire. At the route choice, Z and R correspond to the left and right sides. The D-pad indicates objective (↑) and look (↓).
 
-A marca superior direita identifica a CPU configurada e a memória de cada build de revisão. O relógio da comparação permanece em 60 Hz e a trilha de comandos em 30 Hz.
+The [hall event](http://localhost:8794/#features/steps@7177) uses the camera directed by Q or R3. The [earlier 840-tick cut](http://localhost:8794/#features/steps-cut@4728) preserves the 800% and 100% DuckStation profiles, both with 8 MiB.
 
-**Ver OBS inteiro** mantém a posição ao trocar o recorte de 82,77 s pela [gravação de 5 min 44 s](http://localhost:8794/#features/steps-full@0). As faixas amarelas levam aos três intervalos que já têm PS1. Antes da abertura, durante a pausa e o carregamento e depois da entrada no salão, o PC segue sozinho. Se o som estiver ativo, toca o áudio do PC nesses intervalos. O relógio do OBS controla os vídeos, o teclado, os dois controles e os contadores. Para voltar, use **Ver só os trechos sincronizados**.
+The PS1, Nintendo 64, Dreamcast and GameCube tabs preserve the reference frame. Yellow bands show the synchronized segments available for each console. Standalone Bastião recordings in Flycast and Dolphin play independently while OBS remains paused. Verify each recording with the [harness](../tools/steps_harness.md).
 
-[Primeiros passos no recorte](http://localhost:8794/#features/steps-cut@3286) e [no OBS inteiro](http://localhost:8794/#features/steps-full@6562) apontam para o mesmo quadro do PS1. Os links usam o número do quadro de referência a 60 Hz, começando do zero. A tabela `STEPS_RANGES` em `native/obs.py` guarda cada par de início inclusivo e fim exclusivo. Ao estender a cena, atualize esses intervalos e a duração da simulação juntos.
+The upper-right label identifies the configured CPU and memory of each review build. The comparison clock remains at 60 Hz and the command track at 30 Hz.
 
-Para conferir o comparador publicado, rode `node comparador/test_steps.js` com o Chrome e o módulo `playwright-core` disponíveis. O teste lê a biblioteca da rede sem modificar seus dados. Ele verifica os dois lados de cada corte, a posição dos controles, a troca de áudio, as velocidades de reprodução e a seleção de takes da campanha.
+**Ver OBS inteiro** (view full OBS) preserves the position when switching from the 82.77 s cut to the [5 min 44 s recording](http://localhost:8794/#features/steps-full@0). The yellow bands lead to the three intervals that already have PS1 footage. Before the opening, during the pause and loading, and after entering the hall, PC continues alone. If sound is enabled, PC audio plays during those intervals. The OBS clock controls the videos, keyboard, both controllers and counters. To return, use **Ver só os trechos sincronizados** (view only synchronized segments).
 
-Use [Dom](http://localhost:8794/#features/steps-cut@3690) para ver a câmera trocar de ombro. Na [escolha do caminho](http://localhost:8794/#features/steps-cut@4290), o clique da esquerda no PC corresponde a LT no Xbox e a L2 no PS1. A opção da direita corresponde a RT e R2. [Combate](http://localhost:8794/#features/steps-cut@4370) mostra o comando registrado na referência.
+[First steps in the cut](http://localhost:8794/#features/steps-cut@3286) and [in full OBS](http://localhost:8794/#features/steps-full@6562) point to the same PS1 frame. Links use the reference frame number at 60 Hz, starting from zero. The `STEPS_RANGES` table in `native/obs.py` stores each inclusive-start and exclusive-end pair. When extending the scene, update these intervals and the simulation duration together.
 
-[Movimentação e câmera](http://localhost:8794/#features/obs) preserva os 120,05 s do replay anterior. Use [Controle](http://localhost:8794/#features/obs@4470) ou [Avanço](http://localhost:8794/#features/obs@4572) para ir aos primeiros comandos. Os indicadores mostram teclado e mouse do PC e os eixos correspondentes do DualShock.
+To check the published comparator, run `node comparador/test_steps.js` with Chrome and the `playwright-core` module available. The test reads the network library without modifying its data. It checks both sides of every cut, controller positions, audio switching, playback speeds and campaign take selection.
 
-Em [Mira L2](http://localhost:8794/#features/obs@6096), o botão direito do mouse e os gatilhos L2 dos dois DualShock acendem juntos. O marcador indica o começo do primeiro trecho prolongado de mira. A transição da câmera e da pose leva 200 ms. Em [Disparo R2](http://localhost:8794/#features/obs@6412), o botão esquerdo acende junto com R2.
+Use [Dom](http://localhost:8794/#features/steps-cut@3690) to see the camera switch shoulders. At the [route choice](http://localhost:8794/#features/steps-cut@4290), the left click on PC corresponds to LT on Xbox and L2 on PS1. The right option corresponds to RT and R2. [Combate](http://localhost:8794/#features/steps-cut@4370) (combat) shows the command recorded in the reference.
 
-O seletor **Com painel** ou **Sem painel** muda as duas capturas. **Sobrepor** compara o PC com o perfil principal do PS1. Volte a **Lado a lado** para ver as três colunas. Os cortes são alinhados pelas marcas de início e fim da simulação. A taxa de 60 quadros por segundo do arquivo inclui quadros repetidos.
+[Movimentação e câmera](http://localhost:8794/#features/obs) (movement and camera) preserves the previous replay's 120.05 s. Use [Controle](http://localhost:8794/#features/obs@4470) (control) or [Avanço](http://localhost:8794/#features/obs@4572) (advance) to reach the first commands. Indicators show the PC keyboard and mouse and the corresponding DualShock axes.
 
-Use os valores sob cada captura para comparar o desempenho da engine. FPS, RAM, Update e Draw vêm do log do jogo. Cada arquivo `data/metrics-<hash>.json` corresponde aos 12 primeiros dígitos do SHA-256 do vídeo. Os tempos em milissegundos são médias por quadro em janelas de cerca de meio segundo. Draw mede o trabalho de CPU na renderização, sem isolar o tempo da GPU.
+At [Mira L2](http://localhost:8794/#features/obs@6096) (L2 aim), the right mouse button and both DualShock L2 triggers light up together. The marker indicates the beginning of the first extended aiming segment. Camera and pose transitions take 200 ms. At [Disparo R2](http://localhost:8794/#features/obs@6412) (R2 fire), the left button lights up together with R2.
 
-O perfil de PC fica disponível quando o arquivo do Linux contém a referência OBS e `data/obs.json` contém a sequência gerada por `native/obs.py`. A API publica a linha do tempo convertida e as métricas de cada captura. O CSV permanece no PC. A prévia HVID é outra gravação em **Footage → Sessão OBS**, separada do replay 3D.
+The **Com painel** (with panel) or **Sem painel** (without panel) selector changes both captures. **Sobrepor** (overlay) compares PC with the main PS1 profile. Return to **Lado a lado** (side by side) to see all three columns. Cuts are aligned using the simulation's start and end markers. The file's 60 frames per second include repeated frames.
 
-No seletor da esquerda também estão [a passarela em 29:34](http://localhost:8794/#features/passarela) e o [portão em 1:25:04](http://localhost:8794/#features/portao). Esses trechos do longplay duram 20,7 segundos. À direita, alterne entre a versão com FPS e RAM e a captura limpa do mesmo percurso.
+Use the values beneath each capture to compare engine performance. FPS, RAM, Update and Draw come from the game log. Each `data/metrics-<hash>.json` file corresponds to the first 12 digits of the video's SHA-256. Times in milliseconds are per-frame averages over windows of about half a second. Draw measures CPU work in rendering, without isolating GPU time.
 
-O controle de Xbox 360 mostra os eixos estimados a partir do longplay. O DualShock reproduz os mesmos valores. Em `motion.json`, cada linha de `pad` contém o instante a 30 Hz e os eixos X e Y dos analógicos esquerdo e direito. A demo mantém cada comando até o próximo. Os eixos vão de −127 a 127, com direita e cima positivas. Nenhum botão é inferido. A simulação do PS1 usa uma pista de teste.
+The PC profile is available when the Linux archive contains the OBS reference and `data/obs.json` contains the sequence generated by `native/obs.py`. The API publishes the converted timeline and each capture's metrics. The CSV remains on PC. The HVID preview is another recording in **Footage → Sessão OBS** (OBS session), separate from the 3D replay.
 
-Depois de mudar os comandos, execute `.\capture.ps1 -Match` e publique o mesmo `motion.json` junto com o comparador. A aba seleciona a gravação mais recente de cada rota e variante no arquivo do Linux. As escolhas preservam os cortes, as notas e a posição de **Comparar**.
+The left selector also contains [the walkway at 29:34](http://localhost:8794/#features/passarela) and [the gate at 1:25:04](http://localhost:8794/#features/portao). These longplay segments last 20.7 seconds. On the right, switch between the version with FPS and RAM and the clean capture of the same route.
 
-A referência é o longplay de 2006 do LongplayArchive, ID bdvhRpvruEI. São 4 h 36 min 27 s a 30000/1001 fps. Os 41 alvos iniciais combinam cortes manuais da abertura e do início do Ato 1 com os demais capítulos embutidos. O menu abre pausado após o clarão. O botão de reinício volta ao começo exato do alvo. A primeira cutscene inclui a transição do carregamento para a imagem escura.
+The Xbox 360 controller shows axes estimated from the longplay. The DualShock reproduces the same values. In `motion.json`, each `pad` row contains the time at 30 Hz and the X and Y axes of the left and right analog sticks. The demo holds each command until the next one. Axes range from −127 to 127, with right and up positive. No buttons are inferred. The PS1 simulation uses a test track.
 
-1. Selecione o alvo. Use espaço para reproduzir e pausar, vírgula e ponto para percorrer quadros da referência e as setas horizontais para saltar um segundo.
-2. Use o lápis para ajustar limites em segundos. Os vizinhos compartilham o mesmo ponto de corte. Para criar um novo alvo, pause no quadro desejado e escolha **Dividir alvo**. A nova parte herda a miniatura da anterior e começa sem captura. O trecho mínimo é 0,1 s.
-3. Escolha a captura pela pasta no cabeçalho do PS1. Um MP4 do dispositivo fica em prévia temporária. Para compartilhar, copie o MP4 H.264 com nome exclusivo para a pasta media no Linux e vincule pelo seletor do servidor.
-4. O instante do PS1 é o tempo decorrido no alvo mais o ajuste em segundos. Um ajuste positivo adianta o vídeo B. Antes e depois da duração dele, o quadro fica parado e aparece um aviso. O áudio é da referência. Em **Sobrepor**, controle a opacidade do PS1. O player preserva as proporções dos vídeos.
-5. O comparador verifica o Linux a cada dois segundos com a aba visível e ao voltar para ela. A lista de MP4, os alvos, as notas, os ajustes e os vídeos são atualizados automaticamente. A referência mantém a posição, a velocidade e o estado de reprodução. Uma prévia local continua aberta até você trocar de alvo ou escolher outro arquivo. Se alguém editar o alvo durante uma edição sua, o servidor recusa a gravação desatualizada e mantém o rascunho na janela.
+After changing commands, run `.\capture.ps1 -Match` and publish the same `motion.json` alongside the comparator. The tab selects the latest recording for each route and variant in the Linux archive. Choices preserve cuts, notes and the **Comparar** position.
 
-O comando `.\capture.ps1 -Video` publica a gravação de movimento validada em [Movimento e cobertura](http://localhost:8794/#cover). O importador mantém o ajuste e a gravação anterior. A publicação automática reconhece `dev8.mp4` e `dev8-<hash>.mp4`. Um vínculo com outro nome é preservado. A captura técnica usa CPU a 400% e 8 MiB. Os 60 fps da legenda indicam a taxa do arquivo. O painel no canto superior esquerdo informa a taxa medida pelo jogo e a estimativa de RAM em KiB.
+The reference is LongplayArchive's 2006 longplay, ID bdvhRpvruEI. It lasts 4 h 36 min 27 s at 30000/1001 fps. The initial 41 targets combine manual cuts of the opening and the beginning of Act 1 with the other embedded chapters. The menu opens paused after the flash. The restart button returns to the exact start of the target. The first cutscene includes the transition from loading to the dark image.
 
-Em **Footage**, o filtro **Locomoção** reúne o trajeto automático de `.\capture.ps1 -Walk`, a versão sem painel e as sessões de `.\capture.ps1 -Play`. A opção interativa abre uma janela no Linux. Feche a janela para concluir a gravação.
+1. Select the target. Use Space to play and pause, comma and period to step through reference frames, and horizontal arrow keys to skip one second.
+2. Use the pencil to adjust boundaries in seconds. Neighbors share the same cut point. To create a new target, pause on the desired frame and choose **Dividir alvo** (split target). The new part inherits the previous one's thumbnail and starts without a capture. The minimum segment is 0.1 s.
+3. Choose the capture using the folder in the PS1 header. An MP4 from the device opens as a temporary preview. To share it, copy the H.264 MP4 with a unique name to the Linux media folder and link it using the server selector.
+4. The PS1 instant is the elapsed time within the target plus the offset in seconds. A positive offset advances video B. Before and after its duration, the frame stays still and a warning appears. Audio comes from the reference. In **Sobrepor**, control PS1 opacity. The player preserves video aspect ratios.
+5. The comparator checks Linux every two seconds while the tab is visible and when you return to it. The MP4 list, targets, notes, offsets and videos update automatically. The reference retains its position, speed and playback state. A local preview stays open until you change targets or choose another file. If someone edits the target while you are editing it, the server rejects the outdated save and keeps the draft in the window.
 
-## Quadros de revisão
+The `.\capture.ps1 -Video` command publishes the validated movement recording in [Movimento e cobertura](http://localhost:8794/#cover) (movement and cover). The importer retains the offset and previous recording. Automatic publishing recognizes `dev8.mp4` and `dev8-<hash>.mp4`. A link with another name is preserved. The technical capture uses CPU at 400% and 8 MiB. The 60 fps in the caption indicates the file rate. The upper-left panel reports the rate measured by the game and estimated RAM in KiB.
 
-Use os botões abaixo do player ou as teclas `[` e `]` para pular entre pontos do alvo. Copie o endereço com o vídeo pausado para compartilhar aquele quadro. O número depois de @ conta os quadros da referência a partir de zero. Se alguém dividir o alvo, o link continua buscando o quadro no trecho que o contém.
+In **Footage**, the **Locomoção** (locomotion) filter groups the automatic route from `.\capture.ps1 -Walk`, its version without a panel and sessions from `.\capture.ps1 -Play`. The interactive option opens a window on Linux. Close the window to finish recording.
 
-- [Menu estável](http://localhost:8794/#menu@1031)
-- [Plano inicial](http://localhost:8794/#intro@1647)
-- [Diálogo](http://localhost:8794/#intro@3090)
-- [Retorno ao jogo](http://localhost:8794/#control@3284)
+<a id="quadros-de-revisão"></a>
 
-## Animações entre o título e o carregamento
+## Review frames
 
-Os números abaixo são quadros do longplay a 30000/1001 fps. As durações são estimativas visuais. O PS1 usa o relógio de 30 Hz do menu para animar as texturas dos pacotes de PC. A imagem do longplay serve para comparar os movimentos. O executável desenha a interface e responde ao controle.
+Use the buttons below the player or the `[` and `]` keys to jump between points within the target. Copy the address with the video paused to share that frame. The number after @ counts reference frames from zero. If someone splits the target, the link continues locating the frame in the segment containing it.
 
-| Trecho | Movimento observado | Adaptação do PS1 |
+- [Stable menu](http://localhost:8794/#menu@1031)
+- [Initial shot](http://localhost:8794/#intro@1647)
+- [Dialogue](http://localhost:8794/#intro@3090)
+- [Return to gameplay](http://localhost:8794/#control@3284)
+
+<a id="animações-entre-o-título-e-o-carregamento"></a>
+
+## Animations between title and loading
+
+The numbers below are longplay frames at 30000/1001 fps. Durations are visual estimates. PS1 uses the menu's 30 Hz clock to animate textures from the PC packages. The longplay image serves to compare movement. The executable draws the interface and responds to the controller.
+
+| Segment | Observed movement | PS1 adaptation |
 |---|---|---|
-| [Título → menu](http://localhost:8794/#menu@1014) | A lista entra no quadro 1011. A caveira muda de escala e o fundo alterna entre claro, preto e vermelho até cerca de 1029. | Recorte animado de `T_UI_GameOver_Omen` por 18 passos. A composição de cores é aproximada. |
-| [Menu → campanha](http://localhost:8794/#campaign@1093) | O brilho horizontal surge em 1093. Um feixe diagonal alcança o cabeçalho no alto à esquerda e o título muda em 1099. | `UI_Transition_Glow01` e oito texturas de risco, com troca de tela no sexto passo. |
-| [Campanha → novo jogo](http://localhost:8794/#newgame@1157) | Repete o brilho em 1151 e troca o cabeçalho em 1157. | Mesma sequência de 14 passos. |
-| [Novo jogo → dificuldade](http://localhost:8794/#difficulty@1207) | O clarão começa em 1201 e o painel aparece em 1207. | A caveira começa na tela anterior. O painel aparece após 0,2 s. |
-| [Casual](http://localhost:8794/#difficulty@1230), [Hardcore](http://localhost:8794/#difficulty@1260) e [Insane](http://localhost:8794/#difficulty@1276) | O realce muda de linha e a imagem anterior se mistura à seguinte. | Mistura aditiva das imagens `UI_Difficulty_Normal`, `Hard` e `Insane` durante 0,2 s. |
-| [Carregamento](http://localhost:8794/#loading@1300) | Do quadro 1294 ao 1569, o logo fica parado e a engrenagem gira no sentido horário. | Anel desenhado para o PS1 sobre o fundo animado, com uma espera de 276 passos. Start ou X pula a espera. |
+| [Title → menu](http://localhost:8794/#menu@1014) | The list enters at frame 1011. The skull changes scale and the background alternates between light, black and red until approximately 1029. | Animated crop of `T_UI_GameOver_Omen` over 18 steps. Color composition is approximate. |
+| [Menu → campaign](http://localhost:8794/#campaign@1093) | The horizontal glow appears at 1093. A diagonal beam reaches the upper-left heading and the title changes at 1099. | `UI_Transition_Glow01` and eight streak textures, with a screen change on the sixth step. |
+| [Campaign → new game](http://localhost:8794/#newgame@1157) | Repeats the glow at 1151 and changes the heading at 1157. | The same 14-step sequence. |
+| [New game → difficulty](http://localhost:8794/#difficulty@1207) | The flash begins at 1201 and the panel appears at 1207. | The skull starts on the previous screen. The panel appears after 0.2 s. |
+| [Casual](http://localhost:8794/#difficulty@1230), [Hardcore](http://localhost:8794/#difficulty@1260) and [Insane](http://localhost:8794/#difficulty@1276) | The highlight changes rows and the previous image blends into the next. | Additive blending of the `UI_Difficulty_Normal`, `Hard` and `Insane` images for 0.2 s. |
+| [Loading](http://localhost:8794/#loading@1300) | From frame 1294 to 1569, the logo remains still and the cog rotates clockwise. | Ring drawn for PS1 over the animated background, with a 276-step wait. Start or X skips the wait. |
 
-O fundo original tem fumaça, pontos luminosos e clarões independentes da navegação. No PS1 o fundo usa luzes em movimento e partículas. A captura não mostra a navegação em Opções, e as curvas originais de animação não foram recuperadas.
+The original background has smoke, points of light and flashes independent of navigation. On PS1, the background uses moving lights and particles. The capture does not show navigation in **Opções** (options), and the original animation curves have not been recovered.
 
-## Entrada de capturas da harness
+<a id="entrada-de-capturas-da-harness"></a>
 
-No Linux, a partir da pasta do comparador, execute o comando após o término de uma gravação de jogo em MP4 H.264. Exemplo para o teste técnico existente
+## Harness capture import
+
+On Linux, from the comparator folder, run the command after a game recording in H.264 MP4 has finished. An example for the existing technical test follows.
 
 ```sh
 python3 -B app/import_capture.py cover ../dev8/dev8.mp4
 ```
 
-O primeiro argumento é o identificador do alvo após #, sem o sufixo de quadro. O segundo aponta para o vídeo pronto. A ferramenta verifica o vídeo, copia para media e vincula pela API local. A página aberta detecta a troca automaticamente. Repetir a mesma gravação preserva o ajuste. Para trocar um vínculo existente por outro arquivo, acrescente `--replace`. Essa troca zera o ajuste e preserva o vídeo anterior. O importador não inicia emuladores nem monitora outras pastas. Para repetir a publicação automática da cena técnica após uma falha de rede, acrescente `--auto-cover` ao comando acima.
+The first argument is the target identifier after #, without the frame suffix. The second points to the completed video. The tool verifies the video, copies it to media and links it through the local API. The open page detects the change automatically. Repeating the same recording preserves the offset. To replace an existing link with another file, add `--replace`. This resets the offset and preserves the previous video. The importer does not start emulators or monitor other folders. To repeat automatic publishing of the technical scene after a network failure, add `--auto-cover` to the command above.
 
-## Marcas nas abas
+<a id="marcas-nas-abas"></a>
 
-Os SVG ficam em `media/logos/` no comparador instalado, fora do Git. Os arquivos de referência são [PlayStation, Sony e Manabu Sakamoto](https://commons.wikimedia.org/wiki/File:Playstation_logo_colour.svg), [Nintendo 64](https://worldvectorlogo.com/logo/nintendo-64-2), [Dreamcast, Sega e Kenji Eno](https://commons.wikimedia.org/wiki/File:Dreamcast_swirl.svg) sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) e [GameCube, Yoshii Lizcano](https://commons.wikimedia.org/wiki/File:Nintendo_GameCube_symbol_logo.svg).
+## Tab branding
+
+SVGs are stored in `media/logos/` in the installed comparator, outside Git. Reference files are [PlayStation, Sony and Manabu Sakamoto](https://commons.wikimedia.org/wiki/File:Playstation_logo_colour.svg), [Nintendo 64](https://worldvectorlogo.com/logo/nintendo-64-2), [Dreamcast, Sega and Kenji Eno](https://commons.wikimedia.org/wiki/File:Dreamcast_swirl.svg) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and [GameCube, Yoshii Lizcano](https://commons.wikimedia.org/wiki/File:Nintendo_GameCube_symbol_logo.svg).
 
 ## Linux
 
-Diretório do comparador na conta de revisão do Linux
+Run from the comparator's installation directory in the Linux review account. Replace the placeholder with that directory.
 
 ```sh
-cd ~/dev/helworks/builds/helengine-ps1/engrenagens/comparador
+cd /path/to/comparador
 sh app/start.sh
 systemctl --user status engrenagens-review.service
 ```
 
-O script inicia ou reinicia apenas o comparador. O serviço é transitório e precisa ser iniciado novamente depois de reiniciar a máquina ou encerrar o gerenciador de serviços do usuário. Para parar, use `systemctl --user stop engrenagens-review.service`. O serviço escuta em loopback por padrão e não exige autenticação. Para compartilhar a aba na rede, defina o endereço da interface em ENGRENAGENS_BIND antes de iniciar o serviço. Qualquer dispositivo com acesso à porta pode ler os vídeos e editar alvos. Use somente em rede confiável.
+The script starts or restarts only the comparator. The service is transient and must be started again after rebooting the machine or stopping the user's service manager. To stop it, use `systemctl --user stop engrenagens-review.service`. The service listens on loopback by default and requires no authentication. To share the tab on the network, set the interface address in ENGRENAGENS_BIND before starting the service. Any device with access to the port can read videos and edit targets. Use only on a trusted network.
 
-Para instalar do zero, use Python 3, FFmpeg, ffprobe e systemd de usuário. Dentro do diretório acima, copie os arquivos desta pasta para app/, o longplay para media/reference.mp4 e a captura técnica para media/dev8.mp4. Execute `python3 -B app/prepare.py` e depois `sh app/start.sh`. A preparação preserva um índice existente. Faça backup de data/targets.json antes de substituir o índice. Execute `python3 -B app/test_server.py` para validar a API em um diretório temporário.
+For a fresh installation, use Python 3, FFmpeg, ffprobe and user systemd. Inside the directory above, copy the files from this folder to app/, the longplay to media/reference.mp4 and the technical capture to media/dev8.mp4. Run `python3 -B app/prepare.py` and then `sh app/start.sh`. Preparation preserves an existing index. Back up data/targets.json before replacing the index. Run `python3 -B app/test_server.py` to validate the API in a temporary directory.
